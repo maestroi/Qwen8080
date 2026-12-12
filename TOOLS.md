@@ -1,0 +1,58 @@
+# TOOLS.md
+
+What the repo is built with, how to run it, and the gotchas.
+
+## Language and stack
+
+- **Language:** Rust (GOAL.md, Constraints).
+- **Build system:** Cargo, as a **workspace** with three crates (planned layout, per GOAL.md):
+  - `i8080-core` — CPU and Space Invaders machine, no I/O;
+  - `i8080-asm` — the 8080 assembler (Intel mnemonics);
+  - `i8080-cli` — the `i8080` binary: CP/M runner, TUI, headless mode.
+- **Dependencies policy:** no unsafe, no emulator or assembler crates. Terminal handling may use one small crate (e.g. `crossterm`) or std only.
+- **Test runner:** `cargo test` (unit + integration tests). There is no external test harness.
+- **Linter / formatter:** `cargo clippy` and `cargo rustfmt` (both installed as rustup components).
+
+## Toolchain versions needed
+
+- Stable Rust via rustup. Installed here: **rustc/cargo 1.100.1** (2026-11), components `clippy`, `rustfmt` present.
+- No `rust-toolchain.toml` is committed yet; anything depending on nightly is a violation of the constraints (keep it stable-only).
+- No other toolchain is required to build. (Fetching the CP/M test programs needs plain `curl`/`wget`; see below.)
+
+## Commands
+
+```sh
+cargo build --workspace            # build everything
+cargo build --release              # needed for anything slow (see gotchas)
+cargo test --workspace             # run all tests
+cargo fmt --all -- --check         # format check
+cargo clippy --workspace --all-targets -- -D warnings   # lint
+cargo run -p i8080-cli -- cpm TST8080.COM              # run a CP/M test (once implemented)
+cargo run -p i8080-cli -- asm game.asm -o game.bin    # assemble (once implemented)
+```
+
+The shipped binary name is `i8080` (GOAL.md usage: `i8080 cpm ...`, `i8080 asm ...`, bare `i8080` for the TUI). Install path per GOAL.md: `cargo install --path i8080-cli`.
+
+## verify.sh
+
+`./verify.sh` is the gate every increment must pass. It is adaptive:
+
+- No `Cargo.toml` yet → nothing to check, exits 0 (bootstrap state).
+- `Cargo.toml` present → runs, in order: `cargo fmt --check`, `cargo build --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`. Any failure exits non-zero.
+
+It deliberately does **not** contain the goal's acceptance checks (running TST8080/8080PRE/CPUTEST/8080EXM and matching their verdicts, assembler byte-compare against TST8080.PRN, headless game screenshots). Those fail until their milestone is done and belong to the plan items, not to the increment gate.
+
+## Test programs (fixtures, not committed)
+
+- Four CP/M test programs (TST8080.COM, 8080PRE.COM, CPUTEST.COM, 8080EXM.COM) plus TST8080.ASM/TST8080.PRN and 8080EXM.MAC are **not in the repo** (GOAL.md Constraints, LICENSES.md). Fetch from `https://altairclone.com/downloads/cpu_tests/` as needed; CI downloads them at test time.
+- Put fetched fixtures somewhere ignored (e.g. `target/` or a gitignored directory), never `git add` them.
+
+## Gotchas
+
+- **`target/` was missing from .gitignore** (fixed: added). Never commit build output or binaries.
+- **8080EXM runs ~2.9 billion instructions.** Any test or check that executes it must run in `--release` (or a dedicated benchmark test with a relaxed/`#[ignore]` default) — a debug build would take hours, and the goal requires minutes.
+- **`cargo clippy -D warnings` is part of the gate.** New clippy lints (rust updates add them) break `verify.sh`; when bumping toolchains, re-run clippy.
+- The assembler-built game `.bin` files must also not be committed (GOAL.md Conventions); games are built from `games/<name>.asm` during build/test.
+- `cargo fmt --check` fails on any unformatted code; run `cargo fmt --all` before committing.
+- Test programs run *inside the emulator*, never on the host (GOAL.md Constraints) — don't shell out to anything to execute `.COM` files.
+- No CI workflow files exist yet; GOAL.md "Done means" requires a CI job (build, tests, clippy, fmt + download/run of the four test programs) and a release workflow on `v*` tags. Until then `verify.sh` is the local equivalent of CI.
