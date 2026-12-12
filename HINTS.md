@@ -24,3 +24,25 @@
   session's edit of the PLAN.md line is reverted by restorePlan
   (OpenLoop/main.go:243-246); a notes/plan-only session commit is reset
   (OpenLoop/main.go:265-266); M2 work is not the blocker for M1.
+- Confirmed again in session 3 (re-read of the OpenLoop source + fresh repro):
+  the replica of milestoneCheck on the current M1 line extracts exactly
+  `./verify.sh && echo $?` prints "verify: OK" then 0` (the backtick after
+  `$?` stays open; Trim removes backticks only at the two ends), and `sh -c`
+  on it exits 2 with "EOF in backquote substitution". The repo check itself
+  passes: `./verify.sh && echo $?` -> `verify: OK` then `0`.
+- Which session edits survive: PLAN.md edits are reverted (restorePlan);
+  HINTS.md/NOTES.md commits are KEPT — hasCodeChange (review.go:168) counts
+  everything except PLAN.md/NOTES.md as a code change (that is why the
+  HINTS/NOTES commit f7db940 survived), and tdd() is vacuous for non-src
+  changes (tdd.go). This file is therefore the channel that reaches the
+  planner.
+- Planner path (only roles allowed to rewrite the line): the loop escalates
+  via maxContinues=8 (milestone.go:93) -> failItem -> decide() (review.go:35:
+  retry up the ladder, then doSplit); M1 is splittable (id has no dot/dash),
+  so a split one-shot or a lead run applies the fix above. The split prompt
+  reads the last 60 lines of NOTES.md for why; the diagnosis is there.
+- Exact replacement for the M1 check parens (command only, nothing else
+  inside): `(check: ./verify.sh && echo $?)`. When the planner touches this
+  item, normalize every other item's check parens (M2-M13) the same way —
+  they all carry prose/quotes/arrows after the backquoted command and will
+  fail the loop's check run identically when reached.
