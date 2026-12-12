@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 i8080-core = { path = "../i8080-core" }
 i8080-asm = { path = "../i8080-asm" }
+crossterm = "0.29"
 
 [build-dependencies]
 i8080-asm = { path = "../i8080-asm" }

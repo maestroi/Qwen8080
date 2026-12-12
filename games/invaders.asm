@@ -158,7 +158,10 @@ STARTGAME: MVI A,1
         RET
 
 ; ---- one frame of play: input, fleet step, bullet, explosion timer
-GAMEFRAME: IN 1
+GAMEFRAME: CALL DELAY       ; the frame pacer: ~27k of this iteration's ~31k
+        ; cycles (see DELAY) — without it the game loop spins thousands of
+        ; times per second instead of one iteration per video frame.
+        IN 1
         STA INRAW
         LDA INRAW
         ANI 20H           ; LEFT
@@ -203,6 +206,9 @@ GFNOF: LDA FRAMEK
         JNZ GFCONT
         CALL ERASEFLEET
         CALL FLEETSTEP
+        CALL KRESET       ; reload the wave's step period — without this the
+                          ; fleet steps once per wave and then crawls at one
+                          ; step per 256 frames
         LDA FY
         CPI 44
         JC GFNOLAND
@@ -308,6 +314,21 @@ RF3: MOV L,A
         STA FRAMEK
         RET
 
+; ---- KRESET: reload FRAMEK with this wave's fleet step period (the same
+; table RESETFLEET uses); GAMEFRAME calls it after every fleet step.
+KRESET: LDA WAVE
+        SUI 1
+        CPI 6
+        JC KR1
+        MVI A,5
+KR1: MOV L,A
+        MVI H,0
+        LXI D,PWAVE
+        DAD D
+        MOV A,M
+        STA FRAMEK
+        RET
+
 ; ---- fill video RAM with 0 (28 pages of 256 cells)
 CLEARVID: LXI H,VRAM
         MVI B,28
@@ -355,7 +376,7 @@ DRAWTITLE: LXI H,TITLEMSG
 
 ; ---- pixel primitives
 ; XY: B = col (0..111), D = row (0..63) -> HL = VRAM + row*112 + col.
-; Clobbers A, C, HL; preserves B, D, E.
+; Clobbers A, C, HL and the flags; preserves B, D, E.
 XY: MOV A,D
         RLC               ; A = 2*row (row <= 63)
         MOV C,A           ; C = ROWTAB byte index
@@ -365,13 +386,18 @@ XY: MOV A,D
         MOV L,A
         MOV A,H
         ACI 0
+        MOV H,A           ; HL = &ROWTAB[row]
+        MOV A,M           ; A = low byte of the row base
+        PUSH PSW          ; (XY must preserve E — use the stack)
+        INX H
+        MOV A,M           ; A = high byte of the row base
         MOV H,A
-        MOV A,L
-        ADD B
+        POP PSW           ; A = low byte
+        ADD B             ; + col
         MOV L,A
         MOV A,H
         ACI 0
-        MOV H,A
+        MOV H,A           ; HL = ROWTAB[row] + col
         RET
 
 ; PSET: B = col, D = row -> cell = 0FFh (solid). Clobbers A, C, HL.
@@ -495,11 +521,11 @@ DT9: RET
 DIVB: MVI B,0
 DB2: MOV A,H
         CMP D
-        JC DB3
+        JC DB5
         JNZ DB4
         MOV A,L
         CMP E
-        JC DB3
+        JC DB5
 DB4: MOV A,L
         SUB E
         MOV L,A
@@ -508,7 +534,7 @@ DB4: MOV A,L
         MOV H,A
         INR B
         JMP DB2
-DB3: RET
+DB5: RET
 
 ; DRAWDIGITS: erase and redraw SCORE as four digits, top left.
 DRAWDIGITS: MVI B,1
@@ -1015,8 +1041,11 @@ NEWWAVE: LDA WAVE
         CALL RESETFLEET
         RET
 
-; ---- DELAY: a short busy wait for the attract/game-over loops
-DELAY: MVI B,2
+; ---- DELAY: the frame pacer. One pass is 3.85k cycles; the main loops
+; (attract, game, game-over) each call it once per iteration, so a full
+; iteration costs ~31k of the machine's ~33k cycles per frame (1.9968 MHz /
+; 60 fps, GOAL.md) — the game runs at the machine's real frame rate.
+DELAY: MVI B,7
 DL2: MVI C,0
 DL3: DCR C
         JNZ DL3
@@ -1070,15 +1099,18 @@ FONT: DB 0,0,0,0,0,0,0          ; space
         DB 11H,11H,0AH,04H,04H,04H,04H  ; Y
         DB 1FH,01H,02H,04H,08H,10H,1FH  ; Z
 
-; ---- ROWTAB: video address of each screen row (VRAM + row*112)
-ROWTAB: DW VRAM+0*112,VRAM+1*112,VRAM+2*112,VRAM+3*112,VRAM+4*112,VRAM+5*112,VRAM+6*112,VRAM+7*112
-        DW VRAM+8*112,VRAM+9*112,VRAM+10*112,VRAM+11*112,VRAM+12*112,VRAM+13*112,VRAM+14*112,VRAM+15*112
-        DW VRAM+16*112,VRAM+17*112,VRAM+18*112,VRAM+19*112,VRAM+20*112,VRAM+21*112,VRAM+22*112,VRAM+23*112
-        DW VRAM+24*112,VRAM+25*112,VRAM+26*112,VRAM+27*112,VRAM+28*112,VRAM+29*112,VRAM+30*112,VRAM+31*112
-        DW VRAM+32*112,VRAM+33*112,VRAM+34*112,VRAM+35*112,VRAM+36*112,VRAM+37*112,VRAM+38*112,VRAM+39*112
-        DW VRAM+40*112,VRAM+41*112,VRAM+42*112,VRAM+43*112,VRAM+44*112,VRAM+45*112,VRAM+46*112,VRAM+47*112
-        DW VRAM+48*112,VRAM+49*112,VRAM+50*112,VRAM+51*112,VRAM+52*112,VRAM+53*112,VRAM+54*112,VRAM+55*112
-        DW VRAM+56*112,VRAM+57*112,VRAM+58*112,VRAM+59*112,VRAM+60*112,VRAM+61*112,VRAM+62*112,VRAM+63*112
+; ---- ROWTAB: video address of each screen row. The game draws its row 0 at
+; the TOP of the picture, but video byte 2400 is the LOWER-left corner
+; (GOAL.md) and the braille renderer reads VRAM row 0 as the grid bottom —
+; so game row r lives at VRAM + (63-r)*112, i.e. this table runs backwards.
+ROWTAB: DW VRAM+63*112,VRAM+62*112,VRAM+61*112,VRAM+60*112,VRAM+59*112,VRAM+58*112,VRAM+57*112,VRAM+56*112
+        DW VRAM+55*112,VRAM+54*112,VRAM+53*112,VRAM+52*112,VRAM+51*112,VRAM+50*112,VRAM+49*112,VRAM+48*112
+        DW VRAM+47*112,VRAM+46*112,VRAM+45*112,VRAM+44*112,VRAM+43*112,VRAM+42*112,VRAM+41*112,VRAM+40*112
+        DW VRAM+39*112,VRAM+38*112,VRAM+37*112,VRAM+36*112,VRAM+35*112,VRAM+34*112,VRAM+33*112,VRAM+32*112
+        DW VRAM+31*112,VRAM+30*112,VRAM+29*112,VRAM+28*112,VRAM+27*112,VRAM+26*112,VRAM+25*112,VRAM+24*112
+        DW VRAM+23*112,VRAM+22*112,VRAM+21*112,VRAM+20*112,VRAM+19*112,VRAM+18*112,VRAM+17*112,VRAM+16*112
+        DW VRAM+15*112,VRAM+14*112,VRAM+13*112,VRAM+12*112,VRAM+11*112,VRAM+10*112,VRAM+9*112,VRAM+8*112
+        DW VRAM+7*112,VRAM+6*112,VRAM+5*112,VRAM+4*112,VRAM+3*112,VRAM+2*112,VRAM+1*112,VRAM+0*112
 
 ; ---- MUL12: 12 * n for n = 0..7 (alien column spacing)
 MUL12: DB 0,12,24,36,48,60,72,84
