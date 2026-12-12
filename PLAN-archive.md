@@ -56,3 +56,7 @@
 ## 3. MVP — real programs run, the game plays (M3–M11)
 
 - [x] [ux] Tester uses the assembler like a user: assembles TST8080.ASM themselves and compares out.bin's bytes to TST8080.COM, then writes a few bad files (unknown mnemonic, a bad number like `12G`, a missing label) and judges the errors — file, line and problem named clearly, exit code right; blind to the author's notes, and reports — the report is the headed `## ux/reports/asm.md` section inside NOTES.md (the ux write scope cannot create files under ux/); run only after `./checks/m07.sh` PASS and M8's corrected inline check PASS — `./checks/m08.sh` stays red as a known-bad script: it expects the bad token on line 2, the token it writes sits on line 3, and the product correctly names the real line, see the conventions header and DIRECTION Rulings (check: grep -q '^## ux/reports/asm\.md' NOTES.md)
+
+## 3. MVP — real programs run, the game plays (M3–M11)
+
+- [x] fix: README status still says "`asm` and `play` are not implemented yet" and the README shows no assemble command — a first-time user following only the README never tries the assembler M7 just delivered; update the status line (asm works, play still a stub) and add a short "Assemble 8080 source" section with the real command and the one-line error format (check: grep -q 'i8080 asm' README.md && ! grep -q 'are not implemented yet' README.md && ./target/release/i8080 asm fixtures/TST8080.ASM -o /tmp/opencode/readme-asm.bin && test -s /tmp/opencode/readme-asm.bin)
