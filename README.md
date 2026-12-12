@@ -3,10 +3,11 @@
 Runs CP/M test programs, assembles 8080 source, and hosts a Space Invaders
 arcade game (milestone ladder: see `GOAL.md` / `PLAN.md`).
 
-**Status: `cpm` works.** All four CP/M CPU test programs run on this build and
-pass (TST8080, 8080PRE, CPUTEST, 8080EXM — see [Run the CPU tests](#run-the-cpu-tests)).
-`asm` and `play` are not implemented yet. Everything below is the install/run
-story that works from this commit alone.
+**Status: `cpm` and `asm` work.** All four CP/M CPU test programs run on this
+build and pass (TST8080, 8080PRE, CPUTEST, 8080EXM — see [Run the CPU tests](#run-the-cpu-tests)),
+and the 8080 assembler assembles real source (see [Assemble 8080 source](#assemble-8080-source)).
+`play` is still a stub (the arcade game is not implemented yet). Everything below
+is the install/run story that works from this commit alone.
 
 ## Install
 
@@ -69,6 +70,28 @@ repo's check scripts fetch them (`./checks/m06.sh` does exactly that):
 - `CPUTEST.COM` — prints a run of passed-test letters then `CPU TESTS OK`
 - `8080EXM.COM` — prints many `PASS! crc is:<hex>` lines and ends `Tests complete`
   (~2.9 billion instructions — use a release build, it finishes in seconds)
+
+## Assemble 8080 source
+
+The assembler takes Intel 8080 source (`.ASM`, tabs or spaces, `ORG` directive)
+and writes a flat binary. Build the release binary first, then assemble:
+
+```sh
+cargo build --release -p i8080-cli
+./target/release/i8080 asm fixtures/TST8080.ASM -o out.bin
+```
+
+A successful assemble is silent and writes the machine code to `out.bin`
+(1478 bytes for `TST8080.ASM`, matching the first 1478 bytes of `TST8080.COM`;
+CP/M zero-pads `.COM` files to whole 128-byte records).
+
+A bad source line gives exactly one line on stderr, naming the file, the line
+and the problem, and exits 1:
+
+```sh
+./target/release/i8080 asm bad.asm -o bad.bin
+i8080: asm: bad.asm: line 2: undefined symbol '12G'
+```
 
 ## Repository layout
 
