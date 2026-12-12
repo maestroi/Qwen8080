@@ -48,6 +48,11 @@ RW      EQU 2036H         ; CLRRECT scratch: width
 INRAW   EQU 2037H         ; last IN 1 reading
 AFRAME  EQU 2038H         ; alien animation frame (0/1)
 GOBC    EQU 2039H         ; game-over blink counter
+BCX     EQU 203AH         ; bomb column (0FFh = no bomb in flight)
+BCY     EQU 203BH         ; bomb row
+BCNT    EQU 203CH         ; frames until the next bomb
+SHIPR   EQU 203DH         ; ship respawn countdown (0 = ship on the field)
+RND     EQU 203EH         ; bomb-pick LCG state (RND = 2*RND + 29)
 
 ; ---- screen geometry (cells)
 ; score digits row 0 cols 1/5/9/13; lives bars row 0 from col 92;
@@ -150,6 +155,14 @@ STARTGAME: MVI A,1
         STA AFRAME
         MVI A,1
         STA WAVE
+        MVI A,0FFH
+        STA BCX           ; no bomb in flight
+        MVI A,40
+        STA BCNT          ; the first bomb comes in 40 frames
+        XRA A
+        STA SHIPR         ; the ship is on the field
+        LDA FRAMEC        ; seed the bomb LCG from the title blink counter
+        STA RND           ; (the same frames every test run, varied in play)
         CALL CLEARVID
         CALL DRAWSHIP
         CALL DROWNLIVES
@@ -216,13 +229,22 @@ GFNOF: LDA FRAMEK
         JMP GFCONT
 GFNOLAND: CALL DRAWFLEET
 GFCONT: CALL BULMOVE
+        CALL BOMBSTEP
         LDA EXPLT
+        ORA A             ; fresh Z — LDA leaves the flags BOMBSTEP set
         JZ GFNOEX
         DCR A
         STA EXPLT
         JNZ GFNOEX
         CALL ERASEEXPL
-GFNOEX: JMP GAMEFRAME
+GFNOEX: LDA SHIPR         ; respawn countdown: 0 = ship on the field
+        ORA A             ; fresh Z — the EXPLT block left stale flags
+        JZ GFNORESP
+        DCR A
+        STA SHIPR
+        JNZ GFNORESP
+        CALL DRAWSHIP     ; the ship is back
+GFNORESP: JMP GAMEFRAME
 
 ; ---- the fleet landed: lose a ship, reset it and the fleet, or end
 LOSELIFE: LDA LIVES
@@ -230,6 +252,7 @@ LOSELIFE: LDA LIVES
         STA LIVES
         JZ GAMEOVER
         LDA EXPLT         ; a live explosion would stay on screen
+        ORA A             ; fresh Z — SUI above set Z only on the last life
         JZ LL1
         CALL ERASEEXPL
         XRA A
@@ -241,6 +264,12 @@ LL1: CALL RESETFLEET   ; fleet back to the top, all aliens alive
         CALL DRAWSHIP
         MVI A,0FFH
         STA BLX
+        MVI A,0FFH
+        STA BCX           ; no bomb in flight across the fleet reset
+        MVI A,40
+        STA BCNT
+        XRA A
+        STA SHIPR
         CALL ERASELIVES
         CALL DROWNLIVES
         RET
@@ -427,8 +456,9 @@ CLRRECT: MOV A,B
         MOV A,C
         PUSH PSW          ; rows counter on the stack
 CR1: POP PSW
-        DCR A
-        JZ CR2
+        ORA A             ; fresh Z from the row count — POP restores stale
+        JZ CR2            ; flags, and DCR-before-test would clear rows-1
+        DCR A             ; rows (the ship's trail, the fleet's smear)
         PUSH PSW
         LDA RX
         MOV B,A
@@ -754,22 +784,22 @@ DFL1: MOV A,C           ; HL = ALIVE + C
         ADD E
         ADI 4
         MOV B,A           ; B = col
-        ; row = FY + 4*(C / 8)
+        ; row = FY + FROW[C]  (4*(C/8); FROW replaces the rotate-as-shift
+        ; trap — RRC x3 sent odd columns to ignored video addresses)
         MOV A,C
-        RRC
-        RRC
-        RRC
-        ADD A
-        ADD A
-        MOV E,A
+        MOV L,A
+        MVI H,0
+        LXI D,FROW
+        DAD D
+        MOV E,M
         LDA FY
         ADD E
         MOV D,A           ; D = row
         PUSH B            ; keep col and the mask index
         CALL DRAWAL
         POP B
-        INR C
-DFLNEXT: MOV A,C
+DFLNEXT: INR C           ; the dead-alien jump lands here too: C must advance
+        MOV A,C
         CPI 24
         JC DFL1
         RET
@@ -797,12 +827,11 @@ EFL1: MOV A,C
         ADI 4
         MOV B,A
         MOV A,C
-        RRC
-        RRC
-        RRC
-        ADD A
-        ADD A
-        MOV E,A
+        MOV L,A
+        MVI H,0
+        LXI D,FROW
+        DAD D
+        MOV E,M           ; 4*(C/8) via the band table
         LDA FY
         ADD E
         MOV D,A
@@ -895,9 +924,9 @@ FSTRMOVE: LDA FX
         STA FX
         RET
 
-; ---- BULMOVE: advance the bullet one row, erase/redraw it, and test
+; ---- BULMOVE: advance the bullet two rows, erase/redraw it, and test
 ; it against every alive alien. A hit kills the alien, adds its points
-; (30/20/10 by row, capped at 9999), flashes an explosion and checks
+; (30/20/10 by band, capped at 9999), flashes an explosion and checks
 ; for a cleared wave. Clobbers A, B, C, D, E, HL.
 BULMOVE: LDA BLX
         CPI 0FFH
@@ -907,10 +936,13 @@ BULMOVE: LDA BLX
         MOV D,A
         CALL PCLR
         LDA BLY
-        SUI 1
+        SUI 2             ; two rows a frame: the fleet walks ~3 cells while
+                          ; a 1-row bullet climbs from row 54 to the fleet,
+                          ; so a shot aimed at a live alien always lands
         STA BLY
-        CPI 0FFH
-        JZ BMGONE         ; it flew off the top
+        CPI 3
+        JC BMGONE         ; row < 3: off the top (rows stay even from 54,
+                          ; so the 0FFh wrap can never happen)
         MVI C,0           ; scan the alive mask
 BMS1: MOV A,C
         MOV L,A
@@ -942,12 +974,11 @@ BMS1: MOV A,C
         JNC BMSNEXT       ; bullet right of the alien
         ; row range:
         MOV A,C
-        RRC
-        RRC
-        RRC
-        ADD A
-        ADD A
-        MOV E,A
+        MOV L,A
+        MVI H,0
+        LXI D,FROW
+        DAD D
+        MOV E,M           ; 4*(C/8) via the band table
         LDA FY
         ADD E
         MOV D,A
@@ -973,10 +1004,7 @@ BMHIT: MOV A,C           ; the alien dies
         LXI D,ALIVE
         DAD D
         MVI M,0
-        MOV A,C           ; points = POINTS[C/8]
-        RRC
-        RRC
-        RRC
+        MOV A,C           ; points = POINTS[C] (expanded per band below)
         MOV L,A
         MVI H,0
         LXI D,POINTS
@@ -1039,6 +1067,123 @@ NEWWAVE: LDA WAVE
         INR A
         STA WAVE
         CALL RESETFLEET
+        RET
+
+; ---- BOMBSTEP: the alien bomb. One bomb at a time; BCX = 0FFh when none.
+; The bomb is aimed: it spawns in the column the ship occupies, just below
+; a random live alien, and falls one row a frame. It hits the ship on the
+; cannon row (55) while the ship is still there (SHIPR = 0) — the ship
+; dodges by moving out of the column before it arrives. A hit costs a ship:
+; explosion, SHIPR respawn countdown, one life less, GAME OVER on the last.
+; Clobbers A, B, C, D, E, HL.
+BOMBSTEP: LDA BCX
+        CPI 0FFH
+        JZ BSPAWN         ; no bomb: count down to the next one
+        ; --- in flight: erase the old cell, fall one row
+        LDA BCY
+        MOV D,A
+        LDA BCX
+        MOV B,A
+        CALL PCLR
+        LDA BCY
+        INR A
+        STA BCY
+        CPI 57
+        JNC BOMBKILL      ; landed below the ship line: spent, cell erased
+        ; --- hit the ship? only while the ship is present
+        LDA SHIPR
+        ORA A             ; fresh Z — the CPI 57 above left Z clear
+        JNZ BSNOHIT
+        LDA BCY
+        CPI 55
+        JNZ BSNOHIT
+        LDA BCX
+        MOV B,A
+        LDA SHIPC
+        CMP B             ; Z = the ship is still in the bomb's column
+        JNZ BSNOHIT       ; it dodged
+        JMP BOMBHIT
+BSNOHIT: LDA BCX
+        MOV B,A
+        LDA BCY
+        MOV D,A
+        CALL PSET         ; draw the bomb at its new row
+        RET
+BOMBKILL: MVI A,0FFH
+        STA BCX
+        MVI A,30
+        STA BCNT          ; the next bomb comes in 30 frames
+        RET
+BSPAWN: LDA BCNT
+        DCR A
+        STA BCNT
+        JNZ BSPAWN9       ; still counting down
+        ; --- spawn: pick a random live alien (LCG), drop a bomb aimed at
+        ; the ship's column just below it
+BSPAWNR: LDA RND
+        ADD A             ; RND = 2*RND + 29
+        ADI 29
+        STA RND
+        ANI 1FH
+        CPI 24
+        JNC BSPAWNR       ; index 24..31: re-roll
+        MOV L,A           ; E = FROW[index] = the band's row offset
+        MVI H,0
+        LXI D,FROW
+        DAD D
+        MOV E,M
+        MOV L,A           ; A still holds the index: is that alien alive?
+        MVI H,0
+        LXI D,ALIVE
+        DAD D
+        MOV A,M
+        CPI 1
+        JZ BSPAWN1
+        MVI A,3           ; nobody there: try again soon
+        STA BCNT
+        RET
+BSPAWN1: LDA SHIPC
+        STA BCX           ; aimed at the ship's current column
+        LDA FY
+        ADD E
+        ADI 3             ; just below the alien's 3-row band
+        STA BCY
+        LDA BCX
+        MOV B,A
+        LDA BCY
+        MOV D,A
+        CALL PSET
+        MVI A,40
+        STA BCNT          ; the next bomb comes in 40 frames
+        RET
+BSPAWN9: RET
+
+; BOMBHIT: the bomb found the ship. Erase the ship, flash an explosion
+; where it stood, start the respawn countdown, spend a life, and end the
+; game on the last ship (GAMEOVER never returns — it blinks, then the
+; title).
+BOMBHIT: CALL ERASESHIP
+        LDA SHIPC
+        STA EXPLC
+        MVI A,55
+        STA EXPLR
+        MVI A,6
+        STA EXPLT
+        CALL DRAWEXPL
+        MVI A,0FFH
+        STA BCX           ; the bomb is spent (its cell went with the ship box)
+        MVI A,30
+        STA BCNT
+        MVI A,12
+        STA SHIPR         ; respawn countdown (GAMEFRAME redraws at 0)
+        CALL ERASELIVES
+        LDA LIVES
+        SUI 1
+        STA LIVES
+        CALL DROWNLIVES
+        LDA LIVES
+        ORA A             ; fresh Z — DROWNLIVES's last CMP left Z clear
+        JZ GAMEOVER       ; the last ship: game over
         RET
 
 ; ---- DELAY: the frame pacer. One pass is 3.85k cycles; the main loops
@@ -1115,8 +1260,19 @@ ROWTAB: DW VRAM+63*112,VRAM+62*112,VRAM+61*112,VRAM+60*112,VRAM+59*112,VRAM+58*1
 ; ---- MUL12: 12 * n for n = 0..7 (alien column spacing)
 MUL12: DB 0,12,24,36,48,60,72,84
 
-; ---- POINTS: score per alien kill by row (top row worth most)
-POINTS: DB 30,20,10
+; ---- POINTS: score per alien kill, one entry per alive-mask index
+; (top band worth most); expanded from the old 3-entry table because the
+; hit code indexes it directly by C, not by C/8
+POINTS: DB 30,30,30,30,30,30,30,30
+        DB 20,20,20,20,20,20,20,20
+        DB 10,10,10,10,10,10,10,10
+
+; ---- FROW: 4*(C/8) per alive-mask index — the fleet band's row offset.
+; (RRC x3 "divide by 8" rotates the low bits back to the top: odd columns
+; landed at ignored video addresses, invisible and unhittable.)
+FROW:   DB 0,0,0,0,0,0,0,0
+        DB 4,4,4,4,4,4,4,4
+        DB 8,8,8,8,8,8,8,8
 
 ; ---- PWAVE: fleet step period by wave (wave-1, clamped at 5)
 PWAVE: DB 12,10,8,6,4,3

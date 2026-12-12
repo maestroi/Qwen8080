@@ -376,6 +376,10 @@ fn draw_game(out: &mut std::io::Stdout, machine: &Machine, paused: bool) -> std:
 /// plays, Esc or q quits. File names are shown as-is, so `invaders` is in
 /// the capture for the later shell check.
 fn list_screen(out: &mut std::io::Stdout) -> std::io::Result<()> {
+    // Clear on entry: Esc hands the stale game frame (64 rows of braille plus
+    // the status line on row 65) back to the list, and draw_list only writes
+    // a few short rows — without this the list draws over the old picture.
+    out.write_all(b"\x1b[2J\x1b[1;1H")?;
     let mut games: Vec<(String, Vec<u8>)> = Vec::new();
     if let Ok(entries) = std::fs::read_dir("games") {
         for entry in entries.flatten() {
