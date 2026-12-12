@@ -68,6 +68,14 @@ fn not_implemented(cmd: &str) -> ExitCode {
 /// line on stderr and exit 1; a successful run prints the program's BDOS
 /// output and exits 0.
 fn run_cpm_file(path: &str) -> ExitCode {
+    // A directory is a real path a user points at (the README names
+    // `fixtures/` constantly), so it gets an error that names the real
+    // problem — `is a directory` — instead of one that blames the file name.
+    // Checked before the extension test, so even a directory named
+    // `thing.com` says so.
+    if std::fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false) {
+        return one_line_error(path, "is a directory");
+    }
     // A .COM program is identified by its extension: anything else (a wrong
     // extension, no extension, or a garbage file like README.md) is not a
     // program to run, so it gets GOAL.md's invalid-file treatment — a
