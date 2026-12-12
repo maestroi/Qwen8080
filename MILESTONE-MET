@@ -3,3 +3,7 @@ $ ./target/release/i8080 cpm fixtures/TST8080.COM | tail -c 1 | wc -l | grep -qx
 rc=0
 $ ./target/release/i8080 cpm fixtures/TST8080.COM | tail -c 3 | od -c
 0000000   A   L  \n
+fix: i8080 cpm <dir> names the real problem (is a directory).
+$ ./target/release/i8080 cpm fixtures 2>/tmp/opencode/dir.err; test $? -eq 1 && grep -qi 'is a directory' /tmp/opencode/dir.err && echo PASS
+i8080: cpm: fixtures: is a directory
+PASS
