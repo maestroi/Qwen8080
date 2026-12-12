@@ -93,3 +93,7 @@ $ ./checks/m13.sh; echo rc=$?
 m13: PASS
 rc=0
 (red seen first: "m13: FAIL: ci.yml does not cover 'TST8080'"; four run commands executed locally: TST8080 rc 0 "CPU IS OPERATIONAL", 8080PRE rc 0 "8080 Preliminary tests complete", CPUTEST rc 0 "CPU TESTS OK", 8080EXM rc 0, 25 PASS lines, 0 ERROR, last "Tests complete", 11.957s)
+fix: the real-speed clause proven as played — checks/field_hud.py decodes two tmux 114x66 captures ~1 s apart after C+1: the field's ship band (rows 50-64, blank on the attract screen per a real attract capture) is non-blank in both (blur catcher) and the captures differ (slideshow catcher); checks/test_field_hud.py (4 tests) fails on attract/identical/blanked-band inputs.
+$ tmux kill-session -t sp 2>/dev/null; tmux new-session -d -s sp -x 114 -y 66 './target/release/i8080 play games/invaders.bin'; sleep 1; tmux send-keys -t sp c; sleep 0.3; tmux send-keys -t sp 1; sleep 3; tmux capture-pane -p -t sp > /tmp/opencode/spd1.txt; sleep 1; tmux capture-pane -p -t sp > /tmp/opencode/spd2.txt; tmux kill-session -t sp; python3 checks/field_hud.py /tmp/opencode/spd1.txt /tmp/opencode/spd2.txt | grep -q PASS; echo rc=$?
+field_hud: PASS: ship band non-blank in both captures (6/12 inked cells, rows 50-64) and the captures differ — the field is on screen and animating
+rc=0 (5/5 verbatim runs; python3 checks/test_field_hud.py → 4 passed OK; ./verify.sh → verify: OK)
