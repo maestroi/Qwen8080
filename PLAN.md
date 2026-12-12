@@ -1,0 +1,59 @@
+# PLAN — i8080
+
+Milestones come from ACCEPTANCE.md (M1–M14); the goal is GOAL.md; the module map is ARCHITECTURE.md.
+Work order: **walking skeleton → MVP → deepen correctness and completeness milestone by milestone → polish and exact conformance last.** Every increment below is one `- [ ]` item a user can see or run; a session works on the top unfinished item until its `(check: ...)` passes — that may take several sessions, so no milestone is ever sliced into internal steps.
+
+## Phase 1 — walking skeleton (thinnest path through every module)
+
+The thinnest path through every module in ARCHITECTURE.md, from input to what the user sees, so the product runs end to end early. Realized by **M1** plus the first session of **M2**:
+
+- `i8080-core`: a `Bus` trait, a RAM-backed `Invaders` memory map (0000–3FFF, video-RAM region, ports 1–6) and a `Cpu::step` covering just the opcodes a hand-written `hello.com` needs (MVI/MOV/LDA/STA, arithmetic on A, JMP/JZ/JNZ/CALL/RET, IN/OUT stubs) — enough to run a program that prints `HI` through BDOS `CALL 0005h` (functions 2, 9, 0) and exits.
+- `i8080-asm`: `assemble()` handling ORG/EQU/DB/DW/DS, labels with a colon, `;` comments, `0FFH` numbers and the same handful of mnemonics, so `hello.asm` assembles to the same bytes as `hello.com`.
+- `i8080-cli`: `cpm` (load .COM at 0100h, BDOS 0/2/9, exit 0), `asm` (write the .bin), `play` (run the Invaders machine for one frame and print a static braille picture plus the status line).
+- End to end: `i8080 cpm hello.com` prints `HI` and exits 0; `i8080 asm hello.asm -o hello.bin` writes bytes; `i8080 play` shows a frame. Every crate is touched; nothing is stubbed past the thinnest slice.
+
+## Phase 2 — MVP (a user can really use it)
+
+All four CP/M CPU test programs run and print their verdicts (M2–M5), bad input fails cleanly (M6), the assembler round-trips TST8080.ASM to TST8080.COM (M7), and the project's own 8080 game plays in the terminal TUI — menu, start screen, coin/start, move/fire, enemies, score, real machine speed (M8–M12). After M12 the product is usable end to end.
+
+## Phase 3 — deepen, milestone by milestone
+
+The increments below, in ACCEPTANCE.md milestone order, each one whole milestone with a command that proves it.
+
+## Phase 4 — polish and exact conformance (last)
+
+M13 (the local gate green) and M14 (CI, release, README). Exact conformance measured, not claimed: the status line string character-for-character; TST8080 at 651 instructions / 4924 cycles and 8080PRE at 1061 / 7817 via `run_cpm`'s `Stats`; tap-vs-hold key feel; terminal restoration exactness. Measured by the acceptance harness and the final blind `[ux]` review.
+
+## Rules for the increments
+
+- One `- [ ]` item = one ACCEPTANCE.md milestone, in milestone order; never slice a milestone into internal steps.
+- `(check: ...)` names the command that proves the item. A session works until that command passes; progress is measured by running it.
+- `[check]`, `[devops]`, `[ux]` and `fix:` are the only non-milestone items.
+- `[ux]` sessions are run by a fresh session that has not written the code and is given only GOAL.md's user-facing description — blind to the author's notes. The tester runs the real product like a person and reports; for the game, that blind play **is** the real check.
+- `fix:` items exist only for one failing or weak check, only after that milestone has closed.
+- Fixtures (four .COM + TST8080.ASM) are never committed: `verify.sh` and the harness fetch them into gitignored `fixtures/` on demand. `games/*.bin` are built by the project's own assembler and never committed.
+
+## Increments
+
+- [ ] [check] acceptance harness — `scripts/acceptance.sh` runs the check for every ACCEPTANCE.md milestone (M1–M14) and reports PASS/FAIL/SKIP per milestone; fetches fixtures on demand (same URLs as verify.sh); encodes the pty proofs for M8 (menu lists the game and every `games/*.bin` with title + how-to-play line, arrows+Enter starts), M9 (exact status line, 112x64 braille area, no leftover shell text) and M11 (Esc→menu, Esc/q quits, `stty -a` after exit shows cursor visible/echo on); `status` is the single measure of progress. (check: `./scripts/acceptance.sh status`)
+- [ ] M1 workspace exists and builds — cargo workspace `i8080-core` / `i8080-asm` / `i8080-cli` per ARCHITECTURE.md (dependency direction only, no I/O in core/asm), no unsafe, no emulator or assembler crates; `./verify.sh` no longer fails with "no Cargo.toml" and runs fmt/clippy/build/test. (check: `cargo build --release && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`)
+- [ ] [devops] CI + release pipeline — `.github/workflows/ci.yml` (push + PR: fmt, clippy, build, test; downloads the four fixtures + TST8080.ASM and runs the four CPU tests and the assembler byte-compare), `.github/workflows/release.yml` (on a `v*` tag: builds the linux x86_64 binary and publishes a GitHub Release with the matching CHANGELOG.md section as notes; tag must equal the Cargo.toml version), CHANGELOG.md started and version set to 0.1.0; the repo builds from a fresh clone with no committed artifacts. (check: `git clone -q . /tmp/i8080-fresh && cargo build --release --manifest-path /tmp/i8080-fresh/Cargo.toml && grep -m1 '^version' /tmp/i8080-fresh/Cargo.toml | grep -q 0.1.0`)
+- [ ] M2 TST8080.COM runs and prints its verdict — `i8080 cpm` loads the .COM at 0100h and implements BDOS `CALL 0005h` functions 0/2/9; the Microcosm diagnostic prints `CPU IS OPERATIONAL`, exit code 0. (check: `out=$(./target/release/i8080 cpm fixtures/TST8080.COM) && echo "$out" | grep -q "CPU IS OPERATIONAL"`)
+- [ ] M3 8080PRE.COM runs — prints `8080 Preliminary tests complete`, exit 0. (check: `out=$(./target/release/i8080 cpm fixtures/8080PRE.COM) && echo "$out" | grep -q "8080 Preliminary tests complete"`)
+- [ ] M4 CPUTEST.COM runs — prints the pass letters (A B C …, passed tests not errors) then `CPU TESTS OK`, exit 0. (check: `out=$(./target/release/i8080 cpm fixtures/CPUTEST.COM) && echo "$out" | grep -q "CPU TESTS OK"`)
+- [ ] M5 8080EXM.COM runs to completion — prints `PASS! crc is:<hex>` lines, never ERROR, ends with `Tests complete`, in minutes not hours against the release build (~2.9B instructions). (check: `out=$(./target/release/i8080 cpm fixtures/8080EXM.COM) && echo "$out" | grep -q "PASS! crc is" && ! echo "$out" | grep -q ERROR && echo "$out" | grep -q "Tests complete"`)
+- [ ] M6 bad input fails cleanly — a missing or invalid .COM gives a one-line error and exit 1, never a panic. (check: `out=$(./target/release/i8080 cpm fixtures/missing.com 2>&1); rc=$?; test "$rc" -eq 1 && test "$(printf '%s' "$out" | grep -c .)" -eq 1`)
+- [ ] [ux] CP/M runner judged by a person — a blind tester over SSH runs all four CPU tests and the missing-file error, and reports whether the verdicts read as trustworthy, errors are one line and calm, and exit codes match the messages. (check: `test -s reports/ux-1.md`)
+- [ ] M7 the assembler reproduces the diagnostic — `i8080 asm fixtures/TST8080.ASM -o t.bin`, zero-padded to a whole 128-byte record (1536 bytes), is byte-identical to TST8080.COM (program 0100h–06C5h = 1478 bytes); a bad source names file + line + reason and exits 1 (the error wording is judged by the `[ux]` item below). (check: `mkdir -p target/verify && ./target/release/i8080 asm fixtures/TST8080.ASM -o target/verify/t.bin && cp target/verify/t.bin target/verify/t.padded && dd if=/dev/zero bs=1 count=$((1536 - $(wc -c < target/verify/t.bin))) 2>/dev/null >> target/verify/t.padded && cmp target/verify/t.padded fixtures/TST8080.COM`)
+- [ ] [ux] assembler judged by a person — a blind tester assembles TST8080.ASM and a deliberately broken file, then runs the output, and reports whether errors name file + line + reason clearly enough to fix the source without the author's help. (check: `test -s reports/ux-2.md`)
+- [ ] M8 the game starts from the menu and from `play` — `games/invaders.asm` (written for this project in 8080 asm, built by i8080-asm as part of the build, binary never committed) runs on the Invaders machine; headless proxy: `play --headless` produces a non-empty start-frame screenshot; the no-arg menu (title, one how-to-play line per entry, arrows+Enter) is judged by the blind playtest after M12. (check: `./target/release/i8080 play --headless --frames 30 --screenshot /tmp/m8.png games/invaders.bin && test -s /tmp/m8.png`)
+- [ ] M9 the start screen renders — braille picture 112x64 cells, centred, no leftover shell text, and the status line reads exactly `C coin  1 start  ←/→ or A/D move  Space fire  P pause  Esc back/quit` (pty proof via the harness; look and feel judged by the blind playtest after M12). (check: `./scripts/acceptance.sh m9`)
+- [ ] M10 the game plays — scripted C then 1 leaves the start screen; the ship moves (tap = small step, hold = keeps moving) and fires; enemies march and can be hit; the score changes; the game returns to its start screen (headless proxy: non-empty screenshot, frames before/after the scripted keys differ). (check: `./target/release/i8080 play --headless --frames 120 --screenshot /tmp/m10-start.png --keys tests/keys/coin-start.txt games/invaders.bin && ./target/release/i8080 play --headless --frames 900 --screenshot /tmp/m10-play.png --keys tests/keys/m10.txt games/invaders.bin && test -s /tmp/m10-play.png && ! cmp -s /tmp/m10-start.png /tmp/m10-play.png`)
+- [ ] fix: M10's pixel-diff check is weak — it proves the screen changes, not that enemies are hit or the score changes; strengthen the harness assertion (headless state dump: ship x moves, an enemy dies, score increments, start screen returns) and re-run. (check: `./scripts/acceptance.sh m10`)
+- [ ] M11 Esc and the terminal are restored — Esc returns to the menu; Esc/q in the menu quits leaving the terminal exactly as it was found (cursor visible, echo on, prompt on a clean line). (check: `./scripts/acceptance.sh m11`)
+- [ ] M12 the machine runs at its real rate — 60 fps, ~33,000 cycles per frame at 1.9968 MHz; a headless run of N frames takes ≈ N/60 s wall time (not slideshow, not blur; 600 frames ≈ 10 s, tolerance 8–13 s). (check: `s=$(date +%s); ./target/release/i8080 play --headless --frames 600 --screenshot /tmp/m12.png games/invaders.bin; e=$(date +%s); d=$((e-s)); test "$d" -ge 8 && test "$d" -le 13`)
+- [ ] [ux] the game, played by a person — a blind tester at a real terminal opens `i8080` with no args, reads the menu, starts the game, coins, moves, fires, pauses, loses and returns to the start screen, Esc back to the menu, q to quit; judges whether it feels like the Space Invaders a person expects from this kind of product (real speed, responsiveness, tap vs hold, upright complete picture, terminal left clean) and reports. This blind play **is** the real check for M8–M10's human experience. (check: `test -s reports/ux-3.md`)
+- [ ] M13 the local gate is green — `./verify.sh` runs fmt/clippy/build/test plus all four CPU tests and the assembler byte-compare and ends with `OK: all checks passed`. (check: `./verify.sh > /tmp/verify.log 2>&1; grep -q "OK: all checks passed" /tmp/verify.log`)
+- [ ] M14 GitHub-side done — CI green on push/PR (build/test/clippy/fmt + the four downloaded fixtures); a `v*` tag builds the linux x86_64 binary into a GitHub Release with the CHANGELOG section as notes; tag = Cargo.toml version; README covers install, CPU tests, assembling, playing and the key map. (GitHub-side; if `gh` is unavailable, confirm on the repo's Actions/Releases pages.) (check: `v=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2); gh release view "v$v" --json assets -q '.assets | length' | grep -qx 1`)
+- [ ] [ux] fresh-user end-to-end review — a blind tester follows the README from a fresh clone (build or install, run the CPU tests, assemble, play) and reports whether the product is usable and complete as a person would expect. (check: `test -s reports/ux-4.md`)
+
