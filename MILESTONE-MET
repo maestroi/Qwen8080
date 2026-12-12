@@ -1,3 +1,4 @@
-fix: a cpm run that produces no console output prints a one-line note — MET (commit d6a561b)
-check: ./target/release/i8080 cpm README.md 2>&1 | grep -q .
-real output: ITEM-CHECK PASS rc 0 — `./target/release/i8080 cpm README.md` prints `i8080: cpm: README.md: ran but produced no console output` (one line, stderr) and exits 0; `cargo test -p i8080-cli --test silent_run_note` → `test result: ok. 3 passed` (seen failing on the old code first); `./verify.sh` → `verify: OK` rc 0.
+fix: a cpm argument that is not a .COM program → one-line error on stderr + exit 1 — MET (commit c0d95a7)
+check: printf '\303\000\000' > /tmp/opencode/silent.com; ./target/release/i8080 cpm /tmp/opencode/silent.com 2>/tmp/opencode/f2.err; test $? -eq 0 && wc -l < /tmp/opencode/f2.err | grep -qx 1 && ./target/release/i8080 cpm README.md 2>/tmp/opencode/f1.err; test $? -eq 1 && wc -l < /tmp/opencode/f1.err | grep -qx 1
+real output: ITEM-CHECK rc 0 under sh -c — silent.com: rc 0 + exactly 1 stderr line "i8080: cpm: /tmp/opencode/silent.com: ran but produced no console output"; README.md: rc 1 + exactly 1 stderr line "i8080: cpm: README.md: not a .COM program (wrong file extension)"
+tests: `cargo test -p i8080-cli --test non_com_error` → `test result: ok. 7 passed` (seen failing on the old code first: `FAILED. 3 passed; 4 failed`); `--test silent_run_note` → 3 passed (revised to the new contract); `./verify.sh` → `verify: OK` rc 0.
