@@ -38,3 +38,51 @@ jobs:
 
       - name: Run ./verify.sh (fmt check, build, clippy, tests)
         run: ./verify.sh
+
+  cpu-tests:
+    name: download and run the four CP/M test programs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-ci-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-ci-cargo-
+
+      - name: Build release binary
+        run: cargo build --release --locked -p i8080-cli
+
+      - name: Download the four test programs (altairclone.com cpu_tests)
+        run: |
+          mkdir -p fixtures
+          base=https://altairclone.com/downloads/cpu_tests
+          for f in TST8080.COM 8080PRE.COM CPUTEST.COM 8080EXM.COM; do
+            curl -fsSL --retry 2 --max-time 300 -o "fixtures/$f" "$base/$f"
+          done
+          ls -l fixtures
+
+      - name: Run all four test programs (release build; 8080EXM is ~2.9B instructions)
+        run: |
+          set -e
+          run() {
+            name="$1"; want="$2"
+            ./target/release/i8080 cpm "fixtures/$name" >"$name.log" 2>&1
+            grep -q "$want" "$name.log"
+            echo "$name: OK ($want)"
+          }
+          run TST8080.COM 'CPU IS OPERATIONAL'
+          run 8080PRE.COM '8080 Preliminary tests complete'
+          run CPUTEST.COM 'CPU TESTS OK'
+          run 8080EXM.COM 'Tests complete'
+          ! grep -q 'ERROR' 8080EXM.COM.log

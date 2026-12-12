@@ -3,11 +3,10 @@
 Runs CP/M test programs, assembles 8080 source, and hosts a Space Invaders
 arcade game (milestone ladder: see `GOAL.md` / `PLAN.md`).
 
-**Status: `cpm` and `asm` work.** All four CP/M CPU test programs run on this
+**Status: `cpm`, `asm` and `play` all work.** All four CP/M CPU test programs run on this
 build and pass (TST8080, 8080PRE, CPUTEST, 8080EXM — see [Run the CPU tests](#run-the-cpu-tests)),
-and the 8080 assembler assembles real source (see [Assemble 8080 source](#assemble-8080-source)).
-`play` is still a stub (the arcade game is not implemented yet). Everything below
-is the install/run story that works from this commit alone.
+the 8080 assembler assembles real source (see [Assemble 8080 source](#assemble-8080-source)),
+and the Space Invaders arcade game plays in the terminal (see [Play the game](#play-the-game)).
 
 ## Install
 
@@ -91,6 +90,36 @@ and the problem, and exits 1:
 ```sh
 ./target/release/i8080 asm bad.asm -o bad.bin
 i8080: asm: bad.asm: line 2: invalid number '12G'
+```
+
+## Play the game
+
+The arcade game (Space Invaders) needs a real terminal. From a build of this
+repo:
+
+```sh
+cargo build --release -p i8080-cli
+./target/release/i8080                 # game list: ↑/↓ choose, Enter play, Esc or q quit
+./target/release/i8080 play games/invaders.bin
+```
+
+Key map (also shown on screen, in the list and during play):
+
+| Key | Action |
+| --- | --- |
+| `C` | coin (adds a credit) |
+| `1` | start one-player game |
+| `←` / `→` or `A` / `D` | move the ship |
+| `Space` | fire |
+| `P` | pause |
+| `Esc` | back to the list / quit |
+
+For checks without a terminal, headless runs write a PNG per phase:
+
+```sh
+./target/release/i8080 play --headless --frames 60 --screenshot out.png games/invaders.bin
+./target/release/i8080 play --headless --frames 60 --screenshot out.png --keys keys.txt games/invaders.bin
+# keys.txt: one "<frame> <key> <press|release>" line per event, e.g. "30 coin press"
 ```
 
 ## Repository layout
