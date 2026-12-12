@@ -3,7 +3,9 @@
 //! M3 wires the first real subcommand: `i8080 cpm <file.com>` loads a CP/M
 //! program at 0100h, runs it on i8080-core's `CpmBus`/`run_cpm`, and prints
 //! everything BDOS printed. A missing, unreadable, empty or oversized file
-//! gives a one-line error and exit 1 — never a panic. `asm` and `play` say
+//! gives a one-line error and exit 1 — never a panic. A program that runs
+//! but prints nothing (e.g. a wrong file passed as the .COM) gets a one-line
+//! note on stderr instead of silent success. `asm` and `play` say
 //! plainly they are not implemented yet; `--help` prints the same usage block
 //! on stdout and exits 0. The usage block tells the truth about what works —
 //! `cpm` is the product today.
@@ -78,6 +80,13 @@ fn run_cpm_file(path: &str) -> ExitCode {
     let mut out = stdout.lock();
     if let Err(err) = out.write_all(&bus.out) {
         return one_line_error(path, &format!("write error: {err}"));
+    }
+    if bus.out.is_empty() {
+        // The program ran to completion, so this is not a failure (exit 0);
+        // but a silent exit looks like the runner did nothing (e.g. a wrong
+        // file was passed), so say plainly that it ran and printed nothing.
+        // stderr, so stdout stays pure program output.
+        eprintln!("i8080: cpm: {path}: ran but produced no console output");
     }
     ExitCode::SUCCESS
 }
