@@ -35,3 +35,9 @@ M10: Space Invaders plays in a real terminal — `i8080 play games/invaders.bin`
 $ ./checks/m10.sh; echo rc=$?
 m10: PASS
 rc=0
+M10 rework: the game plays in a real terminal at real 60fps — a shot aimed at a live alien changes the score (the fleet marches under the shot; no FRAMEK freeze), GAMEOVER→start screen is observed during normal play (alien bombs now threaten the ship: aimed bombs, lives, respawn, game over), the ship leaves no trail when it moves, and Esc game→list hands back a clean list with no stale game frame.
+$ ./checks/m10.sh; echo rc=$?
+m10: PASS
+rc=0
+$ cargo test -p i8080-cli --test m10_play 2>&1 | tail -1
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
