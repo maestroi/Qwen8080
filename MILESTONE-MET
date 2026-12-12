@@ -1,4 +1,4 @@
-$ ./checks/m05.sh
-m05: PASS
+$ ./checks/m06.sh
+m06: PASS
 rc=0
-Evidence (.git/openloop-evidence/m05.txt): CPUTEST banner, ABCDEFGHIJKLMNOPQRSTUVWXYZ, CPU IS 8080/8085, BEGIN/END TIMING TEST, CPU TESTS OK — 0 NUL bytes; ./verify.sh -> verify: OK; m03/m04 still PASS.
+Evidence (.git/openloop-evidence/m06.txt): 25 `PASS! crc is:` lines incl. `<daa,cma,stc,cmc> ... PASS! crc is:bb3f030c`, 0 ERROR lines, ends `Tests complete`, 12s run. ./verify.sh -> verify: OK (50 tests). m03/m04/m05 still PASS. Fallibility proved: reverting the DAA upper test to the old half-carry trigger gives `ERROR **** crc expected:bb3f030c found:701a0bb6`, rc=1; restored -> PASS.
