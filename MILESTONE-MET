@@ -1,5 +1,5 @@
-$ ./checks/m06.sh
-m06: PASS   (rc 0 — 25 `PASS! crc is:` lines incl. bb3f030c, 0 ERROR, ends `Tests complete`, ~12s release run)
-$ cargo test -p i8080-cli --test m6_counts
-test result: ok. 2 passed; 0 failed   (TST8080 651 instr/4924 cycles, 8080PRE 1061/7817 — GOAL.md's exact counts)
-./verify.sh -> verify: OK
+$ ./target/release/i8080 --help | grep -q "run a CP/M program" && ! ./target/release/i8080 --help | grep -q "later milestones" && echo ITEM-CHECK PASS
+ITEM-CHECK PASS
+$ ./target/release/i8080 asm foo.asm -o foo.bin
+i8080: asm is not implemented yet   (rc 1; play likewise)
+$ ./verify.sh -> verify: OK (rc 0); cargo test -p i8080-cli --test help_text -> 5 passed (seen red before the fix)
