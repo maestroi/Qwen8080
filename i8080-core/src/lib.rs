@@ -737,7 +737,8 @@ impl Cpu {
 }
 
 /// CP/M BDOS bus: the 64K memory a .COM program runs in (loaded at 0100h),
-/// `CALL 5` with fn 2/9 printing into `out`, fn 0 or a jump to 0000h halting.
+/// `CALL 5` with fn 2/9 printing into `out` (NUL is never recorded — the
+/// console is terminal-like), fn 0 or a jump to 0000h halting.
 pub struct CpmBus {
     mem: Vec<u8>,
     /// Everything BDOS printed, in order.
@@ -779,8 +780,8 @@ impl Bus for CpmBus {
 /// Run a CP/M program on `bus` until it halts: start the CPU at CP/M's
 /// entry point 0100h, step, intercept `CALL 5` at pc 0005h — BDOS fn 0
 /// halts, fn 2 prints the character in E, fn 9 prints the `$`-terminated
-/// string at DE — then return to the address the CALL pushed. Returns the
-/// total cycles executed.
+/// string at DE (a NUL prints nothing, like on a terminal) — then return to
+/// the address the CALL pushed. Returns the total cycles executed.
 pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64 {
     cpu.pc = 0x0100; // CP/M loads a .COM at 0100h and starts there (GOAL.md)
     let mut cycles = 0u64;
@@ -791,12 +792,24 @@ pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64 {
         }
         if cpu.pc == 0x0005 {
             // BDOS dispatch (the return address is on the stack).
+            // The emulated console is a terminal, and a terminal shows
+            // nothing for NUL (00h) — so fn 2/9 never record it. CPUTEST.COM
+            // exercises this: its command-tail check at 214Fh fails on a
+            // tail-less run and it "prints" E=0 six times through the fn 2
+            // wrapper at 20BDh; the known-good reference trace (superzazu/8080
+            // README) shows its output with no NULs, and raw NULs make text
+            // tools (grep) treat a captured log as binary. CR/LF/BEL are real
+            // terminal characters and are recorded.
             match cpu.c {
                 0 => {
                     bus.halted = true;
                     break;
                 }
-                2 => bus.out.push(cpu.e),
+                2 => {
+                    if cpu.e != 0 {
+                        bus.out.push(cpu.e);
+                    }
+                }
                 9 => {
                     let mut addr = ((cpu.d as u16) << 8) | cpu.e as u16;
                     loop {
@@ -804,7 +817,9 @@ pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64 {
                         if ch == b'$' {
                             break;
                         }
-                        bus.out.push(ch);
+                        if ch != 0 {
+                            bus.out.push(ch);
+                        }
                         addr = addr.wrapping_add(1);
                     }
                 }
