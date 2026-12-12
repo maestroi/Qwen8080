@@ -1,10 +1,10 @@
 # DIRECTION
 
-**Focus:** M2 — make i8080-core actually execute 8080 machine code: implement `Cpu::step` (the instructions a small BDOS-print program needs) and add `i8080-core/tests/m2_bdos.rs` that loads embedded code at 0100h, runs it via BDOS CALL 5 (fn 2/9) and asserts the exact printed characters, seen red for a real reason first. Proves: `cargo test -p i8080-core --test m2_bdos` → exit 0 (fails today: exit 101, no such test target).
+**Focus:** the M3 rung — wire `i8080 cpm` to a real fixture: i8080-cli's cpm subcommand plus the 8080 instructions TST8080 needs beyond M2's MVI/LXI/CALL, so `.git/openloop-ref/TST8080.COM` prints `CPU IS OPERATIONAL` and exits 0. The `[checks]` harness item goes first because M3's check is `./checks/m03.sh`. Proves: `./checks/m03.sh` (directly: `cargo run -p i8080-cli --release -- cpm .git/openloop-ref/TST8080.COM`).
 
-**Parked:** the Space Invaders machine / game / TUI (M9–M12) — no product to play yet; the assembler (M7–M8) — after the CPU runs real programs; exact conformance and CI/release polish (M13) — last.
+**Parked:** the Space Invaders machine / game / TUI / headless (M9–M12) — no product to play yet; the assembler (M7–M8) — after the CPU runs real programs; exact conformance and CI/release polish (M13) — last.
 
-**Watch:** M1 burned ~6 sessions on plan-format check parens, not repo work — every check paren now holds a bare command; never let prose back into them. A check that passes before the work exists (M2's old `cargo test -p i8080-core`) lets the loop auto-close an item with no session — every check added must be seen to fail first.
+**Watch:** M1's plan-format burn is closed — every check paren holds a bare command, and M2 closed green in one session. The product still cannot run end to end (the CLI stub printed usage, rc 1, on TST8080.COM this run) — expected until M3; do not let `[checks]`/`[devops]` become the destination, M3 is the next visible rung.
 
 **Rulings:**
 - M2's check strengthened from `cargo test -p i8080-core` (passes on 3 skeleton tests alone; the loop would auto-close M2 with no session) to `cargo test -p i8080-core --test m2_bdos` (exit 101 today), with the test file named in the item so the session's contract is explicit. This is the weak-check strengthening applied in place — M2 is unchecked, so a separate increment would duplicate it.
@@ -13,3 +13,5 @@
 - Evidence naming folded into the [checks] item (evidence at `$(git rev-parse --git-dir)/openloop-evidence/mNN.txt` / `mNN.png` / `mNN.ref.png`, per LESSONS.md) instead of a separate rename increment — no check output exists yet to rename, and MILESTONE-MET is a lead record, not check output.
 - `[ux]` items keep file-existence checks (`test -f ux/reports/<name>.md`): the judgement is inherently human and the plan's convention makes the blind play the real check; recorded as weak in CHECKS.md rather than faked with an automation increment.
 - M1 stays `- [x]`: its check re-ran green this session (`verify: OK` / 0) and QA passed it — no re-verify needed. No `- [!]` items exist; no golden screenshots exist yet, so no ratchet increment is due.
+- M1/M2 re-verified green this run: `./verify.sh` → rc 0, ends `verify: OK`; `cargo test -p i8080-core --test m2_bdos` → 3 passed, rc 0. No failing check contradicts a `- [x]` item, so no re-verify items added.
+- M3's reference command ran this run (`cargo run -p i8080-cli --release -- cpm .git/openloop-ref/TST8080.COM` → usage stub, rc 1): the product still cannot run end to end on a real input, but per the standing ruling above M3 stays the wiring milestone — no separate wiring increment inserted, and M4–M6 (same command shape, same stub) stay queued behind it. No fix: item added: an equivalent unchecked line exists, and no new fix/re-verify/ux items are allowed while unchecked `[ux]` items exist.
