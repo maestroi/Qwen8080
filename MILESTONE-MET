@@ -11,3 +11,10 @@ fix: i8080 --version prints the version and exits 0.
 $ ./target/release/i8080 --version > /tmp/opencode/ver.txt; test $? -eq 0 && grep -Eq '[0-9]+\.[0-9]+\.[0-9]+' /tmp/opencode/ver.txt && echo PASS
 i8080 0.1.0
 PASS
+M7: `i8080 asm TST8080.ASM -o out.bin` outputs the same bytes as TST8080.COM (zero-padded to whole 128-byte records), and per-line bytes match TST8080.PRN.
+$ ./checks/m07.sh; echo rc=$?
+m07: PASS
+rc=0
+$ cat .git/openloop-evidence/m07.txt
+zero-pad compare: 1478 bytes -> 1536 padded; MATCH vs TST8080.COM (1536 bytes)
+PRN spot-check: 704 listing lines match, 0 mismatches

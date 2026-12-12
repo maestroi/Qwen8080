@@ -6,10 +6,10 @@
 //! unreadable, empty, oversized, or with an extension other than .COM —
 //! gives a one-line error and exit 1, never a panic. A valid .COM that runs
 //! but prints nothing gets a one-line note on stderr instead of silent
-//! success. `asm` and `play` say
-//! plainly they are not implemented yet; `--help` prints the same usage block
+//! success. `asm` assembles 8080 source into a binary (M7); `play` says
+//! plainly it is not implemented yet; `--help` prints the same usage block
 //! on stdout and exits 0. The usage block tells the truth about what works —
-//! `cpm` is the product today.
+//! `cpm` and `asm` are the product today.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -37,7 +37,7 @@ fn main() -> ExitCode {
             eprintln!("i8080: cpm: missing file argument (see i8080 --help)");
             ExitCode::FAILURE
         }
-        ["asm", ..] => not_implemented("asm"),
+        ["asm", rest @ ..] => run_asm(rest),
         ["play", ..] => not_implemented("play"),
         _ => usage(),
     }
@@ -51,7 +51,7 @@ fn usage_text() -> String {
     let mut s = String::new();
     s.push_str("usage: i8080 <command>\n");
     s.push_str("  cpm <file.com>                run a CP/M program\n");
-    s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source (not implemented yet)\n");
+    s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
     s.push_str("  play <game.bin>              play the game (not implemented yet)\n");
     s
 }
@@ -142,5 +142,63 @@ fn run_cpm_file(path: &str) -> ExitCode {
 /// on stderr, exit 1.
 fn one_line_error(path: &str, why: &str) -> ExitCode {
     eprintln!("i8080: cpm: {path}: {why}");
+    ExitCode::FAILURE
+}
+
+/// `asm <file.asm> -o <out.bin>`: assemble 8080 source (Intel mnemonics)
+/// into a binary at 0100h. Every failure path is a single line on stderr
+/// and exit 1 — never a panic; success writes the bytes and exits 0. (M8
+/// refines the error wording; M7 only needs the happy path plus honest
+/// one-line errors.)
+fn run_asm(args: &[&str]) -> ExitCode {
+    // Parse: one input file plus `-o <out>`.
+    let mut input: Option<&str> = None;
+    let mut output: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "-o" | "--output" => {
+                if i + 1 >= args.len() {
+                    return one_line_asm_error("missing output file after -o");
+                }
+                output = Some(args[i + 1]);
+                i += 2;
+            }
+            other => {
+                if input.is_some() {
+                    return one_line_asm_error(&format!("unexpected argument '{other}'"));
+                }
+                input = Some(other);
+                i += 1;
+            }
+        }
+    }
+    let (Some(input), Some(output)) = (input, output) else {
+        return one_line_asm_error("usage: i8080 asm <file.asm> -o <out.bin>");
+    };
+    let source = match std::fs::read_to_string(input) {
+        Ok(source) => source,
+        Err(err) => {
+            return one_line_asm_error(&format!("cannot read {input}: {err}"));
+        }
+    };
+    // A .COM assembles at 0100h; the source's own ORG directive (if any)
+    // overrides this, and TST8080.ASM carries `ORG 00100H`.
+    let bytes = match i8080_asm::assemble(&source, 0x0100) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            return one_line_asm_error(&format!("{input}: line {}: {}", e.line, e.msg));
+        }
+    };
+    if let Err(err) = std::fs::write(output, &bytes) {
+        return one_line_asm_error(&format!("cannot write {output}: {err}"));
+    }
+    ExitCode::SUCCESS
+}
+
+/// The one-line error every `asm` failure shares: `i8080: asm: <why>`, on
+/// stderr, exit 1.
+fn one_line_asm_error(why: &str) -> ExitCode {
+    eprintln!("i8080: asm: {why}");
     ExitCode::FAILURE
 }

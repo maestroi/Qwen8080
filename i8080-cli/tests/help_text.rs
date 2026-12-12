@@ -1,8 +1,9 @@
 //! Fix: usage and --help tell the truth about what works.
 //! `--help` exits 0, names `cpm` as "run a CP/M program", and never claims
 //! commands "land in later milestones" (cpm is done, it is the product);
-//! invoking `asm` or `play` says plainly they are not implemented yet
-//! instead of printing the generic usage.
+//! `asm` is implemented (M7) so it must no longer claim "not implemented" —
+//! a missing source gives a one-line error — while `play` still says plainly
+//! it is not implemented yet instead of printing the generic usage.
 
 use std::process::Command;
 
@@ -40,12 +41,25 @@ fn help_never_says_commands_land_in_later_milestones() {
 }
 
 #[test]
-fn asm_says_it_is_not_implemented_yet() {
-    let (ok, _stdout, stderr) = i8080(&["asm", "foo.asm", "-o", "foo.bin"]);
-    assert!(!ok, "asm must not pretend to succeed");
+fn asm_is_implemented_and_errors_on_missing_file() {
+    // M7 made `asm` real: it no longer says "not implemented". Pointing it
+    // at a missing source must be a one-line stderr error and exit 1 — the
+    // honest contract, not the old stub line and not the generic usage.
+    let (ok, _stdout, stderr) = i8080(&[
+        "asm",
+        "/tmp/opencode/definitely-not-here-m7.asm",
+        "-o",
+        "/tmp/opencode/definitely-not-here-m7.bin",
+    ]);
+    assert!(!ok, "asm with a missing source must exit non-zero");
     assert!(
-        stderr.contains("asm") && stderr.contains("not implemented"),
-        "asm must say plainly it is not implemented yet, not print generic usage: {stderr}"
+        !stderr.contains("not implemented"),
+        "asm is implemented in M7, so it must not claim otherwise: {stderr}"
+    );
+    assert_eq!(
+        stderr.lines().count(),
+        1,
+        "exactly one line on stderr: {stderr}"
     );
 }
 

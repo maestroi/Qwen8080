@@ -10,6 +10,7 @@ version = "0.1.0"
 name = "i8080-cli"
 version = "0.1.0"
 dependencies = [
+ "i8080-asm",
  "i8080-core",
 ]
 
