@@ -11,6 +11,17 @@
 pub trait Bus {
     fn read(&mut self, addr: u16) -> u8;
     fn write(&mut self, addr: u16, v: u8);
+    /// I/O port read (the 8080 `IN p` instruction). Buses without ports
+    /// return 0xFF, the open-bus value.
+    fn in_port(&mut self, port: u8) -> u8 {
+        let _ = port;
+        0xFF
+    }
+    /// I/O port write (the 8080 `OUT p` instruction). Buses without ports
+    /// ignore it.
+    fn out_port(&mut self, port: u8, v: u8) {
+        let _ = (port, v);
+    }
 }
 
 /// Intel 8080 CPU state: pc, sp, the accumulator/BCDEHL, and the flags.
@@ -35,6 +46,11 @@ pub struct Cpu {
     cy: bool,
     /// Set by HLT; `run_cpm` stops the program when it is true.
     halted: bool,
+    /// Interrupt-enable flip-flop (DI/EI); power-on is disabled.
+    int_on: bool,
+    /// EI seen: the enable lands only after the NEXT instruction executes
+    /// (Intel manual), so `step` defers it by one.
+    ei_pending: bool,
     /// Instructions executed since the CPU was created or reset (M6
     /// counters — GOAL.md's exact-count success criteria).
     instrs: u64,
@@ -288,6 +304,25 @@ impl Cpu {
         self.cycles
     }
 
+    /// Whether interrupts are enabled (DI/EI). Power-on is disabled; EI
+    /// turns them on after the next instruction has executed, DI turns them
+    /// off at once (Intel 8080 manual).
+    pub fn int_enabled(&self) -> bool {
+        self.int_on
+    }
+
+    /// Acknowledge an interrupt: the hardware fetches a RST during INTA, so
+    /// this pushes the PC and jumps to `target` (0008h for the 0xCF vector,
+    /// 0010h for 0xD7), accounted like an RST — 11 cycles, one instruction.
+    pub fn int_ack<B: Bus>(&mut self, bus: &mut B, target: u16) {
+        let ret = self.pc;
+        self.push(bus, (ret >> 8) as u8);
+        self.push(bus, ret as u8);
+        self.pc = target;
+        self.instrs += 1;
+        self.cycles += 11;
+    }
+
     /// Add cycles/instructions for an emulated (non-8080-code) event — the
     /// BDOS trap and the 0000h halt in `run_cpm`. Private: only the runner
     /// accounts those.
@@ -302,9 +337,16 @@ impl Cpu {
     /// undefined / 8085-only opcodes are no-ops, so `step` never panics.
     /// Every call bumps the instruction/cycle counters.
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8 {
+        // Peek the opcode: EI's enable must land only after the NEXT
+        // instruction has executed (Intel manual), and `execute` re-reads it.
+        let op = bus.read(self.pc);
         let cyc = self.execute(bus);
         self.instrs += 1;
         self.cycles += u64::from(cyc);
+        if self.ei_pending && op != 0xFB {
+            self.int_on = true;
+            self.ei_pending = false;
+        }
         cyc
     }
 
@@ -740,12 +782,35 @@ impl Cpu {
                 self.sp = self.hl(); // SPHL
                 5
             }
-            // ---- I/O (unused by the test programs; port byte consumed) ----
-            0xD3 | 0xDB => {
+            // ---- I/O ----
+            0xDB => {
+                // IN p: A <- port p. The Space Invaders bus answers ports
+                // 1/2/3; the CP/M bus has no ports (open-bus 0xFF).
+                let port = bus.read(self.pc);
                 self.pc = self.pc.wrapping_add(1);
+                self.a = bus.in_port(port);
                 10
             }
-            // Undefined on the 8080 / 8085-only (DI EI RIM SIM): no-op.
+            0xD3 => {
+                // OUT p: port <- A. Sounds on the SI machine; ignored by CPM.
+                let port = bus.read(self.pc);
+                self.pc = self.pc.wrapping_add(1);
+                bus.out_port(port, self.a);
+                10
+            }
+            // ---- machine control (Intel 8080 manual) ----
+            0xF3 => {
+                // DI: interrupts off at once, and a pending EI is cancelled.
+                self.int_on = false;
+                self.ei_pending = false;
+                4
+            }
+            0xFB => {
+                // EI: interrupts on after the next instruction (see `step`).
+                self.ei_pending = true;
+                4
+            }
+            // Undefined on the 8080 / 8085-only (RIM SIM): no-op.
             _ => 4,
         }
     }
@@ -899,6 +964,156 @@ pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64 {
     cycles
 }
 
-/// Space Invaders hardware bus: video RAM 2400-3FFF, work RAM mirrored from
-/// 4000, two IRQs, input ports, shift register. Lands in M10.
-pub struct SiBus;
+/// Cycles per video frame: 1.9968 MHz / 60 fps = 33,280 (GOAL.md: "about
+/// 33,000 cycles per frame").
+pub const SI_FRAME_CYCLES: u64 = 33_280;
+
+/// Cycles from the frame start to the first interrupt: video line 96 of 224
+/// (invaders-hardware.html — "0xc7 ... correspond to lines 96 and 224"; the
+/// 0xD7 interrupt sits at the end of the picture, i.e. the frame boundary).
+pub const SI_IRQ1_CYCLES: u64 = SI_FRAME_CYCLES * 96 / 224; // 14,262
+
+/// Space Invaders hardware bus (GOAL.md "The machine",
+/// .git/openloop-ref/invaders-hardware.html):
+///
+/// - ROM 0000-1FFF: readable, writes ignored;
+/// - work RAM 2000-23FF, mirrored from 4000 (4000-43FF reaches the same cells);
+/// - video RAM 2400-3FFF (byte 2400 is the lower-left corner of the rotated
+///   picture, 3FFF the upper-right);
+/// - everything else: open bus — reads 0xFF, writes ignored;
+/// - port 1 inputs, active high: bit 0 coin, bit 1 2P start, bit 2 1P start,
+///   bit 3 always 1, bit 4 fire, bit 5 left, bit 6 right;
+/// - port 2: write bits 0-2 = shift offset; read = DIP/ship config (zero);
+/// - port 3: read = `(shift_reg >> (8 - offset)) & 0xFF`; write = sound;
+/// - port 4: write = shift data — the 16-bit register shifts right by 8 and
+///   the new byte takes the high half;
+/// - port 5 write = sound, port 6 = watchdog: accepted and ignored;
+/// - two interrupts per frame: 0xCF (RST 1, to 0008h) at line 96 and 0xD7
+///   (RST 2, to 0010h) at the end of the picture (line 224).
+pub struct SiBus {
+    rom: [u8; 0x2000],
+    ram: [u8; 0x0400],
+    vram: [u8; 0x1C00],
+    /// Pending port-1 key pulses: `set_inputs` ORs them in, the next port-1
+    /// read returns them and clears them — a tap is one short step, a hold
+    /// keeps re-pulsing (terminals send no key-release events).
+    pulses: u8,
+    /// Port-2 read configuration (DIP switches / ship count); the game does
+    /// not read it, so it stays zero.
+    port2: u8,
+    shift_reg: u16,
+    shift_off: u8,
+    /// CPU cycles seen so far, fed by the runner via `note_cycles`.
+    seen: u64,
+    irq_pending: Option<u8>,
+}
+
+impl SiBus {
+    /// A machine with `rom` loaded at 0000h (zero-padded up to 8K).
+    pub fn new(rom: &[u8]) -> SiBus {
+        assert!(rom.len() <= 0x2000, "ROM image overflows 0000-1FFF");
+        let mut bus = SiBus {
+            rom: [0; 0x2000],
+            ram: [0; 0x0400],
+            vram: [0; 0x1C00],
+            pulses: 0,
+            port2: 0,
+            shift_reg: 0,
+            shift_off: 0,
+            seen: 0,
+            irq_pending: None,
+        };
+        bus.rom[..rom.len()].copy_from_slice(rom);
+        bus
+    }
+
+    /// Queue key pulses on port 1 (GOAL.md's bit layout). A pulse survives
+    /// until the next port-1 read, which returns it and clears it.
+    pub fn set_inputs(&mut self, bits: u8) {
+        self.pulses |= bits & 0x7F; // bit 7 not connected; bit 3 hardwired 1
+    }
+
+    /// Take the pending interrupt instruction (0xCF or 0xD7), if any.
+    pub fn take_irq(&mut self) -> Option<u8> {
+        self.irq_pending.take()
+    }
+
+    /// Feed the CPU's total cycle count; queues the interrupts for the video
+    /// lines crossed since the previous call (0xCF at line 96, 0xD7 at the
+    /// frame end). The most recent event wins.
+    pub fn note_cycles(&mut self, total: u64) {
+        if total <= self.seen {
+            return;
+        }
+        let frame = SI_FRAME_CYCLES;
+        let mut f = self.seen / frame;
+        loop {
+            let irq1 = f * frame + SI_IRQ1_CYCLES;
+            let irq2 = (f + 1) * frame; // end of frame f == line 224
+            if irq1 > self.seen && irq1 <= total {
+                self.irq_pending = Some(0xCF);
+            }
+            if irq2 > self.seen && irq2 <= total {
+                self.irq_pending = Some(0xD7);
+            }
+            if (f + 1) * frame > total {
+                break;
+            }
+            f += 1;
+        }
+        self.seen = total;
+    }
+
+    /// Video byte for the renderer (2400-3FFF; 0 outside that range).
+    pub fn vram(&self, addr: u16) -> u8 {
+        if (0x2400..=0x3FFF).contains(&addr) {
+            self.vram[(addr - 0x2400) as usize]
+        } else {
+            0
+        }
+    }
+}
+
+impl Bus for SiBus {
+    fn read(&mut self, addr: u16) -> u8 {
+        match addr {
+            0x0000..=0x1FFF => self.rom[addr as usize],
+            0x2000..=0x23FF => self.ram[(addr - 0x2000) as usize],
+            0x2400..=0x3FFF => self.vram[(addr - 0x2400) as usize],
+            0x4000..=0x43FF => self.ram[(addr - 0x4000) as usize], // RAM mirror
+            _ => 0xFF,                                             // open bus
+        }
+    }
+
+    fn write(&mut self, addr: u16, v: u8) {
+        match addr {
+            0x2000..=0x23FF => self.ram[(addr - 0x2000) as usize] = v,
+            0x2400..=0x3FFF => self.vram[(addr - 0x2400) as usize] = v,
+            0x4000..=0x43FF => self.ram[(addr - 0x4000) as usize] = v, // mirror
+            _ => {} // ROM and open space: ignored
+        }
+    }
+
+    fn in_port(&mut self, port: u8) -> u8 {
+        match port {
+            1 => {
+                let v = self.pulses | 0x08; // bit 3 is always 1
+                self.pulses = 0; // the read consumes the pulse
+                v
+            }
+            2 => self.port2,
+            3 => (self.shift_reg >> (8 - u16::from(self.shift_off & 7))) as u8,
+            _ => 0xFF,
+        }
+    }
+
+    fn out_port(&mut self, port: u8, v: u8) {
+        match port {
+            2 => self.shift_off = v & 7, // shift amount, bits 0-2
+            // GOAL.md: "writing port 4 shifts the 16-bit register right by 8
+            // and puts the new byte in the high half".
+            4 => self.shift_reg = (u16::from(v) << 8) | (self.shift_reg >> 8),
+            _ => {} // ports 3/5 sounds, port 6 watchdog: accepted, ignored
+        }
+    }
+}

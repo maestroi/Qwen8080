@@ -1,22 +1,42 @@
 # ARCHITECTURE
-Status: M1–M6 done (workspace stands up, `./verify.sh` green; `./checks/m03.sh`–`./checks/m06.sh` PASS). `Cpu::step` now executes the full 8080 instruction set TST8080 exercises — data transfer, arithmetic/logic with the S/Z/AC/P/CY flags, INR/DCR/INX/DCX/DAD, DAA/rotates, branches/calls/returns, stack (PUSH/POP/XTHL/SPHL/PCHL/XCHG) — and never panics on an undefined opcode; `CpmBus` carries the 64K CP/M memory, `run_cpm` runs a loaded program through BDOS fn 0/2/9, and the `i8080 cpm` subcommand loads a .COM at 0100h, runs it and prints BDOS output ended on a line boundary — one newline appended when the program's last console byte is not one, never for a silent run (one-line error + exit 1 on a file that is not a .COM program — missing, unreadable, empty, oversized, or an extension other than .COM; a valid silent .COM keeps a one-line no-output note + exit 0). M6 added the instruction/cycle counters (`Cpu::instructions`/`Cpu::cycles`, bumped by every `step` and by the runner's emulated events) that let `i8080-cli/tests/m6_counts.rs` assert GOAL.md's exact counts (TST8080 651/4924, 8080PRE 1061/7817), and fixed the one cycle value that differed from the reference tables (R cc not-taken: 5, pastraiser's 8080 opcode table). The structure below is real; internals fill in milestone by milestone (assembler M7, machine M10, remaining CLI subcommands M7/M9-M12).
+Status: M1–M9 done; M10 in progress. `./verify.sh` green through M9; the M10 machine (SiBus memory map/ports/shift register/IRQs, CPU DI/EI + interrupt ack, `Machine`/`render_grid` in the new i8080-cli lib target) lands with this increment, plus the `play`/TUI wire-up in main.rs. `Cpu::step` executes the full 8080 instruction set TST8080 exercises — data transfer, arithmetic/logic with the S/Z/AC/P/CY flags, INR/DCR/INX/DCX/DAD, DAA/rotates, branches/calls/returns, stack (PUSH/POP/XTHL/SPHL/PCHL/XCHG) — and never panics on an undefined opcode; `CpmBus` carries the 64K CP/M memory, `run_cpm` runs a loaded program through BDOS fn 0/2/9, and the `i8080 cpm` subcommand loads a .COM at 0100h, runs it and prints BDOS output ended on a line boundary — one newline appended when the program's last console byte is not one, never for a silent run (one-line error + exit 1 on a file that is not a .COM program — missing, unreadable, empty, oversized, or an extension other than .COM; a valid silent .COM keeps a one-line no-output note + exit 0). M6 added the instruction/cycle counters (`Cpu::instructions`/`Cpu::cycles`, bumped by every `step` and by the runner's emulated events) that let `i8080-cli/tests/m6_counts.rs` assert GOAL.md's exact counts (TST8080 651/4924, 8080PRE 1061/7817), and fixed the one cycle value that differed from the reference tables (R cc not-taken: 5, pastraiser's 8080 opcode table). M7 added the two-pass assembler; M9 the game source + build.rs. The structure below is real; internals fill in milestone by milestone (remaining CLI subcommands M10–M12).
 ## Crates (cargo workspace, per GOAL.md Constraints)
 - `i8080-core` — 8080 CPU (all opcodes, flags S/Z/AC/P/CY, cycle counts) plus two machine buses: CP/M BDOS (CALL 5, fn 0/2/9) and Space Invaders hardware (ROM/RAM/video map, two IRQs, input ports, shift register). No I/O, no CLI.
 - `i8080-asm` — two-pass assembler: Intel mnemonics, ORG/EQU/DB/DW/DS, labels, `;` comments, `0FFH` numbers; errors name line and problem.
-- `i8080-cli` — the `i8080` binary: `cpm` runner, `asm`, bare TUI game list, `play` (interactive + `--headless --frames --screenshot --keys`), braille renderer, terminal setup/teardown.
+- `i8080-cli` — the `i8080` binary plus a lib target (src/lib.rs) holding the testable core: `cpm` runner, `asm`, bare TUI game list, `play` (interactive + `--headless --frames --screenshot --keys` from M12), the `Machine` frame driver and the braille renderer, terminal setup/teardown.
 - `games/` — game `.asm` sources committed; `i8080-cli`'s build.rs assembles them with `i8080-asm` into OUT_DIR; `.bin` never committed.
 ## Interfaces (the only cross-crate surface)
 ```rust
 // i8080-core
-pub trait Bus { fn read(&mut self, addr: u16) -> u8; fn write(&mut self, addr: u16, v: u8); }
-pub struct Cpu { /* pc, sp, a, b..h, flags, instruction+cycle counters */ }
-impl Cpu { pub fn new() -> Cpu; pub fn reset(&mut self); pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8; /* cycles used; bumps both counters */ pub fn pc(&self) -> u16; /* + sp, a, b..l read accessors */ pub fn instructions(&self) -> u64; pub fn cycles(&self) -> u64; /* since creation/reset */ }
+pub trait Bus { fn read(&mut self, addr: u16) -> u8; fn write(&mut self, addr: u16, v: u8);
+    fn in_port(&mut self, port: u8) -> u8;  /* default 0xFF — open bus */
+    fn out_port(&mut self, port: u8, v: u8); /* default: ignored */ }
+pub struct Cpu { /* pc, sp, a, b..h, flags, instruction+cycle counters, int_on/ei_pending */ }
+impl Cpu { pub fn new() -> Cpu; pub fn reset(&mut self); pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8; /* cycles used; bumps both counters */ pub fn pc(&self) -> u16; /* + sp, a, b..l read accessors */ pub fn instructions(&self) -> u64; pub fn cycles(&self) -> u64; /* since creation/reset */
+    pub fn int_enabled(&self) -> bool; /* DI/EI flip-flop; power-on off */
+    pub fn int_ack<B: Bus>(&mut self, bus: &mut B, target: u16); /* push pc, jump, RST-sized (11/1) */ }
 pub struct CpmBus { /* 64K memory, program at 0100h */ pub out: Vec<u8>, pub halted: bool } // impl Bus; pub fn load(&mut self, code: &[u8]); BDOS fn 2/9 print (NUL never recorded — the console is terminal-like); fn 0 or PC==0 halts
 pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64; // start at 0100h, step, intercept CALL 5 (BDOS), return cycles == cpu.cycles(); each intercepted trap counts 2 instructions/20 cycles and a 0000h halt 1/10 (the superzazu accounting GOAL.md's exact counts come from)
-pub struct SiBus { /* video RAM 2400–3FFF, IRQ line counter, port 1/2 inputs, shift register */ } // impl Bus
+pub const SI_FRAME_CYCLES: u64 = 33_280; // 1.9968 MHz / 60 fps (GOAL.md "about 33,000 cycles per frame")
+pub const SI_IRQ1_CYCLES: u64; // line 96 of 224 within the frame = SI_FRAME_CYCLES*96/224
+pub struct SiBus { /* ROM 0000-1FFF (writes ignored), work RAM 2000-23FF mirrored from 4000, video RAM 2400-3FFF, open bus elsewhere */ }
+impl SiBus { pub fn new(rom: &[u8]) -> SiBus; /* zero-padded to 8K */
+    pub fn set_inputs(&mut self, bits: u8); /* port-1 key pulses: coin/2P/1P/fire/left/right, consumed by the next port-1 read */
+    pub fn take_irq(&mut self) -> Option<u8>; /* 0xCF (line 96) or 0xD7 (frame end), once per crossing */
+    pub fn note_cycles(&mut self, total: u64); /* runner feeds cpu.cycles(); queues crossed IRQs */
+    pub fn vram(&self, addr: u16) -> u8; /* renderer peek */ }
+// ports: in 1 = pulses|0x08 (bit 3 always 1, active high), in 2 = DIP config, in 3 = (shift_reg >> (8 - offset)) & 0xFF;
+// out 2 = shift offset (bits 0-2), out 4 = shift data (reg = (v<<8) | (reg>>8)), out 3/5/6 = sound/watchdog, ignored.
 // i8080-asm
 pub struct AsmError { pub line: usize, pub msg: String }
 pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError>;
+// i8080-cli lib (src/lib.rs — the binary's testable core; M10)
+pub const GRID_COLS: usize = 112; pub const GRID_ROWS: usize = 64; // braille 2x4 cells of the 224x256 picture
+pub struct Machine { pub cpu: Cpu, pub bus: SiBus }
+impl Machine { pub fn new(rom: &[u8]) -> Machine;
+    pub fn run_budget(&mut self, cycles: u64); /* step until `cycles` consumed; serves IRQs when enabled */
+    pub fn frame(&mut self); /* one video frame: run_budget(SI_FRAME_CYCLES) */ }
+pub fn render_grid(bus: &SiBus) -> Vec<Vec<char>>; /* 64x112 braille; VRAM row 0 = grid bottom (byte 2400 lower-left, 3FFF upper-right), bit i = braille dot i+1 (U+2800 + byte) */
 ```
 ## Dependency direction
 `i8080-cli` → `i8080-core` and `i8080-cli` → `i8080-asm` (build.rs only). Core and asm never depend on the CLI or on each other; core logic never touches a terminal.
