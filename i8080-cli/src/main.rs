@@ -415,6 +415,12 @@ fn list_screen(out: &mut std::io::Stdout) -> std::io::Result<()> {
                     KeyCode::Enter => {
                         if let Some((_, rom)) = games.get(sel) {
                             play_screen(out, rom)?;
+                            // Esc hands back to this loop and draw_list only
+                            // writes a few short rows — clear the stale game
+                            // frame first or the list draws over the old
+                            // picture (the entry clear above ran once, at
+                            // startup, not after every play).
+                            out.write_all(b"\x1b[2J\x1b[1;1H")?;
                         }
                     }
                     _ => {}
