@@ -1,5 +1,3 @@
-$ ./target/release/i8080 --help | grep -q "run a CP/M program" && ! ./target/release/i8080 --help | grep -q "later milestones" && echo ITEM-CHECK PASS
-ITEM-CHECK PASS
-$ ./target/release/i8080 asm foo.asm -o foo.bin
-i8080: asm is not implemented yet   (rc 1; play likewise)
-$ ./verify.sh -> verify: OK (rc 0); cargo test -p i8080-cli --test help_text -> 5 passed (seen red before the fix)
+fix: README tells a first-time user how to run the CPU tests today — MET (commit 390815d)
+check: grep -q "i8080 cpm" README.md && ! grep -q "M2 done" README.md
+real output: ITEM-CHECK PASS (rc 0); README command runs verbatim: `./target/release/i8080 cpm fixtures/TST8080.COM` → ` CPU IS OPERATIONAL` rc 0; `./verify.sh` → `verify: OK` rc 0.
