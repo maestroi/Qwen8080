@@ -11,7 +11,7 @@ Status: M1–M3 done (workspace stands up, `./verify.sh` green; `./checks/m03.sh
 pub trait Bus { fn read(&mut self, addr: u16) -> u8; fn write(&mut self, addr: u16, v: u8); }
 pub struct Cpu { /* pc, sp, a, b..h, flags, instruction+cycle counters */ }
 impl Cpu { pub fn new() -> Cpu; pub fn reset(&mut self); pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8; /* cycles used */ pub fn pc(&self) -> u16; /* + sp, a, b..l read accessors */ }
-pub struct CpmBus { /* 64K memory, program at 0100h */ pub out: Vec<u8>, pub halted: bool } // impl Bus; pub fn load(&mut self, code: &[u8]); BDOS fn 2/9 print; fn 0 or PC==0 halts
+pub struct CpmBus { /* 64K memory, program at 0100h */ pub out: Vec<u8>, pub halted: bool } // impl Bus; pub fn load(&mut self, code: &[u8]); BDOS fn 2/9 print (NUL never recorded — the console is terminal-like); fn 0 or PC==0 halts
 pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64; // start at 0100h, step, intercept CALL 5 (BDOS), return cycles
 pub struct SiBus { /* video RAM 2400–3FFF, IRQ line counter, port 1/2 inputs, shift register */ } // impl Bus
 // i8080-asm

@@ -1,0 +1,4 @@
+$ ./checks/m05.sh
+m05: PASS
+rc=0
+Evidence (.git/openloop-evidence/m05.txt): CPUTEST banner, ABCDEFGHIJKLMNOPQRSTUVWXYZ, CPU IS 8080/8085, BEGIN/END TIMING TEST, CPU TESTS OK — 0 NUL bytes; ./verify.sh -> verify: OK; m03/m04 still PASS.
