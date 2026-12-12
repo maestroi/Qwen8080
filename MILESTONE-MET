@@ -41,3 +41,9 @@ m10: PASS
 rc=0
 $ cargo test -p i8080-cli --test m10_play 2>&1 | tail -1
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+M10 score observability (QA re-FAIL: "enemies can be hit, the score changes" not observable): hits had been landing all along, but DRAWDIGITS divided a clobbered HL for digits 2-4 and DTEXT ate the 7th glyph row, so the HUD redrew a constant garble — fixed; the real binary's pty capture now shows 0000 and the score changing on hits.
+$ ./checks/m10_score.sh; echo rc=$?
+m10_score: PASS
+rc=0
+$ cargo test -p i8080-cli --test m10_score_display --release 2>&1 | grep 'test result'
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
