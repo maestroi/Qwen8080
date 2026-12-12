@@ -25,3 +25,9 @@ fix: a bad number like `MVI B, 12G` is named as a bad number, not an undefined s
 $ printf 'ORG 0100h\n\tMVI B, 12G\n' > /tmp/opencode/bad12g.asm; ./target/release/i8080 asm /tmp/opencode/bad12g.asm -o /tmp/opencode/bad12g.bin 2>/tmp/opencode/bad12g.err; test $? -eq 1 && wc -l < /tmp/opencode/bad12g.err | grep -qx 1 && grep -q 'bad12g.asm' /tmp/opencode/bad12g.err && grep -Eq 'line[ #:]*2' /tmp/opencode/bad12g.err && grep -q '12G' /tmp/opencode/bad12g.err && grep -Eiq 'num' /tmp/opencode/bad12g.err && ! grep -qi 'panic' /tmp/opencode/bad12g.err && echo PASS
 i8080: asm: /tmp/opencode/bad12g.asm: line 2: invalid number '12G'
 PASS
+M9: games/invaders.asm builds into its .bin via i8080-cli's build.rs + i8080-asm; the machine code is never committed.
+$ ./checks/m09.sh; echo rc=$?
+m09: PASS
+rc=0
+$ tail -1 .git/openloop-evidence/m09.txt
+build produced 1 game .bin file(s); none committed
