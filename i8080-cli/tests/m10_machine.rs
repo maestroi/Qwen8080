@@ -26,14 +26,16 @@ fn game_machine() -> Machine {
 }
 
 /// C adds a credit, 1 (with a credit) starts — the game's own attract rules.
-/// Boot costs ~5 frames (the game clears all 7168 video bytes and draws the
-/// title before its first IN 1), so give it room.
+/// Boot costs ~15 frames (the game clears all 7168 video bytes — ~6 frames —
+/// and draws the 7-row title text — ~9 — before its first IN 1), and a port-1
+/// pulse survives until the next IN 1, so the slack only has to span boot
+/// plus one poll of the title loop (~3 frames).
 fn start_game(m: &mut Machine) {
-    for _ in 0..10 {
+    for _ in 0..16 {
         m.frame();
     }
     m.bus.set_inputs(0x01); // coin — port 1 bit 0 (GOAL.md)
-    for _ in 0..4 {
+    for _ in 0..8 {
         m.frame();
     }
     m.bus.set_inputs(0x04); // 1P start — bit 2
@@ -45,12 +47,12 @@ fn start_game(m: &mut Machine) {
 #[test]
 fn coin_then_start_reaches_the_playing_state() {
     let mut m = game_machine();
-    for _ in 0..10 {
+    for _ in 0..16 {
         m.frame();
     }
     assert_eq!(m.bus.read(0x2002), 0, "power-on sits on the title screen");
     m.bus.set_inputs(0x01); // coin
-    for _ in 0..4 {
+    for _ in 0..8 {
         m.frame();
     }
     assert_eq!(m.bus.read(0x2003), 1, "C adds one credit");

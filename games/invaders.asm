@@ -399,8 +399,8 @@ DRAWTITLE: LXI H,TITLEMSG
         CALL DTEXT
         LXI H,STARTMSG
         MVI B,8
-        MVI C,40
-        CALL DTEXT
+        MVI C,42          ; row 42: a 7-row glyph here would overlap COINMSG's
+        CALL DTEXT        ; bottom row (row 40) if it started at row 40
         RET
 
 ; ---- pixel primitives
@@ -526,8 +526,9 @@ DTF: MVI H,0
         MVI A,7
         PUSH PSW
 DTR: POP PSW
-        DCR A
-        JZ DTCH
+        ORA A             ; fresh Z from the row count — POP restores the
+        JZ DTCH           ; stale flags; test-then-decrement (as in CLRRECT)
+        DCR A             ; draws all 7 glyph rows, not 6
         PUSH PSW
         LDA TX
         MOV B,A           ; col again (DRAWBITS consumes B)
@@ -567,31 +568,43 @@ DB4: MOV A,L
 DB5: RET
 
 ; DRAWDIGITS: erase and redraw SCORE as four digits, top left.
+; Each DIVB leaves its remainder in HL, but PDIG/DTEXT clobbers HL (the
+; string pointer) — so every remainder is pushed before the digit is drawn
+; and popped back before the next division. Without this, digits 2-4 divide
+; the DIGBUF pointer (2033h = 8243) instead of the remainder and the HUD
+; redraws the same garble forever: the score is never observable.
 DRAWDIGITS: MVI B,1
         MVI D,0
         MVI C,7
-        MVI E,16
+        MVI E,17          ; clear cols 1-17: the full four-digit span
+                          ; (digit 4 at col 13 is 5 cells wide)
         CALL CLRRECT
         LHLD SCORE
         LXI D,1000
-        CALL DIVB
+        CALL DIVB         ; B = thousands, HL = remainder
+        PUSH H            ; the remainder must survive PDIG
         MOV A,B
         ADI 48            ; '0'
         MVI B,1
         CALL PDIG
+        POP H
         LXI D,100
         CALL DIVB
+        PUSH H
         MOV A,B
         ADI 48
         MVI B,5
         CALL PDIG
+        POP H
         LXI D,10
         CALL DIVB
+        PUSH H
         MOV A,B
         ADI 48
         MVI B,9
         CALL PDIG
-        MOV A,L           ; units = the last remainder
+        POP H             ; HL = the last remainder = the units digit
+        MOV A,L
         ADI 48
         MVI B,13
         CALL PDIG

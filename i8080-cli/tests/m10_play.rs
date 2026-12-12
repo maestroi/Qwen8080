@@ -99,28 +99,35 @@ fn a_shot_aimed_at_a_live_alien_changes_the_score_at_real_speed() {
 fn the_full_eight_column_fleet_is_drawn() {
     let mut m = game_machine();
     start_game(&mut m);
-    for _ in 0..3 {
-        m.frame();
-    }
-    let fx = m.bus.read(0x2006);
-    // Fleet rows 8..=18 (three 3-row bands 4 apart). Collect lit columns.
-    let mut lit_cols = [false; 112];
-    for gy in 8..=18u16 {
-        for (c, &v) in vram_row(&mut m, gy).iter().enumerate() {
-            if v != 0 {
-                lit_cols[c] = true;
+    // A fleet step erases and redraws the fleet inside one game iteration,
+    // which can straddle a video-frame boundary — so sample the picture
+    // until it shows the full fleet (a wave-1 march period is 12 frames;
+    // 40 gives slack for a few steps) instead of one fixed frame that might
+    // land mid-redraw. The rotate-bug contract is unchanged: odd columns
+    // never draw at ANY fx, so they stay missing forever and still fail.
+    let mut missing = Vec::new();
+    for _ in 0..40 {
+        let fx = m.bus.read(0x2006) as u16;
+        // Fleet rows 8..=18 (three 3-row bands 4 apart). Collect lit columns.
+        let mut lit_cols = [false; 112];
+        for gy in 8..=18u16 {
+            for (c, &v) in vram_row(&mut m, gy).iter().enumerate() {
+                if v != 0 {
+                    lit_cols[c] = true;
+                }
             }
         }
-    }
-    // Every one of the 8 alien columns (FX+4+12*col) must have lit cells.
-    // The rotate-not-shift bug left the odd columns blank.
-    let mut missing = Vec::new();
-    for col in 0..8u16 {
-        let base = fx as u16 + 4 + 12 * col;
-        let drawn = (base..base + 4).any(|c| lit_cols.get(c as usize).copied().unwrap_or(false));
-        if !drawn {
-            missing.push(col);
+        // Every one of the 8 alien columns (FX+4+12*col) must have lit cells.
+        missing = (0..8u16)
+            .filter(|&col| {
+                let base = fx + 4 + 12 * col;
+                !(base..base + 4).any(|c| lit_cols.get(c as usize).copied().unwrap_or(false))
+            })
+            .collect();
+        if missing.is_empty() {
+            return;
         }
+        m.frame();
     }
     assert!(
         missing.is_empty(),
