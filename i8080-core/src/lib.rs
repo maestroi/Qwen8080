@@ -712,19 +712,27 @@ impl Cpu {
 
     /// DAA: adjust A to packed BCD (Intel manual 3-19, 8080a-table.html).
     /// (1) lower nibble > 9 or AC set -> add 6; (2) upper nibble now > 9,
-    /// or CY set, or that first addition carried out of bit 3 -> add 0x60
+    /// or CY set, or that first addition carried out of bit 7 -> add 0x60
     /// and set CY. AC is rewritten as the carry out of bit 3 of the first
     /// correction step (hardware model: no bit-3 carry -> AC cleared, which
     /// is what CPUTEST 0067H expects).
+    ///
+    /// The upper test takes the first addition's carry-out of bit 7, not
+    /// its half-carry: with only a half-carry (e.g. A=0Fh, AC=CY=0 ->
+    /// 15h) no upper correction runs. Verified against the 8080EXM
+    /// `<daa,cma,stc,cmc>` group oracle (expected crc bb3f030c, which
+    /// covers every (A, AC, CY) input state) in tests/m6_daa.rs.
     fn daa(&mut self) -> u8 {
         let mut a = self.a;
         let mut cy = self.cy;
         let mut kc = false;
+        let mut c7 = false; // carry out of bit 7 of the first addition
         if (a & 0x0F) > 9 || self.ac {
             kc = (a & 0x0F) + 6 > 0x0F;
+            c7 = a >= 0xFA; // a + 6 overflows 8 bits
             a = a.wrapping_add(6);
         }
-        if (a & 0xF0) > 0x90 || cy || kc {
+        if (a & 0xF0) > 0x90 || cy || c7 {
             a = a.wrapping_add(0x60);
             cy = true;
         }
