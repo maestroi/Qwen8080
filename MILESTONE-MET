@@ -80,3 +80,11 @@ $ printf 'sleep 1\nsend q\n' | python3 checks/pty_drive.py /tmp/opencode/ux-fix-
 rc=0
 $ cargo test -p i8080-cli --test list_help 2>&1 | grep 'test result'
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+fix: pressing C (coin) visibly takes effect — the attract screen draws a CREDITS count after a coin, and checks/m12.sh's coin-only phase (cref/p6, same frame count) proves the coin link the milestone claims.
+$ echo '30 coin press' > /tmp/opencode/k-coin.txt && ./target/release/i8080 play --headless --frames 45 --screenshot /tmp/opencode/c1.png --keys /tmp/opencode/k-coin.txt games/invaders.bin && ./target/release/i8080 play --headless --frames 45 --screenshot /tmp/opencode/c0.png games/invaders.bin && python3 checks/png.py diff /tmp/opencode/c1.png /tmp/opencode/c0.png | grep -qv '^0$'; echo rc=$?
+920
+rc=0
+$ ./checks/m12.sh; echo rc=$?; cargo test -p i8080-cli --test coin_credit 2>&1 | grep 'test result'
+m12: PASS
+rc=0
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
