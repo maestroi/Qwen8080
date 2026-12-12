@@ -45,12 +45,13 @@ fn rp_psw(s: &str) -> Option<u8> {
 /// needs sizes before symbol values are known). Must agree with
 /// `encode` exactly, or pass one's location counter drifts from pass
 /// two's and every label points at the wrong byte. The 2-byte forms are
-/// MVI and the immediate arithmetic/logic ops; the 16-bit loads/stores,
-/// jumps and calls are 3 bytes; everything else (including RST, whose
-/// operand selects the opcode byte) is 1 byte.
+/// MVI, the immediate arithmetic/logic ops and IN/OUT (port in the
+/// second byte: DBh/D3h per the reference opcode table); the 16-bit
+/// loads/stores, jumps and calls are 3 bytes; everything else (including
+/// RST, whose operand selects the opcode byte) is 1 byte.
 pub fn size(mn: &str) -> Option<usize> {
     Some(match mn {
-        "MVI" | "ADI" | "ACI" | "SUI" | "SBI" | "ANI" | "XRI" | "ORI" | "CPI" => 2,
+        "MVI" | "ADI" | "ACI" | "SUI" | "SBI" | "ANI" | "XRI" | "ORI" | "CPI" | "IN" | "OUT" => 2,
         "LXI" | "STA" | "LDA" | "SHLD" | "LHLD" | "JMP" | "CALL" | "JZ" | "JNZ" | "JC" | "JNC"
         | "JPO" | "JPE" | "JP" | "JM" | "CZ" | "CNZ" | "CC" | "CNC" | "CPO" | "CPE" | "CP"
         | "CM" => 3,
@@ -228,6 +229,16 @@ pub fn encode(
             let d = r(raw[0], mn)?;
             let op = if mn == "INR" { 0x04 } else { 0x05 };
             Ok(vec![op | (d << 3)])
+        }
+
+        // ---- port I/O: IN port = DB dd, OUT port = D3 dd (the port is
+        // the second byte; reference opcode table `.git/openloop-ref/
+        // 8080a-table.html`: 11011011 / 11010011, 10 T-states each).
+        "IN" | "OUT" => {
+            too_few(raw, 1, mn)?;
+            too_many(raw, 1, mn)?;
+            let op = if mn == "IN" { 0xDB } else { 0xD3 };
+            Ok(vec![op, imm(raw[0])?])
         }
 
         // ---- immediate arithmetic / logic
