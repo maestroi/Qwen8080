@@ -11,3 +11,6 @@ path = "src/main.rs"
 [dependencies]
 i8080-core = { path = "../i8080-core" }
 i8080-asm = { path = "../i8080-asm" }
+
+[build-dependencies]
+i8080-asm = { path = "../i8080-asm" }

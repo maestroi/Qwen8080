@@ -17,3 +17,6 @@ core
 .DS_Store
 /target
 /fixtures/
+# M9: game machine code is build output (i8080-cli build.rs -> OUT_DIR),
+# never committed; this guards a hand-run `i8080 asm` into games/ too.
+games/*.bin
