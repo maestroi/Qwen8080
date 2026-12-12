@@ -24,6 +24,13 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         ["cpm", path] => run_cpm_file(path),
+        // Bare `cpm` is the edges rung's missing-argument case: exactly one
+        // line on stderr, exit 1 — not the 4-line usage block (usage stays
+        // available via --help and bare i8080).
+        ["cpm"] => {
+            eprintln!("i8080: cpm: missing file argument (see i8080 --help)");
+            ExitCode::FAILURE
+        }
         ["asm", ..] => not_implemented("asm"),
         ["play", ..] => not_implemented("play"),
         _ => usage(),
