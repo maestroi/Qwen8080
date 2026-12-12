@@ -1,0 +1,15 @@
+# openloop: build output, caches and debug dumps never belong in git
+node_modules/
+__pycache__/
+*.pyc
+*.o
+*.so
+*.dylib
+*.dll
+*.exe
+*.rlib
+*.rmeta
+*.profraw
+*.dmp
+core
+.DS_Store
