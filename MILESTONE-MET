@@ -7,3 +7,7 @@ fix: i8080 cpm <dir> names the real problem (is a directory).
 $ ./target/release/i8080 cpm fixtures 2>/tmp/opencode/dir.err; test $? -eq 1 && grep -qi 'is a directory' /tmp/opencode/dir.err && echo PASS
 i8080: cpm: fixtures: is a directory
 PASS
+fix: i8080 --version prints the version and exits 0.
+$ ./target/release/i8080 --version > /tmp/opencode/ver.txt; test $? -eq 0 && grep -Eq '[0-9]+\.[0-9]+\.[0-9]+' /tmp/opencode/ver.txt && echo PASS
+i8080 0.1.0
+PASS
