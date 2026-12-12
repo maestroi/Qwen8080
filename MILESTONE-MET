@@ -88,3 +88,8 @@ $ ./checks/m12.sh; echo rc=$?; cargo test -p i8080-cli --test coin_credit 2>&1 |
 m12: PASS
 rc=0
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+M13 done state: CI downloads+runs the four test programs, release on v* with CHANGELOG notes, README install/tests/asm/play/keys, tag matches Cargo.toml.
+$ ./checks/m13.sh; echo rc=$?
+m13: PASS
+rc=0
+(red seen first: "m13: FAIL: ci.yml does not cover 'TST8080'"; four run commands executed locally: TST8080 rc 0 "CPU IS OPERATIONAL", 8080PRE rc 0 "8080 Preliminary tests complete", CPUTEST rc 0 "CPU TESTS OK", 8080EXM rc 0, 25 PASS lines, 0 ERROR, last "Tests complete", 11.957s)
