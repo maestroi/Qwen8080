@@ -40,7 +40,7 @@ Order and conventions:
 
 ### 3b. The assembler (M7–M8)
 
-- [ ] M7 `i8080 asm TST8080.ASM -o out.bin` outputs the same bytes as TST8080.COM — the program occupies 0100h–06C5h (1478 bytes) and the .COM is 1536 bytes because CP/M zero-pads to whole 128-byte records, so the output matches once zero-padded the same way; per-line bytes match TST8080.PRN (check: ./checks/m07.sh). The assembler is built group by group against the .PRN as its ground truth, not all at once
+- [x] M7 `i8080 asm TST8080.ASM -o out.bin` outputs the same bytes as TST8080.COM — the program occupies 0100h–06C5h (1478 bytes) and the .COM is 1536 bytes because CP/M zero-pads to whole 128-byte records, so the output matches once zero-padded the same way; per-line bytes match TST8080.PRN (check: ./checks/m07.sh). The assembler is built group by group against the .PRN as its ground truth, not all at once
 - [ ] M8 A bad source line gives a one-line error naming the file, the line and the problem; exit 1, never a panic (check: ./checks/m08.sh)
 - [ ] [ux] Tester uses the assembler like a user: assembles TST8080.ASM themselves and compares out.bin's bytes to TST8080.COM, then writes a few bad files (unknown mnemonic, a bad number like `12G`, a missing label) and judges the errors — file, line and problem named clearly, exit code right; blind to the author's notes, and reports — the report is the headed `## ux/reports/asm.md` section inside NOTES.md (the ux write scope cannot create files under ux/); run only after `./checks/m07.sh` and `./checks/m08.sh` PASS (check: grep -q '^## ux/reports/asm\.md' NOTES.md)
 
