@@ -1,6 +1,4 @@
 # Goal
-
-# Goal
 An Intel 8080 emulator in Rust that a person uses in their terminal, over SSH. It runs the classic CP/M CPU test programs and prints their verdicts. It assembles 8080 source with its own assembler. It plays a small arcade game, written for this project in 8080 assembly, on a Space Invaders-compatible machine.
 
 ## How a person uses it
