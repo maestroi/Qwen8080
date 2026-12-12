@@ -3,10 +3,10 @@
 Runs CP/M test programs, assembles 8080 source, and hosts a Space Invaders
 arcade game (milestone ladder: see `GOAL.md` / `PLAN.md`).
 
-**Status: early (M2 done).** The binary builds and runs from this commit and
-prints its usage; the `cpm`, `asm` and `play` subcommands land with their
-milestones (M3+). Everything below is the install/run story that works from
-this commit alone.
+**Status: `cpm` works.** All four CP/M CPU test programs run on this build and
+pass (TST8080, 8080PRE, CPUTEST, 8080EXM — see [Run the CPU tests](#run-the-cpu-tests)).
+`asm` and `play` are not implemented yet. Everything below is the install/run
+story that works from this commit alone.
 
 ## Install
 
@@ -44,9 +44,31 @@ The workspace has no external crate dependencies, so both builds work offline
 ## Run
 
 ```sh
-./target/release/i8080     # prints the usage block, exits 1 until subcommands land (M3+)
-./verify.sh                # the repo gate: fmt check, build, clippy, tests
+./target/release/i8080 --help    # prints the usage block, exits 0
+./verify.sh                      # the repo gate: fmt check, build, clippy, tests
 ```
+
+## Run the CPU tests
+
+The CPU tests are CP/M `.COM` programs run inside the emulator (never on the
+host). Build the release binary, then run any of them:
+
+```sh
+cargo build --release -p i8080-cli
+./target/release/i8080 cpm fixtures/TST8080.COM    # ends with: CPU IS OPERATIONAL
+```
+
+The four test programs come from <https://altairclone.com/downloads/cpu_tests/>
+("8080 CPU test programs that run under CP/M"; provenance and licences in
+`LICENSES.md`). They are **not committed** — `fixtures/` is gitignored — so a
+fresh clone has none: download them yourself into `fixtures/`, or let the
+repo's check scripts fetch them (`./checks/m06.sh` does exactly that):
+
+- `TST8080.COM` — prints `CPU IS OPERATIONAL` and exits 0
+- `8080PRE.COM` — prints `8080 Preliminary tests complete` and exits 0
+- `CPUTEST.COM` — prints a run of passed-test letters then `CPU TESTS OK`
+- `8080EXM.COM` — prints many `PASS! crc is:<hex>` lines and ends `Tests complete`
+  (~2.9 billion instructions — use a release build, it finishes in seconds)
 
 ## Repository layout
 
@@ -54,4 +76,5 @@ The workspace has no external crate dependencies, so both builds work offline
 - `i8080-asm/` — 8080 assembler (Intel mnemonics)
 - `i8080-cli/` — the `i8080` binary
 - `checks/` — one acceptance-check script per milestone (`./checks/m01.sh` … `./checks/m13.sh`)
+- `fixtures/` — the CP/M test programs (gitignored; fetched from [altairclone.com](https://altairclone.com/downloads/cpu_tests/), see "Run the CPU tests")
 - `.github/workflows/` — CI (push/PR) and release (`v*` tag) pipelines
