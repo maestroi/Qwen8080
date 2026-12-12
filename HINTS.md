@@ -45,4 +45,8 @@
   inside): `(check: ./verify.sh && echo $?)`. When the planner touches this
   item, normalize every other item's check parens (M2-M13) the same way —
   they all carry prose/quotes/arrows after the backquoted command and will
-  fail the loop's check run identically when reached.
+  fail the loop's check run identically when reached. Measured this session:
+  of the 20 `- [ ]` items with a `(check: ...)`, 14 extracted commands fail
+  `sh -n` (M1, M2, [checks], [devops], M3, M4, M5, M7, M8, M9, M10, M11,
+  M12, M13); the 6 that parse do so only by luck and still run prose as
+  commands — normalize all 20.
