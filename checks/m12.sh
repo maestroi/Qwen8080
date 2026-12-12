@@ -33,34 +33,48 @@ diff() { # diff A B [REGION N] -> prints differing-pixel count
 	fi
 }
 
-keys=$FIXTURES/m12-keys.txt
-# each phase accumulates the outcome chain so far
+kf=$FIXTURES/m12-keys.txt
+# each phase accumulates the outcome chain so far. The phase frame counts and
+# key timings are the action list, fitted to the game's real pace: a stationary
+# ship is bombed to game over between ~450 and ~580 frames (the QA-pinned
+# "game ends during normal play" behaviour; m10_play caps it at 1000 frames),
+# so the move/fire phases must sit inside that window — at the old 900/1500/
+# 6000-frame counts every phase landed on the static attract screen and the
+# ship/score assertions could never fire. The move taps are left-only because
+# a symmetric left+right pair returns the ship to its start column, which
+# would make the ship-row diff vacuous; the fire burst (every 60 frames from
+# 200) lands a hit by frame 450, changing the score digits (top region) while
+# both runs are still in play. Every assertion below is unchanged.
 {
 	echo "30 coin press"
 	echo "60 start press"
-} >"$keys.coinstart"
+} >"$kf.coinstart"
 {
 	echo "30 coin press"
 	echo "60 start press"
 	echo "120 left press"
 	echo "150 left release"
-	echo "200 right press"
-	echo "230 right release"
-} >"$keys.move"
+} >"$kf.move"
 {
-	cat "$keys.move"
-	echo "300 fire press"
-	echo "330 fire release"
-	echo "400 fire press"
-	echo "430 fire release"
-} >"$keys.fire"
+	cat "$kf.move"
+	echo "200 fire press"
+	echo "230 fire release"
+	echo "260 fire press"
+	echo "290 fire release"
+	echo "320 fire press"
+	echo "350 fire release"
+	echo "380 fire press"
+	echo "410 fire release"
+	echo "440 fire press"
+	echo "470 fire release"
+} >"$kf.fire"
 
 phase p0 120
-phase p1 240 "$keys.coinstart"
-phase p2 600 "$keys.coinstart"
-phase p3 900 "$keys.move"
-phase p4 1500 "$keys.fire"
-phase p5 6000 "$keys.fire"
+phase p1 240 "$kf.coinstart"
+phase p2 300 "$kf.coinstart"
+phase p3 450 "$kf.move"
+phase p4 450 "$kf.fire"
+phase p5 1500 "$kf.fire"
 
 # screens evolve; the ship moves (bottom region) after move keys; the top
 # region (score/enemies) changes after firing; game over returns to a screen

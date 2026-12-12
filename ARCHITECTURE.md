@@ -38,6 +38,11 @@ impl Machine { pub fn new(rom: &[u8]) -> Machine;
     pub fn frame(&mut self); /* one video frame: run_budget(SI_FRAME_CYCLES) */ }
 pub fn render_grid(bus: &SiBus) -> Vec<Vec<char>>; /* 64x112 braille; VRAM row 0 = grid bottom (byte 2400 lower-left, 3FFF upper-right), bit i = braille dot i+1 (U+2800 + byte) */
 pub fn fit_grid(grid: &[Vec<char>], cols: u16, rows: u16) -> Vec<Vec<char>>; /* nearest-neighbour fit of the picture into a cols x (rows-1) area (the status line owns the last row); identity at 112x65, scales up on larger terminals, empty when there is no picture area */
+pub fn run_headless(rom: &[u8], frames: u64, screenshot: &Path, keys: Option<&Path>) -> Result<(), String>;
+/* M12 headless proof (GOAL success 7): run `frames` machine frames, queueing the port-1
+   pulses from keys.txt ("<frame> <key> <press|release>" per line; press queues the pulse,
+   release ends the one-shot tap), then write the final 224x256 grayscale PNG — each braille
+   cell becomes its 2x4 dots (bit i = dot i+1), read back by checks/png.py, never project code */
 ```
 ## Dependency direction
 `i8080-cli` → `i8080-core` and `i8080-cli` → `i8080-asm` (build.rs only). Core and asm never depend on the CLI or on each other; core logic never touches a terminal.

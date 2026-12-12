@@ -75,6 +75,10 @@ fn usage_text() -> String {
     s.push_str("  cpm <file.com>                run a CP/M program\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
     s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
+    s.push_str("             --headless --frames N --screenshot out.png [--keys keys.txt]:\n");
+    s.push_str(
+        "             run N frames with scripted key events and write the picture, no terminal\n",
+    );
     // A person who reads --help first must learn the game exists: bare
     // `i8080` (no arguments) opens the interactive full-screen game list,
     // and the in-game keys are named here too (the same keys the status
@@ -254,10 +258,55 @@ fn is_press(k: &KeyEvent) -> bool {
     matches!(k.kind, KeyEventKind::Press | KeyEventKind::Repeat)
 }
 
-/// `play <game.bin>`: one game on the Space Invaders machine. Everything
-/// that is not "a readable game image and a real terminal" is a one-line
-/// error and exit 1 (M12 adds the explicit --headless mode).
+/// `play`: one game on the Space Invaders machine. Two modes: the terminal
+/// game (one bare `<game.bin>` argument, M10) and the headless proof
+/// (`--headless --frames N --screenshot out.png [--keys keys.txt]`, M12,
+/// GOAL.md success 7). Everything that is not "a readable game image and
+/// what the mode needs" is a one-line error and exit 1.
 fn run_play(args: &[&str]) -> ExitCode {
+    let mut headless = false;
+    let mut frames: Option<u64> = None;
+    let mut screenshot: Option<&str> = None;
+    let mut keys: Option<&str> = None;
+    let mut positional: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "--headless" => {
+                headless = true;
+                i += 1;
+            }
+            "--frames" | "--screenshot" | "--keys" => {
+                let flag = args[i];
+                if i + 1 >= args.len() {
+                    eprintln!("i8080: play: {flag} needs a value (see i8080 --help)");
+                    return ExitCode::FAILURE;
+                }
+                match flag {
+                    "--frames" => match args[i + 1].parse::<u64>() {
+                        Ok(n) => frames = Some(n),
+                        Err(_) => {
+                            eprintln!(
+                                "i8080: play: --frames needs a number, got '{}'",
+                                args[i + 1]
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                    },
+                    "--screenshot" => screenshot = Some(args[i + 1]),
+                    _ => keys = Some(args[i + 1]),
+                }
+                i += 2;
+            }
+            other => {
+                positional.push(other);
+                i += 1;
+            }
+        }
+    }
+    if headless {
+        return run_play_headless(frames, screenshot, keys, &positional);
+    }
     let path = match args {
         [] => {
             eprintln!("i8080: play: missing game file (see i8080 --help)");
@@ -269,11 +318,72 @@ fn run_play(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let rom = match read_rom(path) {
+        Ok(rom) => rom,
+        Err(code) => return code,
+    };
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        eprintln!(
+            "i8080: play: {path}: playing needs a terminal (see i8080 --help for --headless)"
+        );
+        return ExitCode::FAILURE;
+    }
+    tui_session(Some(rom))
+}
+
+/// The headless mode (GOAL.md success 7 / M12): `--headless` requires
+/// `--frames N` and `--screenshot out.png`; `--keys keys.txt` is optional.
+/// Runs the machine frames with the scripted key events and writes the final
+/// 224x256 picture — no terminal involved.
+fn run_play_headless(
+    frames: Option<u64>,
+    screenshot: Option<&str>,
+    keys: Option<&str>,
+    positional: &[&str],
+) -> ExitCode {
+    let (Some(frames), Some(screenshot)) = (frames, screenshot) else {
+        eprintln!(
+            "i8080: play: --headless needs --frames N and --screenshot out.png (see i8080 --help)"
+        );
+        return ExitCode::FAILURE;
+    };
+    let path = match positional {
+        [p] => *p,
+        [] => {
+            eprintln!("i8080: play: missing game file (see i8080 --help)");
+            return ExitCode::FAILURE;
+        }
+        _ => {
+            eprintln!("i8080: play: expected one game file (see i8080 --help)");
+            return ExitCode::FAILURE;
+        }
+    };
+    let rom = match read_rom(path) {
+        Ok(rom) => rom,
+        Err(code) => return code,
+    };
+    match i8080_cli::run_headless(
+        &rom,
+        frames,
+        std::path::Path::new(screenshot),
+        keys.map(std::path::Path::new),
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("i8080: play: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Read a game image, rejecting a missing file and an oversized ROM with the
+/// shared one-line errors.
+fn read_rom(path: &str) -> Result<Vec<u8>, ExitCode> {
     let rom = match std::fs::read(path) {
         Ok(rom) => rom,
         Err(err) => {
             eprintln!("i8080: play: {path}: cannot read: {err}");
-            return ExitCode::FAILURE;
+            return Err(ExitCode::FAILURE);
         }
     };
     if rom.len() > 0x2000 {
@@ -281,15 +391,9 @@ fn run_play(args: &[&str]) -> ExitCode {
             "i8080: play: {path}: {} bytes — too large for the 8K ROM",
             rom.len()
         );
-        return ExitCode::FAILURE;
+        return Err(ExitCode::FAILURE);
     }
-    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
-        eprintln!(
-            "i8080: play: {path}: playing needs a terminal (this build has no --headless yet)"
-        );
-        return ExitCode::FAILURE;
-    }
-    tui_session(Some(rom))
+    Ok(rom)
 }
 
 /// One terminal session: the game first when `play` started it (Esc hands

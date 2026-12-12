@@ -9,7 +9,11 @@
 //! (112 columns x 64 rows): video byte 2400 is the lower-left corner and
 //! 3FFF the upper-right (GOAL.md), each byte's bit i is braille dot i+1
 //! (Unicode: U+2800 + byte), so every pixel is one dot — 112*64*8 = 224*256,
-//! none dropped or merged.
+//! none dropped or merged. M12 adds the headless proof: scripted key events
+//! run N frames without a terminal and the final picture is written as a
+//! 224x256 grayscale PNG (`run_headless`).
+
+use std::path::Path;
 
 /// Braille grid: 224x256 pixels in 2x4-dot cells = 112 columns x 64 rows
 /// (GOAL.md "Display in a terminal").
@@ -140,4 +144,206 @@ pub fn render_grid(bus: &i8080_core::SiBus) -> Vec<Vec<char>> {
                 .collect()
         })
         .collect()
+}
+
+// ---- M12: headless proof without a terminal (GOAL.md success 7) ------------
+
+/// One scripted key event from a keys.txt file: a port-1 pulse queued before
+/// the given frame number runs. keys.txt has one line per event:
+/// `<frame> <key> <press|release>`.
+pub struct HeadlessEvent {
+    pub frame: u64,
+    pub bits: u8,
+}
+
+/// Port-1 key names of keys.txt (GOAL.md's bit layout), case-insensitive.
+/// `press` queues the pulse; `release` ends the hold — the pulse is one-shot
+/// (consumed by the game's next IN 1), so a release queues nothing more.
+fn key_bits(name: &str) -> Option<u8> {
+    match name.to_ascii_lowercase().as_str() {
+        "coin" | "c" => Some(0x01),         // bit 0 coin
+        "2p" | "2" => Some(0x02),           // bit 1 2P start
+        "start" | "1" | "1p" => Some(0x04), // bit 2 1P start
+        "fire" | "space" => Some(0x10),     // bit 4 fire
+        "left" | "a" => Some(0x20),         // bit 5 left
+        "right" | "d" => Some(0x40),        // bit 6 right
+        _ => None,
+    }
+}
+
+/// Parse a keys.txt file: one event per line, blank lines ignored. An error
+/// names the file, the line and the problem (the CLI's one-line report).
+pub fn parse_keys_file(path: &Path) -> Result<Vec<HeadlessEvent>, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("{}: cannot read: {e}", path.display()))?;
+    let mut events = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let bad = |why: String| format!("{}: line {}: {why}", path.display(), i + 1);
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() != 3 {
+            return Err(bad(format!(
+                "expected '<frame> <key> <press|release>', got '{line}'"
+            )));
+        }
+        let frame: u64 = fields[0]
+            .parse()
+            .map_err(|_| bad(format!("bad frame number '{}'", fields[0])))?;
+        let bits =
+            key_bits(fields[1]).ok_or_else(|| bad(format!("unknown key '{}'", fields[1])))?;
+        match fields[2].to_ascii_lowercase().as_str() {
+            "press" => events.push(HeadlessEvent { frame, bits }),
+            "release" => {} // one-shot pulse already covers the tap; nothing to queue
+            other => return Err(bad(format!("expected 'press' or 'release', got '{other}'"))),
+        }
+    }
+    Ok(events)
+}
+
+/// Headless play: run `frames` machine frames, applying the scripted key
+/// events (from keys.txt, if given) before each frame runs, then write the
+/// final picture as a 224x256 grayscale PNG — every braille cell becomes its
+/// 2x4 dots, so no pixel is dropped or merged. No terminal is touched;
+/// errors are strings for the CLI's one-line report.
+pub fn run_headless(
+    rom: &[u8],
+    frames: u64,
+    screenshot: &Path,
+    keys: Option<&Path>,
+) -> Result<(), String> {
+    let mut events = match keys {
+        Some(p) => parse_keys_file(p)?,
+        None => Vec::new(),
+    };
+    events.sort_by_key(|e| e.frame);
+    let mut machine = Machine::new(rom);
+    for frame in 1..=frames {
+        for ev in events.iter().filter(|e| e.frame == frame) {
+            machine.bus.set_inputs(ev.bits);
+        }
+        machine.frame();
+    }
+    let grid = render_grid(&machine.bus);
+    let pixels = screenshot_pixels(&grid);
+    write_png_grayscale(
+        screenshot,
+        GRID_COLS as u32 * 2,
+        GRID_ROWS as u32 * 4,
+        &pixels,
+    )
+    .map_err(|e| format!("{}: cannot write: {e}", screenshot.display()))
+}
+
+/// The braille grid as 224x256 pixels (row 0 = top), 0 = dot on, 255 = off:
+/// cell (cx, cy) covers pixels (2cx..2cx+2, 4cy..4cy+4); bit i of the cell
+/// is braille dot i+1 — dots 1-4 the left column top to bottom, 5-8 the
+/// right — so the pixel at (dx, dy) inside the cell is bit `dx*4 + dy`.
+fn screenshot_pixels(grid: &[Vec<char>]) -> Vec<u8> {
+    let w = GRID_COLS * 2;
+    let mut out = vec![255u8; GRID_ROWS * 4 * w];
+    for (cy, row) in grid.iter().enumerate() {
+        for (cx, &ch) in row.iter().enumerate() {
+            let byte = (ch as u32 - 0x2800) as u8; // renderer only makes U+2800..U+28FF
+            for dy in 0..4u32 {
+                for dx in 0..2u32 {
+                    if (byte >> (dx * 4 + dy)) & 1 != 0 {
+                        out[(cy * 4 + dy as usize) * w + cx * 2 + dx as usize] = 0;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Write `pixels` (w*h bytes, 8-bit grayscale, row-major) as a non-interlaced
+/// PNG: IHDR + IDAT + IEND, filter 0 per row, the zlib stream hand-rolled
+/// from stored (uncompressed) deflate blocks — the dependency policy allows
+/// no compression crate. checks/png.py reads the output back independently.
+fn write_png_grayscale(path: &Path, w: u32, h: u32, pixels: &[u8]) -> std::io::Result<()> {
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&w.to_be_bytes());
+    ihdr.extend_from_slice(&h.to_be_bytes());
+    ihdr.push(8); // bit depth
+    ihdr.push(0); // color type: grayscale
+    ihdr.push(0); // compression: deflate
+    ihdr.push(0); // filter method: adaptive (every row uses filter 0)
+    ihdr.push(0); // interlace: none
+    let stride = w as usize;
+    let mut raw = Vec::with_capacity(h as usize * (stride + 1));
+    for row in pixels.chunks(stride) {
+        raw.push(0);
+        raw.extend_from_slice(row);
+    }
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    out.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+    out.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(&raw)));
+    out.extend_from_slice(&png_chunk(b"IEND", &[]));
+    std::fs::write(path, out)
+}
+
+/// One PNG chunk: length, type, data, CRC32 over type+data.
+fn png_chunk(typ: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(12 + data.len());
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(typ);
+    out.extend_from_slice(data);
+    out.extend_from_slice(&crc32(&out[4..]).to_be_bytes());
+    out
+}
+
+/// CRC-32 (the PNG/IEEE polynomial, reflected), table built per call — the
+/// chunks are few and small.
+fn crc32(data: &[u8]) -> u32 {
+    let mut table = [0u32; 256];
+    for (i, slot) in table.iter_mut().enumerate() {
+        let mut c = i as u32;
+        for _ in 0..8 {
+            c = if c & 1 != 0 {
+                0xEDB8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
+        }
+        *slot = c;
+    }
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc = table[((crc ^ b as u32) & 0xFF) as usize] ^ (crc >> 8);
+    }
+    crc ^ 0xFFFF_FFFF
+}
+
+/// Adler-32 of the uncompressed stream (the zlib trailer).
+fn adler32(data: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for &x in data {
+        a = (a + x as u32) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    (b << 16) | a
+}
+
+/// A zlib stream carrying `raw` as stored (uncompressed) deflate blocks.
+fn zlib_stored(raw: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x78, 0x01]; // CMF/FLG: deflate, 32K window, check ok
+    let blocks: Vec<&[u8]> = raw.chunks(0xFFFF).collect();
+    if blocks.is_empty() {
+        // never happens for a real picture, but a stored stream must carry at
+        // least one (final) block even for empty input
+        out.extend_from_slice(&[1, 0, 0, 0xFF, 0xFF]);
+    }
+    for (i, block) in blocks.iter().enumerate() {
+        let last = i + 1 == blocks.len();
+        out.push(u8::from(last)); // BFINAL, BTYPE=00 (stored)
+        let len = block.len() as u16;
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(&(!len).to_le_bytes()); // NLEN
+        out.extend_from_slice(block);
+    }
+    out.extend_from_slice(&adler32(raw).to_be_bytes());
+    out
 }
