@@ -21,3 +21,7 @@ PRN spot-check: 704 listing lines match, 0 mismatches
 fix: README status says asm works (play still a stub) and shows the real assemble command.
 $ grep -q 'i8080 asm' README.md && ! grep -q 'are not implemented yet' README.md && ./target/release/i8080 asm fixtures/TST8080.ASM -o /tmp/opencode/readme-asm.bin && test -s /tmp/opencode/readme-asm.bin && echo PASS
 PASS
+fix: a bad number like `MVI B, 12G` is named as a bad number, not an undefined symbol.
+$ printf 'ORG 0100h\n\tMVI B, 12G\n' > /tmp/opencode/bad12g.asm; ./target/release/i8080 asm /tmp/opencode/bad12g.asm -o /tmp/opencode/bad12g.bin 2>/tmp/opencode/bad12g.err; test $? -eq 1 && wc -l < /tmp/opencode/bad12g.err | grep -qx 1 && grep -q 'bad12g.asm' /tmp/opencode/bad12g.err && grep -Eq 'line[ #:]*2' /tmp/opencode/bad12g.err && grep -q '12G' /tmp/opencode/bad12g.err && grep -Eiq 'num' /tmp/opencode/bad12g.err && ! grep -qi 'panic' /tmp/opencode/bad12g.err && echo PASS
+i8080: asm: /tmp/opencode/bad12g.asm: line 2: invalid number '12G'
+PASS
