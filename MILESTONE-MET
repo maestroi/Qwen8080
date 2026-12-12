@@ -64,3 +64,14 @@ frames=239 title_frames=233
 exact-match frames: 231/233
 title_hud: PASS: the stable attract title reads 'SPACE INVADERS' (231/233 titled frames exact)
 rc=0
+M12: headless proof without a terminal — `i8080 play --headless --frames N --screenshot out.png [--keys keys.txt]` runs the machine frames with scripted keys and writes the 224x256 picture; the whole outcome chain coin→start→move→fire→score→game-over is proven by screenshots read back only by checks/png.py.
+$ ./checks/m12.sh; echo rc=$?
+m12: PASS
+rc=0
+$ tail -6 .git/openloop-evidence/m12.txt
+phase p0: 120 frames, screenshot 224x256
+phase p1: 240 frames, screenshot 224x256
+phase p2: 300 frames, screenshot 224x256
+phase p3: 450 frames, screenshot 224x256
+phase p4: 450 frames, screenshot 224x256
+phase p5: 1500 frames, screenshot 224x256
