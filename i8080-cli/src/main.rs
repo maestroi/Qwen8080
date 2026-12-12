@@ -2,10 +2,11 @@
 //!
 //! M3 wires the first real subcommand: `i8080 cpm <file.com>` loads a CP/M
 //! program at 0100h, runs it on i8080-core's `CpmBus`/`run_cpm`, and prints
-//! everything BDOS printed. A missing, unreadable, empty or oversized file
-//! gives a one-line error and exit 1 — never a panic. A program that runs
-//! but prints nothing (e.g. a wrong file passed as the .COM) gets a one-line
-//! note on stderr instead of silent success. `asm` and `play` say
+//! everything BDOS printed. A file that is not a .COM program — missing,
+//! unreadable, empty, oversized, or with an extension other than .COM —
+//! gives a one-line error and exit 1, never a panic. A valid .COM that runs
+//! but prints nothing gets a one-line note on stderr instead of silent
+//! success. `asm` and `play` say
 //! plainly they are not implemented yet; `--help` prints the same usage block
 //! on stdout and exits 0. The usage block tells the truth about what works —
 //! `cpm` is the product today.
@@ -60,6 +61,19 @@ fn not_implemented(cmd: &str) -> ExitCode {
 /// line on stderr and exit 1; a successful run prints the program's BDOS
 /// output and exits 0.
 fn run_cpm_file(path: &str) -> ExitCode {
+    // A .COM program is identified by its extension: anything else (a wrong
+    // extension, no extension, or a garbage file like README.md) is not a
+    // program to run, so it gets GOAL.md's invalid-file treatment — a
+    // one-line error and exit 1 — instead of being executed. Any byte
+    // sequence is valid 8080 code, so the extension is the only sound
+    // discriminator; garbage under a .COM name still runs.
+    let is_com = std::path::Path::new(path)
+        .extension()
+        .map(|ext| ext.eq_ignore_ascii_case("com"))
+        .unwrap_or(false);
+    if !is_com {
+        return one_line_error(path, "not a .COM program (wrong file extension)");
+    }
     let code = match std::fs::read(path) {
         Ok(code) => code,
         Err(err) => return one_line_error(path, &format!("cannot read: {err}")),
@@ -83,9 +97,10 @@ fn run_cpm_file(path: &str) -> ExitCode {
     }
     if bus.out.is_empty() {
         // The program ran to completion, so this is not a failure (exit 0);
-        // but a silent exit looks like the runner did nothing (e.g. a wrong
-        // file was passed), so say plainly that it ran and printed nothing.
-        // stderr, so stdout stays pure program output.
+        // but a silent exit looks like the runner did nothing, so say
+        // plainly that the program ran and printed nothing. This is the
+        // valid-.COM case (a non-.COM file never gets here); stderr, so
+        // stdout stays pure program output.
         eprintln!("i8080: cpm: {path}: ran but produced no console output");
     }
     ExitCode::SUCCESS

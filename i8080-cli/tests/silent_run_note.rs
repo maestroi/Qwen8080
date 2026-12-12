@@ -1,14 +1,18 @@
-//! Fix: a `cpm` run that produces no console output (e.g. a wrong file like
-//! README.md) prints a one-line note instead of silent success, so a user who
-//! passes the wrong file learns it ran but printed nothing. The run still
-//! exits 0 (the program did run); the note goes on stderr so stdout stays
-//! pure program output.
+//! Fix (revised by the non-.COM fix): a `cpm` run of a *valid* .COM that
+//! produces no console output prints a one-line note instead of silent
+//! success, and still exits 0 (the program did run); the note goes on stderr
+//! so stdout stays pure program output. A non-.COM file (wrong extension,
+//! garbage like README.md) is now rejected before it runs — one-line error,
+//! exit 1 (see tests/non_com_error.rs); the README.md case below asserts
+//! that new contract.
 
 use std::process::Command;
 
-/// Write `code` to a uniquely-named file in the temp dir; return the path.
+/// Write `code` to a uniquely-named .COM in the temp dir; return the path.
+/// (The note contract is for .COM files: the runner rejects any other
+/// extension before executing, so the silent-program fixtures must be .COM.)
 fn tmp_file(tag: &str, bytes: &[u8]) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!("i8080-silent-{tag}-{}.bin", std::process::id()));
+    let path = std::env::temp_dir().join(format!("i8080-silent-{tag}-{}.com", std::process::id()));
     std::fs::write(&path, bytes).expect("write temp file");
     path
 }
@@ -63,21 +67,23 @@ fn silent_program_prints_a_note_instead_of_total_silence() {
 }
 
 #[test]
-fn wrong_file_like_readme_is_not_silent_success() {
-    // The item's own check shape: `i8080 cpm README.md 2>&1 | grep -q .` —
-    // running a non-.COM text file must print something (here: the note)
-    // instead of exiting 0 in total silence.
+fn wrong_file_like_readme_is_a_one_line_error_not_a_run() {
+    // Revised by the non-.COM fix: README.md is not a .COM program, so it
+    // must give GOAL.md's invalid-file treatment — one line on stderr, exit
+    // 1 — instead of being executed and noted with rc 0. (The old contract,
+    // "prints a note, exits 0", was superseded: rc 0 reads as success.)
     let readme = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../README.md");
     let (ok, stdout, stderr) = run_cpm(&readme);
-    assert!(ok, "the file runs as a program image; exit 0 is expected");
-    let combined = format!(
-        "{}{}",
-        String::from_utf8_lossy(&stdout),
-        String::from_utf8_lossy(&stderr)
-    );
     assert!(
-        !combined.trim().is_empty(),
-        "cpm README.md must not be a silent success (item check: grep -q .)"
+        !ok,
+        "a non-.COM file must exit 1 (GOAL.md's invalid-file contract)"
+    );
+    assert!(stdout.is_empty(), "nothing must run: stdout stays empty");
+    let text = String::from_utf8_lossy(&stderr);
+    assert_eq!(
+        text.trim().lines().count(),
+        1,
+        "exactly one line on stderr: {text:?}"
     );
 }
 
