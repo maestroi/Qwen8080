@@ -53,3 +53,8 @@ PASS
 $ cat /tmp/opencode/ux-maxrow; cargo test -p i8080-cli --test terminal_fit 2>&1 | grep 'test result'
 24
 test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.03s
+fix: `i8080 --help` names the no-argument mode (the full-screen game list) and the game keys, so a person who reads --help first learns the game exists and how to play it.
+$ ./target/release/i8080 --help 2>&1 | grep -Eiq 'game list|no arguments|interactive' && ./target/release/i8080 --help 2>&1 | grep -Eiq 'coin|start|fire|pause' && echo PASS
+PASS
+$ cargo test -p i8080-cli --test help_game 2>&1 | grep 'test result'
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s

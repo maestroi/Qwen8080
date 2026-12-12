@@ -12,7 +12,8 @@
 //! and Esc back to the game list that bare `i8080` shows on a terminal;
 //! `--help` prints the same usage block on stdout and exits 0. The usage
 //! block tells the truth about what works — `cpm`, `asm` and `play` are all
-//! real commands.
+//! real commands — and names the no-argument mode (the full-screen game
+//! list) plus the game keys, so --help alone teaches how to play.
 
 use crossterm::{
     cursor,
@@ -74,6 +75,15 @@ fn usage_text() -> String {
     s.push_str("  cpm <file.com>                run a CP/M program\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
     s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
+    // A person who reads --help first must learn the game exists: bare
+    // `i8080` (no arguments) opens the interactive full-screen game list,
+    // and the in-game keys are named here too (the same keys the status
+    // line shows during play).
+    s.push_str("\nno arguments: open the full-screen game list (interactive);\n");
+    s.push_str("             arrows choose a game, Enter plays it\n");
+    s.push_str(
+        "game keys:   C coin  1 start  ←/→ or A/D move  Space fire  P pause  Esc back/quit\n",
+    );
     s
 }
 
