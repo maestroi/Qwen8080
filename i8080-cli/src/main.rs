@@ -561,8 +561,11 @@ fn list_screen(out: &mut std::io::Stdout) -> std::io::Result<()> {
     }
 }
 
-/// The list screen: title, one line per game (the selection marked with >),
-/// and the controls. Redrawn every 50 ms — the list is idle most of the time.
+/// The list screen: title, the navigation controls, the game keys (the same
+/// STATUS line the in-game screen shows — GOAL's "one line on how to play",
+/// so a person who never enters the game still learns C/1/←→/Space), and one
+/// line per game (the selection marked with >). Redrawn every 50 ms — the
+/// list is idle most of the time.
 fn draw_list(
     out: &mut std::io::Stdout,
     games: &[(String, Vec<u8>)],
@@ -575,6 +578,7 @@ fn draw_list(
     };
     put(1, "SPACE INVADERS — game list");
     put(3, "↑/↓ choose   Enter play   Esc or q quit");
+    put(4, STATUS);
     if games.is_empty() {
         put(5, "no games built yet — run cargo build");
     }

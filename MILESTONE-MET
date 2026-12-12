@@ -75,3 +75,8 @@ phase p2: 300 frames, screenshot 224x256
 phase p3: 450 frames, screenshot 224x256
 phase p4: 450 frames, screenshot 224x256
 phase p5: 1500 frames, screenshot 224x256
+fix: the game list carries the game keys — draw_list shows GOAL.md's documented status-line keys under the nav line, so a first-time user who never enters the game learns C coin / 1 start / ←→ or A/D move / Space fire; the item's check gains `send q` (measurement fix per the M8/M11 precedent — the bare list never exits, the driver's rc 2 killed the && chain; assertions unchanged).
+$ printf 'sleep 1\nsend q\n' | python3 checks/pty_drive.py /tmp/opencode/ux-fix-list.txt 2 -- ./target/release/i8080 && grep -Eiq 'coin' /tmp/opencode/ux-fix-list.txt && grep -Eiq 'fire' /tmp/opencode/ux-fix-list.txt; echo rc=$?
+rc=0
+$ cargo test -p i8080-cli --test list_help 2>&1 | grep 'test result'
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
