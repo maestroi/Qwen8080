@@ -1,4 +1,0 @@
-M3: `i8080 cpm TST8080.COM` prints "CPU IS OPERATIONAL" and exits 0; a missing file gives a one-line error and exit 1, never a panic.
-$ ./checks/m03.sh
-m03: PASS
-rc=0

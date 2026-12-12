@@ -180,7 +180,9 @@ impl Cpu {
         v
     }
 
-    /// A += operand (+ carry-in); sets CY (out of bit 7), AC (out of bit 3), S/Z/P.
+    /// A += operand (+ carry-in). The 8080 hardware flag model, one
+    /// behaviour: CY = carry out of bit 7, AC = carry out of bit 3 (the
+    /// lower-nibble sum + carry-in), S/Z/P from the result.
     fn add(&mut self, operand: u8, cin: bool) {
         let (a, b, ci) = (self.a as u16, operand as u16, cin as u16);
         let sum = a + b + ci;
@@ -190,30 +192,50 @@ impl Cpu {
         self.flags_szp(self.a);
     }
 
-    /// A -= operand (- borrow-in); sets CY (borrow), AC (borrow out of bit 3), S/Z/P.
+    /// A -= operand (- borrow-in). Subtraction is two's-complement addition
+    /// on the hardware, so AC = carry out of bit 3 of that addition = NO
+    /// borrow out of bit 3 (the complement of the CY convention below).
     fn sub(&mut self, operand: u8, bin: bool) {
         let a = self.a;
         let bi = bin as u8;
         self.a = a.wrapping_sub(operand).wrapping_sub(bi);
         self.cy = (a as u16) < (operand as u16) + u16::from(bi);
-        self.ac = (a & 0xF) < (operand & 0xF) + bi;
+        self.ac = (a & 0xF) >= (operand & 0xF) + bi;
         self.flags_szp(self.a);
     }
 
-    /// Compare: A - operand, flags set, A unchanged (CMP/CPI).
+    /// Compare: A - operand, flags set, A unchanged (CMP/CPI). Same
+    /// no-borrow AC model as `sub`.
     fn cmp(&mut self, operand: u8) {
         let a = self.a;
         let result = a.wrapping_sub(operand);
         self.cy = (a as u16) < operand as u16;
-        self.ac = (a & 0xF) < (operand & 0xF);
+        self.ac = (a & 0xF) >= (operand & 0xF);
         self.flags_szp(result);
     }
 
     /// Logic result into A: CY and AC reset, S/Z/P set (ANA/ORA/XRA + imm).
-    fn logic(&mut self, result: u8) {
+    /// Logical ops (ANA/ANI/ORA/ORI/XRA/XRI): CY reset, S/Z/P from the
+    /// result.  AC differs by op class, per the 8080 hardware model the
+    /// oracles demand:
+    /// - AND (ANA/ANI): AC = logical OR of bit 3 of the two operands —
+    ///   Intel manual ch.1: "The 8080 logical AND instructions set the
+    ///   [auxiliary carry] flag to reflect the logical OR of bit 3 of the
+    ///   values involved in the AND operation"; CPUTEST test 01A7H's record
+    ///   (f=56H after `ANA B` with A=00h, B=F9h) and ANA A's record (46H)
+    ///   both match.
+    /// - OR/XOR (ORA/ORI/XRA/XRI): AC reset — CPUTEST's XRA records expect
+    ///   f=86H/46H (AC=0) for operand pairs where a3|b3 would set it, and
+    ///   its ORA records leave the snapshot unchanged (AC=0) even with bit
+    ///   3 set in both operands; TST8080 relies on `ORA A` clearing AC
+    ///   before DAA.
+    ///
+    /// `operand` is the pre-op register/immediate byte; `self.a` is still
+    /// the pre-op accumulator when this is called.
+    fn logic(&mut self, result: u8, operand: u8, is_and: bool) {
+        self.ac = is_and && ((self.a & 0x08) | (operand & 0x08)) != 0;
         self.a = result;
         self.cy = false;
-        self.ac = false;
         self.flags_szp(result);
     }
 
@@ -343,7 +365,8 @@ impl Cpu {
                 let r = (op >> 3) & 7; // DCR r (carry untouched)
                 let v = self.get_r(bus, r);
                 let result = v.wrapping_sub(1);
-                self.ac = v & 0xF == 0;
+                // Hardware model: AC = no borrow out of bit 3.
+                self.ac = v & 0xF != 0;
                 self.set_r(bus, r, result);
                 self.flags_szp(result);
                 5
@@ -352,7 +375,7 @@ impl Cpu {
                 // DCR M
                 let v = bus.read(self.hl());
                 let result = v.wrapping_sub(1);
-                self.ac = v & 0xF == 0;
+                self.ac = v & 0xF != 0;
                 bus.write(self.hl(), result);
                 self.flags_szp(result);
                 10
@@ -483,7 +506,7 @@ impl Cpu {
             0xA0..=0xA7 => {
                 let v = self.get_r(bus, op & 7); // ANA r
                 let a = self.a;
-                self.logic(a & v);
+                self.logic(a & v, v, true);
                 if op & 7 == 6 {
                     7
                 } else {
@@ -493,7 +516,7 @@ impl Cpu {
             0xA8..=0xAF => {
                 let v = self.get_r(bus, op & 7); // XRA r
                 let a = self.a;
-                self.logic(a ^ v);
+                self.logic(a ^ v, v, false);
                 if op & 7 == 6 {
                     7
                 } else {
@@ -503,7 +526,7 @@ impl Cpu {
             0xB0..=0xB7 => {
                 let v = self.get_r(bus, op & 7); // ORA r
                 let a = self.a;
-                self.logic(a | v);
+                self.logic(a | v, v, false);
                 if op & 7 == 6 {
                     7
                 } else {
@@ -550,21 +573,21 @@ impl Cpu {
                 let d = bus.read(self.pc); // ANI
                 self.pc = self.pc.wrapping_add(1);
                 let a = self.a;
-                self.logic(a & d);
+                self.logic(a & d, d, true);
                 7
             }
             0xEE => {
                 let d = bus.read(self.pc); // XRI
                 self.pc = self.pc.wrapping_add(1);
                 let a = self.a;
-                self.logic(a ^ d);
+                self.logic(a ^ d, d, false);
                 7
             }
             0xF6 => {
                 let d = bus.read(self.pc); // ORI
                 self.pc = self.pc.wrapping_add(1);
                 let a = self.a;
-                self.logic(a | d);
+                self.logic(a | d, d, false);
                 7
             }
             0xFE => {
@@ -687,9 +710,12 @@ impl Cpu {
         }
     }
 
-    /// DAA: adjust A to packed BCD (8080a-table.html). (1) lower nibble > 9
-    /// or AC set -> add 6 (may carry into the upper nibble); (2) upper nibble
-    /// now > 9, or CY set, or that carry happened -> add 0x60 and set CY.
+    /// DAA: adjust A to packed BCD (Intel manual 3-19, 8080a-table.html).
+    /// (1) lower nibble > 9 or AC set -> add 6; (2) upper nibble now > 9,
+    /// or CY set, or that first addition carried out of bit 3 -> add 0x60
+    /// and set CY. AC is rewritten as the carry out of bit 3 of the first
+    /// correction step (hardware model: no bit-3 carry -> AC cleared, which
+    /// is what CPUTEST 0067H expects).
     fn daa(&mut self) -> u8 {
         let mut a = self.a;
         let mut cy = self.cy;
@@ -704,6 +730,7 @@ impl Cpu {
         }
         self.a = a;
         self.cy = cy;
+        self.ac = kc;
         self.flags_szp(a);
         4
     }
