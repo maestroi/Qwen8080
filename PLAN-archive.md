@@ -52,3 +52,7 @@
 
 - [x] M8 A bad source line gives a one-line error naming the file, the line and the problem; exit 1, never a panic (check: ./checks/m08.sh)
   (check: printf 'X: MVI B, 12G' > /tmp/opencode/m8one.asm; ./target/release/i8080 asm /tmp/opencode/m8one.asm -o /tmp/opencode/m8one.bin 2>/tmp/opencode/m8one.err; test $? -eq 1 && wc -l < /tmp/opencode/m8one.err | grep -qx 1 && grep -q 'm8one.asm' /tmp/opencode/m8one.err && grep -Eq 'line[ #:]*1' /tmp/opencode/m8one.err && grep -q '12G' /tmp/opencode/m8one.err && ! grep -qi 'panic' /tmp/opencode/m8one.err)
+
+## 3. MVP — real programs run, the game plays (M3–M11)
+
+- [x] [ux] Tester uses the assembler like a user: assembles TST8080.ASM themselves and compares out.bin's bytes to TST8080.COM, then writes a few bad files (unknown mnemonic, a bad number like `12G`, a missing label) and judges the errors — file, line and problem named clearly, exit code right; blind to the author's notes, and reports — the report is the headed `## ux/reports/asm.md` section inside NOTES.md (the ux write scope cannot create files under ux/); run only after `./checks/m07.sh` PASS and M8's corrected inline check PASS — `./checks/m08.sh` stays red as a known-bad script: it expects the bad token on line 2, the token it writes sits on line 3, and the product correctly names the real line, see the conventions header and DIRECTION Rulings (check: grep -q '^## ux/reports/asm\.md' NOTES.md)
