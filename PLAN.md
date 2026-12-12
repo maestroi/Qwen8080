@@ -27,7 +27,7 @@ Order and conventions:
 
 ### 3a. The four CP/M test programs (M3–M6)
 
-- [ ] M3 `i8080 cpm TST8080.COM` prints `CPU IS OPERATIONAL` and exits 0; a missing or invalid file gives a one-line error and exit 1, never a panic (check: ./checks/m03.sh)
+- [x] M3 `i8080 cpm TST8080.COM` prints `CPU IS OPERATIONAL` and exits 0; a missing or invalid file gives a one-line error and exit 1, never a panic (check: ./checks/m03.sh)
 - [ ] M4 8080PRE.COM prints `8080 Preliminary tests complete` and exits 0 (check: ./checks/m04.sh)
 - [ ] M5 CPUTEST.COM prints a run of passed-test letters then `CPU TESTS OK` and exits 0 (check: ./checks/m05.sh)
 - [ ] M6 8080EXM.COM prints many `PASS! crc is:<hex>` lines and ends `Tests complete` — about 2.9 billion instructions, so release build only, finishing in minutes, not hours; the runner's instruction/cycle counters let i8080-cli integration tests assert GOAL.md's exact counts (651 instr/4924 cycles for TST8080, 1061/7817 for 8080PRE) (check: ./checks/m06.sh)
