@@ -119,7 +119,8 @@ fn valid_uppercase_com_still_runs_and_prints() {
     let (ok, stdout, stderr) = run_cpm(&path);
     std::fs::remove_file(&path).ok();
     assert!(ok, "exit 0 expected");
-    assert_eq!(stdout, b"HI", "BDOS output, in order");
+    // The line-boundary fix appends the newline the program did not print.
+    assert_eq!(stdout, b"HI\n", "BDOS output, ended on a line boundary");
     assert!(
         !String::from_utf8_lossy(&stderr).contains("no console output"),
         "a program that printed gets no note"

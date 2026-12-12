@@ -95,7 +95,8 @@ fn program_with_output_prints_it_and_gets_no_note() {
     let (ok, stdout, stderr) = run_cpm(&path);
     std::fs::remove_file(&path).ok();
     assert!(ok, "exit 0 expected");
-    assert_eq!(stdout, b"HI", "BDOS output, in order");
+    // The line-boundary fix appends the newline the program did not print.
+    assert_eq!(stdout, b"HI\n", "BDOS output, ended on a line boundary");
     assert!(
         !String::from_utf8_lossy(&stderr).contains("no console output"),
         "a program that printed must not get the silent-run note"

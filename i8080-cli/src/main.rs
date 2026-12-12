@@ -102,6 +102,17 @@ fn run_cpm_file(path: &str) -> ExitCode {
     if let Err(err) = out.write_all(&bus.out) {
         return one_line_error(path, &format!("write error: {err}"));
     }
+    // End the run on a line boundary: a program whose console output does
+    // not end in a newline (TST8080 finishes with `CPU IS OPERATIONAL` and
+    // none) would leave the shell prompt concatenated with its last line,
+    // so the runner appends the one missing newline — never a second one,
+    // and never one for a program that printed nothing (stdout stays empty
+    // and the no-output note still fires).
+    if !bus.out.is_empty() && bus.out.last() != Some(&b'\n') {
+        if let Err(err) = out.write_all(b"\n") {
+            return one_line_error(path, &format!("write error: {err}"));
+        }
+    }
     if bus.out.is_empty() {
         // The program ran to completion, so this is not a failure (exit 0);
         // but a silent exit looks like the runner did nothing, so say

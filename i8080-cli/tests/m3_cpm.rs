@@ -44,7 +44,9 @@ fn cpm_runs_program_prints_bdos_output_exit0() {
         out.status,
         String::from_utf8_lossy(&out.stderr)
     );
-    assert_eq!(out.stdout, b"HI", "BDOS-printed characters, in order");
+    // The line-boundary fix appends the newline this program did not print,
+    // so the shell prompt never concatenates with the last line.
+    assert_eq!(out.stdout, b"HI\n", "BDOS output, ended on a line boundary");
 }
 
 #[test]
