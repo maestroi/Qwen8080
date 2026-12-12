@@ -1,3 +1,3 @@
-fix: README tells a first-time user how to run the CPU tests today — MET (commit 390815d)
-check: grep -q "i8080 cpm" README.md && ! grep -q "M2 done" README.md
-real output: ITEM-CHECK PASS (rc 0); README command runs verbatim: `./target/release/i8080 cpm fixtures/TST8080.COM` → ` CPU IS OPERATIONAL` rc 0; `./verify.sh` → `verify: OK` rc 0.
+fix: a cpm run that produces no console output prints a one-line note — MET (commit d6a561b)
+check: ./target/release/i8080 cpm README.md 2>&1 | grep -q .
+real output: ITEM-CHECK PASS rc 0 — `./target/release/i8080 cpm README.md` prints `i8080: cpm: README.md: ran but produced no console output` (one line, stderr) and exits 0; `cargo test -p i8080-cli --test silent_run_note` → `test result: ok. 3 passed` (seen failing on the old code first); `./verify.sh` → `verify: OK` rc 0.
