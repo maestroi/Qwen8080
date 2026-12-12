@@ -50,3 +50,20 @@
   `sh -n` (M1, M2, [checks], [devops], M3, M4, M5, M7, M8, M9, M10, M11,
   M12, M13); the 6 that parse do so only by luck and still run prose as
   commands — normalize all 20.
+- Session 4 (source re-read, fresh repro): the check string is extracted from
+  PLAN.md BEFORE the session starts (main.go:172-178, itemBlock is read "before
+  the session can edit PLAN.md") and run after it via `sh -c` (oracle.go:448-459);
+  sessionOutcome closes an item only when that run exits 0 (milestone.go:79-89) —
+  so no increment session can close M1 while the parens are broken, and no
+  repo-side change can influence the extracted string. Fresh repro: a replica of
+  milestoneCheck on PLAN.md line 16 extracts
+  `./verify.sh && echo $?` prints "verify: OK" then 0` and `sh -c` gives rc 2,
+  "EOF in backquote substitution"; the repo check itself prints `verify: OK`
+  then `0` (re-run this session, fmt/build/clippy clean, 6 tests pass).
+- Fast path for the planner: with the M1 parens rewritten to exactly
+  `(check: ./verify.sh && echo $?)`, the loop's pre-session baseOK run
+  (main.go:183-185, 220-224) passes and the item closes immediately —
+  "check already passes, no session" — zero further increment sessions needed.
+- The maxContinues=8 cap counts an in-memory map (main.go:101): loop restarts
+  reset it, so the cap may take many sessions across restarts to fire; a lead
+  or split run applying the rewrite above is the only fast fix.

@@ -1,4 +1,5 @@
 $ ./verify.sh && echo $?
 verify: rustc rustc 1.100.1 (20ddd0171 2026-11-25), cargo cargo 1.100.1 (3acc79c0c 2026-11-05)
+verify: cargo fmt --check / build / clippy clean; cargo test: 6 passed, 0 failed (3 core + 2 asm + 1 cli)
 verify: OK
 0
