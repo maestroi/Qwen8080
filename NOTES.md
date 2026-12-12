@@ -114,3 +114,66 @@ $ .cargo-home/bin/i8080   -> same usage block, installed-run-rc=1
 - [ux] Fixes inserted in PLAN.md directly below this item (3 + one re-check): honest usage/--help (drop the "later milestones" lie, mark asm/play not-implemented, --help rc 0); README gains a "Run the CPU tests" section (real command + the altairclone source of the .COM) and a non-stale status; a cpm run with zero console output prints a one-line note instead of silent rc 0. Re-check reruns the whole user-visible surface of this rung.
 - [continue] "[ux] Happy-path play, first rung: the tester, blind to the author's notes, fetches all four .COM files (TST8080.COM, 8080PRE.COM, CPUTEST.COM, 8080EXM.COM) and runs a release-built `i8080 cpm` on each, writing every command, its exit code and its verdict into the report file ux/reports/cpu-tests.md (creating it); run only after `./checks/m03.sh`…`./checks/m06.sh` all PASS (check: test -f ux/reports/cpu-tests.md)": 5) `--help` exits 1. |  | **Deliverables:** 8-line `- [ux]` block in NOTES.md with every command/exit code/verdict (the item's `ux/reports/cpu-tests.md` was **not** created — the enforced write scope is NOTES.md+PLAN.md only, per the reverted attempt, and the deviation is stated in the block); 3 focused `- [ ] fix:` items + one `- [ ] [ux] re-check:` inserted directly below this increment in PLAN.md, each check verified to fail honestly right now (rc 1) and pass once the fix lands. Evidence: `.git/openloop-evidence/ux-cpu-first-rung/` (8 captures with commands, outputs, WALL times, exit codes).
 - [openloop] attempt 1 on "[ux] Happy-path play, first rung: the tester, blind to the author's notes, fetches all four .COM files (TST8080.COM, 8080PRE.COM, CPUTEST.COM, 8080EXM.COM) and runs a release-built `i8080 cpm` on each, writing every command, its exit code and its verdict into the report file ux/reports/cpu-tests.md (creating it); run only after `./checks/m03.sh`…`./checks/m06.sh` all PASS (check: test -f ux/reports/cpu-tests.md)" failed: the UX tester may only write NOTES.md and PLAN.md, but changed ux/reports/cpu-tests.md
+- [ux] Increment: rework the first-rung CPU-test report as a whole, blind — before playing I read only GOAL.md, README.md, the binary's --help and the program's own output (no NOTES/PLAN/source/scripts until after); fresh session, fresh runs, nothing carried over from earlier attempts.
+- [ux] Gate first, as the item requires: ./checks/m03.sh -> "m03: PASS" rc 0; m04 -> PASS; m05 -> PASS; m06 -> PASS — all four on the first run, before any cpm run; captures .git/openloop-evidence/ux-cpu-rework/ux-m0{3,4,5,6}.out; m06's own evidence (.git/openloop-evidence/m06.txt) ends "test result: ok. 2 passed" — GOAL's exact counts (TST8080 651 instr/4924 cycles, 8080PRE 1061/7817) are asserted there, not by hand.
+- [ux] Happy path, release-built binary (cargo build --release -p i8080-cli -> "Finished in 0.00s", current at HEAD): cpm fixtures/TST8080.COM -> Microcosm banner + " CPU IS OPERATIONAL" rc 0 0.00s (M3 met); 8080PRE.COM -> "8080 Preliminary tests complete" rc 0 0.00s (M4 met); CPUTEST.COM -> ABCDEFGHIJKLMNOPQRSTUVWXYZ + "CPU TESTS OK" rc 0 0.12s (M5 met); 8080EXM.COM -> 25 "PASS! crc is:" lines, 0 ERROR, "Tests complete" rc 0 11.20s (M6 met — seconds, inside the minutes-not-hours bound); all four fixtures cmp byte-identical to .git/openloop-ref copies.
+- [ux] First screen as a new user sees it: bare ./target/release/i8080 and --help both print the usage block ending "(commands land in later milestones; see PLAN.md)", rc 1 — while cpm is the shipped, fully-passing product; play/asm print the same generic usage rc 1 (not implemented at this rung, M7+/M9+ not met, expected); no TUI exists yet, so the tmux full-screen/flicker/raw-mode checks do not apply at this rung.
+- [ux] Edges: cpm fixtures/NOSUCH.COM -> one line "cannot read: No such file or directory (os error 2)" rc 1; cpm fixtures (directory) -> one line "Is a directory (os error 21)" rc 1; cpm with no file -> usage rc 1; cpm /tmp/opencode/empty.com -> one line "file is empty" rc 1; cpm README.md (non-.COM text) -> NO output, rc 0 — silent success on a wrong file (gap).
+- [ux] Ranked experience gaps, worst first: 1) the first screen lies — usage/--help say commands "land in later milestones" and --help exits 1, while cpm passes all four tests (M3–M6); 2) README still says "Status: early (M2 done)" / "exits 1 until subcommands land (M3+)", shows no CPU-test command and never says where the four .COM come from (fixtures/ gitignored); 3) cpm on a wrong file exits 0 with total silence; 4) unimplemented asm/play print generic usage instead of "not implemented yet".
+- [ux] Report deviation, stated plainly per LESSONS.md: the deliverable ux/reports/cpu-tests.md can never be created by the tester (enforced write scope NOTES.md + PLAN.md only — two attempts were reverted for touching that file), so the report is recorded as the headed "## ux/reports/cpu-tests.md" section appended at the end of this NOTES.md; that file was NOT created; the section stands alone with Rung-1 subsections so later rungs can append their Edges/Judgment sections to it.
+- [ux] PLAN.md: the top gaps are already open "- [ ] fix:" items directly below this increment (honest usage/--help; README CPU-tests section; no silent rc 0 on wrong-file runs) plus the "- [ ] [ux] re-check:" line from the committed first-rung rung (bc67ba5) — my fresh runs reproduce all three gaps, so no duplicates were inserted ("at most 3 new" honoured as 0 new). Evidence: .git/openloop-evidence/ux-cpu-rework/ (MANIFEST.txt + 17 captures, each with command, real output, WALL time, rc). Check: grep -q '^## ux/reports/cpu-tests.md' NOTES.md -> rc 0 after this append.
+
+## ux/reports/cpu-tests.md
+
+> Deviation, stated plainly (LESSONS.md): this report's deliverable is ux/reports/cpu-tests.md, but the increment's enforced write scope is NOTES.md + PLAN.md only, so the tester can never create that file (two attempts were reverted for touching it). This headed section inside NOTES.md IS the report; it stands alone, and later rungs append their Edges/Judgment subsections below.
+
+### Rung 1 — checks (run first, in order, until all four PASS)
+
+| command | exit code | verdict |
+|---|---|---|
+| ./checks/m03.sh | 0 | m03: PASS (first run) |
+| ./checks/m04.sh | 0 | m04: PASS (first run) |
+| ./checks/m05.sh | 0 | m05: PASS (first run) |
+| ./checks/m06.sh | 0 | m06: PASS (first run); its evidence ends "test result: ok. 2 passed" — GOAL's exact counts (TST8080 651 instr/4924 cycles, 8080PRE 1061/7817) are asserted there |
+
+### Rung 1 — the first screen a user sees
+
+| command | exit code | output / verdict |
+|---|---|---|
+| ./target/release/i8080 (no args) | 1 | usage block ending "(commands land in later milestones; see PLAN.md)" — misrepresents the product: cpm is done |
+| ./target/release/i8080 --help | 1 | same usage block; --help exiting 1 is against convention |
+| ./target/release/i8080 play games/x.bin | 1 | generic usage — play not implemented at this rung (expected; M9+/M10 not met) |
+| ./target/release/i8080 asm foo.asm -o foo.bin | 1 | generic usage — asm not implemented at this rung (expected; M7/M8 not met) |
+
+### Rung 1 — the four CP/M test programs (release-built binary, as GOAL.md says a person runs them)
+
+| command | exit code | verdict |
+|---|---|---|
+| ./target/release/i8080 cpm fixtures/TST8080.COM | 0 | Microcosm banner + " CPU IS OPERATIONAL" — M3 met (0.00s) |
+| ./target/release/i8080 cpm fixtures/8080PRE.COM | 0 | "8080 Preliminary tests complete" — M4 met (0.00s) |
+| ./target/release/i8080 cpm fixtures/CPUTEST.COM | 0 | banner + ABCDEFGHIJKLMNOPQRSTUVWXYZ + "CPU IS 8080/8085" + BEGIN/END TIMING TEST + "CPU TESTS OK" — M5 met (0.12s; the letters are passed tests per GOAL #3) |
+| ./target/release/i8080 cpm fixtures/8080EXM.COM | 0 | 25 "PASS! crc is:<hex>" lines, 0 ERROR lines, ends "Tests complete" — M6 met (11.20s, inside the minutes-not-hours bound) |
+
+fixtures/ copies cmp byte-identical to the .git/openloop-ref reference copies. GOAL #1/#2 exact counts cannot be judged by hand from CLI output (the CLI prints only the program's console); they are met by the m6_counts assertions inside the m06 PASS above.
+
+### Rung 1 — edges this tester hit (ahead of the dedicated Edges rung)
+
+| command | exit code | verdict |
+|---|---|---|
+| ./target/release/i8080 cpm fixtures/NOSUCH.COM | 1 | one line "i8080: cpm: fixtures/NOSUCH.COM: cannot read: No such file or directory (os error 2)" — met, no panic |
+| ./target/release/i8080 cpm fixtures (a directory) | 1 | one line "i8080: cpm: fixtures: cannot read: Is a directory (os error 21)" — met |
+| ./target/release/i8080 cpm (no file) | 1 | usage block — acceptable |
+| ./target/release/i8080 cpm /tmp/opencode/empty.com | 1 | one line "i8080: cpm: /tmp/opencode/empty.com: file is empty" — met |
+| ./target/release/i8080 cpm README.md (non-.COM text) | 0 | NO output at all — silent success on a wrong file: GAP (GOAL promises a one-line error + rc 1 for an invalid file) |
+
+### Rung 1 — milestone verdicts and ranked experience gaps
+
+M3 met, M4 met, M5 met, M6 met — all four pass texts and rc 0 observed personally; checks m03–m06 PASS. M7+ not met (asm/play stubs, no games/ — expected at this rung).
+
+Ranked experience gaps, worst first:
+1. The first screen lies: usage/--help claim commands "land in later milestones" while cpm is the shipped, fully-passing product; --help also exits 1.
+2. README says "Status: early (M2 done)" and "exits 1 until subcommands land (M3+)", shows no way to run the CPU tests, and never says where the four .COM come from (fixtures/ is gitignored; a fresh clone has no test programs).
+3. cpm on a wrong/invalid file exits 0 with total silence.
+4. Unimplemented asm/play print the generic usage instead of "not implemented yet".
+
+(Later rungs: append Edges / Judgment subsections here, below this line.)
