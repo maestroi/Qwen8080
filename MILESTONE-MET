@@ -31,3 +31,7 @@ m09: PASS
 rc=0
 $ tail -1 .git/openloop-evidence/m09.txt
 build produced 1 game .bin file(s); none committed
+M10: Space Invaders plays in a real terminal — `i8080 play games/invaders.bin` runs the SiBus machine at its real 60 fps and draws the upright 112x64 braille picture with a status line; coin/start/move/fire work; Esc returns to the game list.
+$ ./checks/m10.sh; echo rc=$?
+m10: PASS
+rc=0
