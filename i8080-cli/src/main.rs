@@ -3,8 +3,10 @@
 //! M3 wires the first real subcommand: `i8080 cpm <file.com>` loads a CP/M
 //! program at 0100h, runs it on i8080-core's `CpmBus`/`run_cpm`, and prints
 //! everything BDOS printed. A missing, unreadable, empty or oversized file
-//! gives a one-line error and exit 1 — never a panic. The other subcommands
-//! (`asm`, `play`, the TUI) land in later milestones.
+//! gives a one-line error and exit 1 — never a panic. `asm` and `play` say
+//! plainly they are not implemented yet; `--help` prints the same usage block
+//! on stdout and exits 0. The usage block tells the truth about what works —
+//! `cpm` is the product today.
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -14,19 +16,41 @@ fn main() -> ExitCode {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         [] => usage(),
+        ["--help"] | ["-h"] => {
+            print!("{}", usage_text());
+            ExitCode::SUCCESS
+        }
         ["cpm", path] => run_cpm_file(path),
+        ["asm", ..] => not_implemented("asm"),
+        ["play", ..] => not_implemented("play"),
         _ => usage(),
     }
 }
 
-/// The M1 usage block: printed for no arguments and for commands that do not
-/// exist yet. Exit 1 (the bare-binary contract from the skeleton test).
+/// The usage block as text: printed on stdout for `--help` (exit 0) and on
+/// stderr for the no-argument / unknown-command paths (exit 1). It tells the
+/// truth about what works — `cpm` runs CP/M programs today; `asm` and `play`
+/// are plainly marked not implemented yet.
+fn usage_text() -> String {
+    let mut s = String::new();
+    s.push_str("usage: i8080 <command>\n");
+    s.push_str("  cpm <file.com>                run a CP/M program\n");
+    s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source (not implemented yet)\n");
+    s.push_str("  play <game.bin>              play the game (not implemented yet)\n");
+    s
+}
+
+/// Print the usage block on stderr and exit 1 (the no-arguments / unknown-
+/// command contract).
 fn usage() -> ExitCode {
-    eprintln!("usage: i8080 <command>");
-    eprintln!("  cpm <file.com>                run a CP/M program");
-    eprintln!("  asm <file.asm> -o <out.bin>  assemble 8080 source");
-    eprintln!("  play <game.bin>              play the game");
-    eprintln!("(commands land in later milestones; see PLAN.md)");
+    eprint!("{}", usage_text());
+    ExitCode::FAILURE
+}
+
+/// A subcommand that exists in the usage block but has no implementation yet:
+/// one plain line on stderr saying so, exit 1.
+fn not_implemented(cmd: &str) -> ExitCode {
+    eprintln!("i8080: {cmd} is not implemented yet");
     ExitCode::FAILURE
 }
 
