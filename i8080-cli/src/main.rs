@@ -23,6 +23,12 @@ fn main() -> ExitCode {
             print!("{}", usage_text());
             ExitCode::SUCCESS
         }
+        // `--version` prints the Cargo.toml workspace version and exits 0 —
+        // not the usage block with exit 1 (the unknown-command path).
+        ["--version"] | ["-V"] => {
+            println!("i8080 {}", env!("CARGO_PKG_VERSION"));
+            ExitCode::SUCCESS
+        }
         ["cpm", path] => run_cpm_file(path),
         // Bare `cpm` is the edges rung's missing-argument case: exactly one
         // line on stderr, exit 1 — not the 4-line usage block (usage stays
