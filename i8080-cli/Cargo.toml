@@ -9,3 +9,4 @@ name = "i8080"
 path = "src/main.rs"
 
 [dependencies]
+i8080-core = { path = "../i8080-core" }

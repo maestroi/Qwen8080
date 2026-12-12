@@ -1,6 +1,4 @@
-[checks] milestone: checks/m01.sh … checks/m13.sh exist; m01/m02 pass today, m03–m13 fail until their milestones close.
-$ ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh
-13
-m01: PASS
-m02: PASS
+M3: `i8080 cpm TST8080.COM` prints "CPU IS OPERATIONAL" and exits 0; a missing file gives a one-line error and exit 1, never a panic.
+$ ./checks/m03.sh
+m03: PASS
 rc=0
