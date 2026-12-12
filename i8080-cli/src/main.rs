@@ -6,19 +6,38 @@
 //! unreadable, empty, oversized, or with an extension other than .COM —
 //! gives a one-line error and exit 1, never a panic. A valid .COM that runs
 //! but prints nothing gets a one-line note on stderr instead of silent
-//! success. `asm` assembles 8080 source into a binary (M7); `play` says
-//! plainly it is not implemented yet; `--help` prints the same usage block
-//! on stdout and exits 0. The usage block tells the truth about what works —
-//! `cpm` and `asm` are the product today.
+//! success. `asm` assembles 8080 source into a binary (M7); `play` runs a
+//! game on the Space Invaders machine in the terminal (M10): a braille
+//! 112x64 picture at the machine's real 60 fps frame rate, a status line,
+//! and Esc back to the game list that bare `i8080` shows on a terminal;
+//! `--help` prints the same usage block on stdout and exits 0. The usage
+//! block tells the truth about what works — `cpm`, `asm` and `play` are all
+//! real commands.
 
-use std::io::Write;
+use crossterm::{
+    cursor,
+    event::{self, Event, KeyCode, KeyEvent, KeyEventKind},
+    execute,
+    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+};
+use i8080_cli::{render_grid, Machine};
+use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
-        [] => usage(),
+        // Bare `i8080`: the game list on a terminal, the usage block when
+        // there is no terminal to draw on (the piped-stdio contract).
+        [] => {
+            if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+                tui_session(None)
+            } else {
+                usage()
+            }
+        }
         ["--help"] | ["-h"] => {
             print!("{}", usage_text());
             ExitCode::SUCCESS
@@ -38,21 +57,20 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
         ["asm", rest @ ..] => run_asm(rest),
-        ["play", ..] => not_implemented("play"),
+        ["play", rest @ ..] => run_play(rest),
         _ => usage(),
     }
 }
 
 /// The usage block as text: printed on stdout for `--help` (exit 0) and on
 /// stderr for the no-argument / unknown-command paths (exit 1). It tells the
-/// truth about what works — `cpm` runs CP/M programs today; `asm` and `play`
-/// are plainly marked not implemented yet.
+/// truth about what works — `cpm`, `asm` and `play` are all real commands.
 fn usage_text() -> String {
     let mut s = String::new();
     s.push_str("usage: i8080 <command>\n");
     s.push_str("  cpm <file.com>                run a CP/M program\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
-    s.push_str("  play <game.bin>              play the game (not implemented yet)\n");
+    s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
     s
 }
 
@@ -60,13 +78,6 @@ fn usage_text() -> String {
 /// command contract).
 fn usage() -> ExitCode {
     eprint!("{}", usage_text());
-    ExitCode::FAILURE
-}
-
-/// A subcommand that exists in the usage block but has no implementation yet:
-/// one plain line on stderr saying so, exit 1.
-fn not_implemented(cmd: &str) -> ExitCode {
-    eprintln!("i8080: {cmd} is not implemented yet");
     ExitCode::FAILURE
 }
 
@@ -201,4 +212,242 @@ fn run_asm(args: &[&str]) -> ExitCode {
 fn one_line_asm_error(why: &str) -> ExitCode {
     eprintln!("i8080: asm: {why}");
     ExitCode::FAILURE
+}
+
+// ---- M10: the game plays in a real terminal -------------------------------
+
+/// The status line under the picture: the controls, always the same width so
+/// the picture above it never jitters. checks/m10.sh greps it.
+const STATUS: &str = "C coin  1 start  ←/→ or A/D move  Space fire  P pause  Esc back/quit";
+
+/// One machine pulse per key press: a tap is one short step (the port-1
+/// pulse is consumed by the game's next IN 1) and a hold keeps re-pulsing
+/// through the terminal's key repeat. GOAL.md's port-1 bit layout.
+fn key_bits(k: &KeyEvent) -> u8 {
+    match k.code {
+        KeyCode::Char('c') | KeyCode::Char('C') => 0x01, // coin
+        KeyCode::Char('1') => 0x04,                      // 1P start
+        KeyCode::Char('2') => 0x02,                      // 2P start
+        KeyCode::Left | KeyCode::Char('a') | KeyCode::Char('A') => 0x20,
+        KeyCode::Right | KeyCode::Char('d') | KeyCode::Char('D') => 0x40,
+        KeyCode::Char(' ') => 0x10, // fire
+        _ => 0,
+    }
+}
+
+/// Unix terminals report key presses (and repeats while held); release
+/// events would double-fire toggles, so only press/repeat act.
+fn is_press(k: &KeyEvent) -> bool {
+    matches!(k.kind, KeyEventKind::Press | KeyEventKind::Repeat)
+}
+
+/// `play <game.bin>`: one game on the Space Invaders machine. Everything
+/// that is not "a readable game image and a real terminal" is a one-line
+/// error and exit 1 (M12 adds the explicit --headless mode).
+fn run_play(args: &[&str]) -> ExitCode {
+    let path = match args {
+        [] => {
+            eprintln!("i8080: play: missing game file (see i8080 --help)");
+            return ExitCode::FAILURE;
+        }
+        [p] => *p,
+        _ => {
+            eprintln!("i8080: play: expected one game file (see i8080 --help)");
+            return ExitCode::FAILURE;
+        }
+    };
+    let rom = match std::fs::read(path) {
+        Ok(rom) => rom,
+        Err(err) => {
+            eprintln!("i8080: play: {path}: cannot read: {err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if rom.len() > 0x2000 {
+        eprintln!(
+            "i8080: play: {path}: {} bytes — too large for the 8K ROM",
+            rom.len()
+        );
+        return ExitCode::FAILURE;
+    }
+    if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        eprintln!(
+            "i8080: play: {path}: playing needs a terminal (this build has no --headless yet)"
+        );
+        return ExitCode::FAILURE;
+    }
+    tui_session(Some(rom))
+}
+
+/// One terminal session: the game first when `play` started it (Esc hands
+/// back to the list), then the game list (Esc or q quits). Raw mode and the
+/// alternate screen wrap everything, and the terminal is always restored.
+fn tui_session(game: Option<Vec<u8>>) -> ExitCode {
+    let mut out = std::io::stdout();
+    if enable_raw_mode().is_err() || execute!(out, EnterAlternateScreen, cursor::Hide).is_err() {
+        let _ = disable_raw_mode();
+        eprintln!("i8080: cannot initialize the terminal");
+        return ExitCode::FAILURE;
+    }
+    let _ = out.write_all(b"\x1b[2J");
+    let mut ok = true;
+    if let Some(rom) = &game {
+        if play_screen(&mut out, rom).is_err() {
+            ok = false;
+        }
+    }
+    if ok && list_screen(&mut out).is_err() {
+        ok = false;
+    }
+    let _ = execute!(out, cursor::Show, LeaveAlternateScreen);
+    let _ = disable_raw_mode();
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("i8080: terminal write error");
+        ExitCode::FAILURE
+    }
+}
+
+/// The game screen: 60 fps — one machine frame (33,280 cycles, GOAL.md's
+/// 1.9968 MHz / 60) of work, a full braille redraw and the status line.
+/// Esc hands back to the game list.
+fn play_screen(out: &mut std::io::Stdout, rom: &[u8]) -> std::io::Result<()> {
+    let mut machine = Machine::new(rom);
+    let mut paused = false;
+    let frame_time = Duration::from_nanos(1_000_000_000 / 60);
+    let mut tick = Instant::now();
+    loop {
+        while event::poll(Duration::ZERO)? {
+            if let Event::Key(k) = event::read()? {
+                if !is_press(&k) {
+                    continue;
+                }
+                match k.code {
+                    KeyCode::Esc => return Ok(()),
+                    KeyCode::Char('p') | KeyCode::Char('P') => paused = !paused,
+                    _ => {
+                        let bits = key_bits(&k);
+                        if bits != 0 {
+                            machine.bus.set_inputs(bits);
+                        }
+                    }
+                }
+            }
+        }
+        if !paused {
+            machine.frame();
+        }
+        draw_game(out, &machine, paused)?;
+        let elapsed = tick.elapsed();
+        if elapsed < frame_time {
+            std::thread::sleep(frame_time - elapsed);
+        }
+        tick = Instant::now();
+    }
+}
+
+/// One full-frame redraw: every grid row positioned absolutely (the picture
+/// never scrolls), each row the full 112-column grid, then the status line
+/// on row 65.
+fn draw_game(out: &mut std::io::Stdout, machine: &Machine, paused: bool) -> std::io::Result<()> {
+    let grid = render_grid(&machine.bus);
+    let mut buf: Vec<u8> = Vec::with_capacity(8192);
+    for (i, row) in grid.iter().enumerate() {
+        buf.extend_from_slice(format!("\x1b[{};1H", i + 1).as_bytes());
+        for &c in row {
+            let mut b = [0u8; 4];
+            buf.extend_from_slice(c.encode_utf8(&mut b).as_bytes());
+        }
+    }
+    buf.extend_from_slice(b"\x1b[65;1H");
+    let mut status = String::from(STATUS);
+    if paused {
+        status.push_str("  PAUSED");
+    }
+    buf.extend_from_slice(status.as_bytes());
+    let pad = i8080_cli::GRID_COLS - status.chars().count();
+    buf.extend(std::iter::repeat_n(b' ', pad));
+    out.write_all(&buf)?;
+    out.flush()
+}
+
+/// The bare-`i8080` game list: every games/*.bin with its title; Enter
+/// plays, Esc or q quits. File names are shown as-is, so `invaders` is in
+/// the capture for the later shell check.
+fn list_screen(out: &mut std::io::Stdout) -> std::io::Result<()> {
+    let mut games: Vec<(String, Vec<u8>)> = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("games") {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("bin") {
+                continue;
+            }
+            if let Ok(rom) = std::fs::read(&path) {
+                let name = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                games.push((name, rom));
+            }
+        }
+    }
+    games.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut sel = 0usize;
+    loop {
+        while event::poll(Duration::ZERO)? {
+            if let Event::Key(k) = event::read()? {
+                if !is_press(&k) {
+                    continue;
+                }
+                match k.code {
+                    KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('Q') => return Ok(()),
+                    KeyCode::Up => sel = sel.saturating_sub(1),
+                    KeyCode::Down => {
+                        if sel + 1 < games.len() {
+                            sel += 1;
+                        }
+                    }
+                    KeyCode::Enter => {
+                        if let Some((_, rom)) = games.get(sel) {
+                            play_screen(out, rom)?;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        draw_list(out, &games, sel)?;
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The list screen: title, one line per game (the selection marked with >),
+/// and the controls. Redrawn every 50 ms — the list is idle most of the time.
+fn draw_list(
+    out: &mut std::io::Stdout,
+    games: &[(String, Vec<u8>)],
+    sel: usize,
+) -> std::io::Result<()> {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut put = |row: usize, text: &str| {
+        buf.extend_from_slice(format!("\x1b[{};1H", row + 1).as_bytes());
+        buf.extend_from_slice(text.as_bytes());
+    };
+    put(1, "SPACE INVADERS — game list");
+    put(3, "↑/↓ choose   Enter play   Esc or q quit");
+    if games.is_empty() {
+        put(5, "no games built yet — run cargo build");
+    }
+    for (i, (name, _)) in games.iter().enumerate() {
+        let mark = if i == sel { '>' } else { ' ' };
+        let title = if name == "invaders" {
+            "SPACE INVADERS"
+        } else {
+            "Press Enter to play"
+        };
+        put(5 + i, &format!("  {mark} {name}.bin   {title}"));
+    }
+    out.write_all(&buf)?;
+    out.flush()
 }

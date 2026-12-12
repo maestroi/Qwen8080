@@ -40,5 +40,11 @@ fn main() {
             .unwrap_or_else(|e| panic!("{}: line {}: {}", path.display(), e.line, e.msg));
         std::fs::write(&bin, &bytes)
             .unwrap_or_else(|e| panic!("cannot write {}: {e}", bin.display()));
+        // Also next to the source as games/<name>.bin: the bare game list
+        // and `i8080 play games/<name>.bin` resolve from the repo root.
+        // Still build output — games/*.bin is gitignored, never committed.
+        let beside = games.join(format!("{name}.bin"));
+        std::fs::write(&beside, &bytes)
+            .unwrap_or_else(|e| panic!("cannot write {}: {e}", beside.display()));
     }
 }

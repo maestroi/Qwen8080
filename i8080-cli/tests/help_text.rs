@@ -2,8 +2,8 @@
 //! `--help` exits 0, names `cpm` as "run a CP/M program", and never claims
 //! commands "land in later milestones" (cpm is done, it is the product);
 //! `asm` is implemented (M7) so it must no longer claim "not implemented" —
-//! a missing source gives a one-line error — while `play` still says plainly
-//! it is not implemented yet instead of printing the generic usage.
+//! a missing source gives a one-line error — and `play` is implemented (M10):
+//! a missing game names the file in one line, never the old stub wording.
 
 use std::process::Command;
 
@@ -64,13 +64,18 @@ fn asm_is_implemented_and_errors_on_missing_file() {
 }
 
 #[test]
-fn play_says_it_is_not_implemented_yet() {
-    let (ok, _stdout, stderr) = i8080(&["play", "games/x.bin"]);
-    assert!(!ok, "play must not pretend to succeed");
+fn play_is_implemented_and_names_a_missing_game() {
+    let (ok, _stdout, stderr) = i8080(&["play", "games/no-such-game-m10.bin"]);
+    assert!(!ok, "play with a missing game must not succeed");
     assert!(
-        stderr.contains("play") && stderr.contains("not implemented"),
-        "play must say plainly it is not implemented yet, not print generic usage: {stderr}"
+        !stderr.contains("not implemented"),
+        "play is implemented in M10: {stderr}"
     );
+    assert!(
+        stderr.contains("no-such-game-m10.bin"),
+        "the error must name the file: {stderr}"
+    );
+    assert_eq!(stderr.lines().count(), 1, "exactly one line: {stderr}");
 }
 
 #[test]
