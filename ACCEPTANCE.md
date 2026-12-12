@@ -1,6 +1,6 @@
 # ACCEPTANCE — Intel 8080 emulator (Rust): CP/M test runner, 8080 assembler, arcade game on a Space Invaders machine
 
-Target (the repo is docs-only right now; no code, ROMs, test inputs, or reference images exist yet [known, dir listing]):
+Target (the repo now holds the full workspace; no ROMs or reference images exist, and the test inputs are fetched into gitignored `fixtures/` [known, dir listing]):
 - TST8080.COM — Microcosm Associates 8080/8085 CPU diagnostic run under CP/M; pass line `CPU IS OPERATIONAL` (651 instr / 4924 cycles) [known GOAL.md L12]
 - 8080PRE.COM — preliminary test of the CPU exerciser; pass `8080 Preliminary tests complete` (1061 instr / 7817 cycles) [known GOAL.md L13]
 - CPUTEST.COM — SuperSoft Associates Diagnostics II CPU test; pass `CPU TESTS OK` (A B C… letters before it are passed tests) [known GOAL.md L14]
