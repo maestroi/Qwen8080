@@ -47,6 +47,9 @@ kf=$FIXTURES/m12-keys.txt
 # both runs are still in play. Every assertion below is unchanged.
 {
 	echo "30 coin press"
+} >"$kf.coinonly"
+{
+	echo "30 coin press"
 	echo "60 start press"
 } >"$kf.coinstart"
 {
@@ -75,6 +78,11 @@ phase p2 300 "$kf.coinstart"
 phase p3 450 "$kf.move"
 phase p4 450 "$kf.fire"
 phase p5 1500 "$kf.fire"
+# the coin link isolated: a coin-only press vs a no-key attract run at the
+# SAME frame count (so the coin-line blink phase is identical and the diff
+# is the credit count the game draws after a coin, not blink noise).
+phase cref 45
+phase p6 45 "$kf.coinonly"
 
 # screens evolve; the ship moves (bottom region) after move keys; the top
 # region (score/enemies) changes after firing; game over returns to a screen
@@ -89,5 +97,7 @@ d34=$(diff "$FIXTURES/m12-p3.png" "$FIXTURES/m12-p4.png" top 48)
 [ "$d34" -gt 0 ] || fail "firing changed nothing in the score/enemy area (top region p3 == p4)"
 d45=$(diff "$FIXTURES/m12-p4.png" "$FIXTURES/m12-p5.png" "")
 [ "$d45" -gt 0 ] || fail "game-over phase identical to mid-game (p4 == p5)"
+d6=$(diff "$FIXTURES/m12-cref.png" "$FIXTURES/m12-p6.png" "")
+[ "$d6" -gt 0 ] || fail "coin-only press changed nothing (cref == p6)"
 cp "$FIXTURES/m12-p4.png" "$(evidence_file m12.png)"
 pass

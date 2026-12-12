@@ -93,8 +93,9 @@ CLR1: MVI M,0
         STA LIVES
         CALL DRAWTITLE
 
-; ---- attract loop: poll IN 1 with edge detection; C adds a credit,
-; 1 (with a credit) starts; the coin line blinks.
+; ---- attract loop: poll IN 1 with edge detection; C adds a credit (the
+; count is drawn, so the coin visibly takes effect), 1 (with a credit)
+; starts; the coin line blinks.
 TITLE: CALL DELAY
         IN 1
         MOV B,A
@@ -106,6 +107,9 @@ TITLE: CALL DELAY
         LDA CREDIT
         INR A
         STA CREDIT
+        PUSH B            ; B holds the raw IN 1 value — survive DRAWCREDIT
+        CALL DRAWCREDIT
+        POP B
 TC1: MOV A,B
         ANI 04H           ; 1P START bit
         JZ TNOSTART
@@ -402,6 +406,22 @@ DRAWTITLE: LXI H,TITLEMSG
         MVI C,42          ; row 42: a 7-row glyph here would overlap COINMSG's
         CALL DTEXT        ; bottom row (row 40) if it started at row 40
         RET
+
+; ---- DRAWCREDIT: draw the credit count on the attract screen (VRAM rows
+; 50-56, below STARTMSG): the "CREDITS" label at col 40, the count digit at
+; col 82. Clobbers A, B, C, D, E, HL — callers that need B (the raw IN 1
+; value) push/pop it around this call.
+DRAWCREDIT: LXI H,CREDITMSG
+        MVI B,40
+        MVI C,50
+        CALL DTEXT
+        LDA CREDIT
+        ADI 48            ; '0' + count (credits stay a single digit)
+        STA DIGBUF
+        LXI H,DIGBUF
+        MVI B,82
+        MVI C,50
+        JMP DTEXT
 
 ; ---- pixel primitives
 ; XY: B = col (0..111), D = row (0..63) -> HL = VRAM + row*112 + col.
@@ -1214,6 +1234,7 @@ DL3: DCR C
 ; ---- messages ('$' terminated; upper case, digits, space only)
 TITLEMSG DB 'SPACE INVADERS$'
 COINMSG  DB 'PUSH C FOR COIN$'
+CREDITMSG DB 'CREDITS$'
 STARTMSG DB 'PRESS 1 TO START$'
 GOVERMSG DB 'GAME OVER$'
 
