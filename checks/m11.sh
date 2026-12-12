@@ -14,8 +14,10 @@ send stty -a\n
 sleep 0.7
 send ./target/release/i8080\n
 sleep 1.5
+send \r
+sleep 2.0
 send \x1b
-sleep 0.5
+sleep 0.7
 send q
 sleep 0.7
 send stty -a\n
