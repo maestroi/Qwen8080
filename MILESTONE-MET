@@ -47,3 +47,9 @@ m10_score: PASS
 rc=0
 $ cargo test -p i8080-cli --test m10_score_display --release 2>&1 | grep 'test result'
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+fix: the game picture adapts to the terminal — the 112x64 braille picture plus the status line scale/fit the real terminal size (band-partition + dot-OR, never skipping a grid row), so the ship (rows 55-57) and the full picture are visible on small terminals like 80x24 and 100x40.
+$ printf 'sleep 2.5\n' | python3 checks/pty_drive.py /tmp/opencode/ux-fit.txt 8 -- sh -c 'stty rows 24 cols 80 2>/dev/null; exec ./target/release/i8080 play games/invaders.bin'; test -s /tmp/opencode/ux-fit.txt && grep -oaE '[0-9]+;1H' /tmp/opencode/ux-fit.txt | grep -oaE '^[0-9]+' | sort -n | tail -1 > /tmp/opencode/ux-maxrow; awk 'NR>0 && $1>24{bad=1} END{bad=bad||NR==0; exit bad}' /tmp/opencode/ux-maxrow && echo PASS
+PASS
+$ cat /tmp/opencode/ux-maxrow; cargo test -p i8080-cli --test terminal_fit 2>&1 | grep 'test result'
+24
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.03s

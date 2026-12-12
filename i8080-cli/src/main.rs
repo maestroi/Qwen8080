@@ -18,9 +18,12 @@ use crossterm::{
     cursor,
     event::{self, Event, KeyCode, KeyEvent, KeyEventKind},
     execute,
-    terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
+    terminal::{
+        disable_raw_mode, enable_raw_mode, size as terminal_size, EnterAlternateScreen,
+        LeaveAlternateScreen,
+    },
 };
-use i8080_cli::{render_grid, Machine};
+use i8080_cli::{fit_grid, render_grid, Machine, GRID_COLS, GRID_ROWS};
 use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -347,27 +350,39 @@ fn play_screen(out: &mut std::io::Stdout, rom: &[u8]) -> std::io::Result<()> {
     }
 }
 
-/// One full-frame redraw: every grid row positioned absolutely (the picture
-/// never scrolls), each row the full 112-column grid, then the status line
-/// on row 65.
+/// One full-frame redraw, fitted to the real terminal: every grid row
+/// positioned absolutely (the picture never scrolls), each row the terminal's
+/// width, then the status line on the last row. The 112x64 braille picture is
+/// nearest-neighbour scaled to `cols x (rows - 1)` so the ship (grid rows
+/// 55-57) and the whole picture stay visible on small terminals (GOAL "fills
+/// the terminal, centred"). A terminal that reports no size (a bare 0x0 pty,
+/// which is what the m10 checks drive against) keeps the fixed 112x65 grid —
+/// there is nothing to fit to.
 fn draw_game(out: &mut std::io::Stdout, machine: &Machine, paused: bool) -> std::io::Result<()> {
     let grid = render_grid(&machine.bus);
+    let (cols, rows) = match terminal_size() {
+        Ok((c, r)) if c > 0 && r > 0 => (c, r),
+        _ => (GRID_COLS as u16, (GRID_ROWS + 1) as u16),
+    };
+    let fitted = fit_grid(&grid, cols, rows);
     let mut buf: Vec<u8> = Vec::with_capacity(8192);
-    for (i, row) in grid.iter().enumerate() {
+    for (i, row) in fitted.iter().enumerate() {
         buf.extend_from_slice(format!("\x1b[{};1H", i + 1).as_bytes());
         for &c in row {
             let mut b = [0u8; 4];
             buf.extend_from_slice(c.encode_utf8(&mut b).as_bytes());
         }
     }
-    buf.extend_from_slice(b"\x1b[65;1H");
-    let mut status = String::from(STATUS);
-    if paused {
-        status.push_str("  PAUSED");
+    if rows >= 1 {
+        buf.extend_from_slice(format!("\x1b[{};1H", rows).as_bytes());
+        let mut status = String::from(STATUS);
+        if paused {
+            status.push_str("  PAUSED");
+        }
+        buf.extend_from_slice(status.as_bytes());
+        let pad = (cols as usize).saturating_sub(status.chars().count());
+        buf.extend(std::iter::repeat_n(b' ', pad));
     }
-    buf.extend_from_slice(status.as_bytes());
-    let pad = i8080_cli::GRID_COLS - status.chars().count();
-    buf.extend(std::iter::repeat_n(b' ', pad));
     out.write_all(&buf)?;
     out.flush()
 }

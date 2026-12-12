@@ -37,6 +37,7 @@ impl Machine { pub fn new(rom: &[u8]) -> Machine;
     pub fn run_budget(&mut self, cycles: u64); /* step until `cycles` consumed; serves IRQs when enabled */
     pub fn frame(&mut self); /* one video frame: run_budget(SI_FRAME_CYCLES) */ }
 pub fn render_grid(bus: &SiBus) -> Vec<Vec<char>>; /* 64x112 braille; VRAM row 0 = grid bottom (byte 2400 lower-left, 3FFF upper-right), bit i = braille dot i+1 (U+2800 + byte) */
+pub fn fit_grid(grid: &[Vec<char>], cols: u16, rows: u16) -> Vec<Vec<char>>; /* nearest-neighbour fit of the picture into a cols x (rows-1) area (the status line owns the last row); identity at 112x65, scales up on larger terminals, empty when there is no picture area */
 ```
 ## Dependency direction
 `i8080-cli` → `i8080-core` and `i8080-cli` → `i8080-asm` (build.rs only). Core and asm never depend on the CLI or on each other; core logic never touches a terminal.
