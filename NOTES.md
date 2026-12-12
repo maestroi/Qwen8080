@@ -28,3 +28,56 @@
 - Checks proven failable on deliberately wrong input: m02 red by making BDOS fn 2 print E+1 (`m02: FAIL: cargo test m2_bdos exited 101`), m01 red by appending a badly formatted fn (`m01: FAIL: verify.sh exited 1`); both restored, both PASS again, source diff clean. png.py validated: real 2x1 PNGs diff 1/0 pixels, garbage file -> exit 2; m07's zero-pad+PRN comparator validated against the reference itself: `704 listing lines match, 0 mismatches`, MATCH on TST8080.COM, and a 3-byte wrong input correctly reports DIFFER + first difference.
 - Dead ends / near-misses: (1) m11's first stty check was a false positive — `-echo` substring-matched `-echonl`; fixed with word-boundary regexes, and m11 now also requires the game list to appear (`invaders` in the capture), because against today's usage stub the terminal is never touched and the stty check alone would pass spuriously. (2) My first "bad PNG" test file was accidentally written as a valid PNG by my own test writer — the reader was only truly tested against garbage afterwards. (3) `set -u` + optional 4th arg in m12's diff helper needed `${4:-}`-style branching; fixed before first run.
 - [qa] QA-PASS — [checks] increment (checks/m01.sh…m13.sh): all claims true, goal met. | 1) `./verify.sh` → rc 0, ends `verify: OK`; item check `ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh` → 13, `m01: PASS`, `m02: PASS`, rc 0; I then ran m03–m13: all 11 FAIL rc 1 for the right reasons (usage stub rc 1 on TST8080/8080PRE/CPUTEST/8080EXM/asm, no games/*.asm, no invaders.bin, no workflows) — the measurement, as claimed; evidence m01–m13.txt overwritten in .git/openloop-evidence/ (fresh timestamps), fixtures match REFERENCES.md URLs, git tree clean. | 2) Failable claims reproduced on a /tmp copy (project untouched): BDOS fn 2 → E+1 gives `m02: FAIL: cargo test m2_bdos exited 101`; badly formatted fn gives `m01: FAIL: verify.sh exited 1`; both restored, source diff clean. png.py: real 2x1 PNGs (hand-rolled + ImageMagick) diff 1 / self 0 / region-limited 1, garbage → exit 2 (my first malformed test file was correctly rejected). m07 comparator re-run standalone: `704 listing lines match, 0 mismatches`, MATCH vs TST8080.COM; 3-byte-wrong input → DIFFER + first difference at 0064h, rc 1. | 3) ACCEPTANCE.md: M1 met (verify: OK, rc 0), M2 met (m02 evidence: `test result: ok. 3 passed`); M3–M13 not met — product is still the usage stub (`./target/release/i8080 cpm fixtures/TST8080.COM` → usage, rc 1), which this increment does not claim to change. No checks reference PLAN.md or loop files; no user-facing product feature/TUI/keys/timing exists or changed this increment, so none were exercisable (none missed).
+- [devops] increment: CI + release pipeline, versioning, README. Added `.github/workflows/ci.yml` (runs `./verify.sh` = fmt check, build, clippy `-D warnings`, tests on every push and every pull request; cargo build cached via actions/cache keyed on `hashFiles('Cargo.lock')`, stable toolchain with rustfmt+clippy components), `.github/workflows/release.yml` (on pushed `v*` tag: fails unless the tag matches the Cargo.toml version — simulated both the match (v0.1.0 -> OK) and a mismatch (v9.9.9 -> correctly rejected) — then `cargo build --release --locked -p i8080-cli`, copies `target/release/i8080` to `i8080-linux-x86_64`, extracts the `## [x.y.z]` CHANGELOG.md section as notes (extraction simulated locally: full 0.1.0 section extracted, empty-section case exits 1), publishes with `gh release create` under `permissions: contents: write`), `CHANGELOG.md` (Keep-a-Changelog style; `[0.1.0] - 2026-12-12` section = the first release's notes) and `README.md` (install via Releases download of `i8080-linux-x86_64` or from source: `cargo build --release -p i8080-cli` / `cargo install --path i8080-cli`, plus how to run). Cargo.toml version stays 0.1.0 (workspace.package). No source/test/verify.sh changes; nothing pushed, no tag created.
+- YAML validation: actionlint is NOT installed here (`which actionlint` -> rc 1), so both workflow files were parsed with python3/PyYAML `yaml.safe_load`: both parse OK, jobs/steps structure intact (note: PyYAML implements YAML 1.1, which resolves the `on:` key to boolean `True` — a parser quirk of every GitHub workflow file, GitHub's own parser reads it as the standard trigger key; no ruamel/yq available for a 1.2 cross-check).
+- Item check, run verbatim from PLAN.md (`test -f .github/workflows/ci.yml && test -f .github/workflows/release.yml && rm -rf /tmp/opencode/fresh && git clone . /tmp/opencode/fresh && cd /tmp/opencode/fresh && ./verify.sh`), rc 0 — full real output:
+
+```
+Cloning into '/tmp/opencode/fresh'...
+done.
+verify: rustc rustc 1.100.1 (20ddd0171 2026-11-25), cargo cargo 1.100.1 (3acc79c0c 2026-11-05)
+verify: cargo fmt --check
+verify: cargo build
+   Compiling i8080-core v0.1.0 (/tmp/opencode/fresh/i8080-core)
+   Compiling i8080-asm v0.1.0 (/tmp/opencode/fresh/i8080-asm)
+   Compiling i8080-cli v0.1.0 (/tmp/opencode/fresh/i8080-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.35s
+verify: cargo clippy
+    Checking i8080-core v0.1.0 (/tmp/opencode/fresh/i8080-core)
+    Checking i8080-asm v0.1.0 (/tmp/opencode/fresh/i8080-asm)
+    Checking i8080-cli v0.1.0 (/tmp/opencode/fresh/i8080-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.11s
+verify: cargo test
+     Running tests/skeleton.rs (i8080-asm)  -> 2 passed; 0 failed
+     Running tests/cli_skeleton.rs (i8080-cli) -> 1 passed; 0 failed
+     Running tests/m2_bdos.rs (i8080-core) -> 3 passed; 0 failed
+     Running tests/skeleton.rs (i8080-core) -> 3 passed; 0 failed
+     (all unit + doc-test targets: 0 tests, ok)
+verify: OK
+CHECK-RC=0
+```
+
+  (test-result lines above are condensed from the run's per-target blocks — every block read `test result: ok`, 9 passed / 0 failed total; the verbatim run is in this session's transcript. The clone compiled all three crates from scratch in the fresh clone dir: no untracked dependencies — Cargo.lock holds workspace members only.)
+- README proof in a temporary clone (`tmp=$(mktemp -d /tmp/opencode/readme-proof-XXXX); git clone . "$tmp"; cd "$tmp"`), following only the README's Option B, real output:
+
+```
+   Compiling i8080-cli v0.1.0 (/tmp/opencode/readme-proof-BpJp/i8080-cli)
+    Finished `release` profile [optimized] target(s) in 0.07s
+$ ./target/release/i8080
+usage: i8080 <command>
+  cpm <file.com>                run a CP/M program
+  asm <file.asm> -o <out.bin>  assemble 8080 source
+  play <game.bin>              play the game
+(commands land in later milestones; see PLAN.md)
+run-rc=1
+$ CARGO_HOME=$tmp/.cargo-home cargo install --path i8080-cli
+  Installing i8080-cli v0.1.0 (/tmp/opencode/readme-proof-BpJp/i8080-cli)
+    Finished `release` profile [optimized] target(s) in 0.02s
+  Installing /tmp/opencode/readme-proof-BpJp/.cargo-home/bin/i8080
+   Installed package `i8080-cli v0.1.0` (executable `i8080`)
+$ .cargo-home/bin/i8080   -> same usage block, installed-run-rc=1
+```
+
+  (rc 1 is the documented current behaviour: usage stub until M3+; the README says so. `cargo install` was run with a sandboxed CARGO_HOME so the host's ~/.cargo/bin stays untouched. Option A — the Releases download — cannot be exercised until the first release exists; the tag below must be pushed by the loop/human, which this increment is forbidden to do.)
+- Suggested tag for the first release: **v0.1.0** (matches the Cargo.toml workspace version 0.1.0 and the CHANGELOG `## [0.1.0]` section; release.yml enforces the match). After it is pushed, the linux x86_64 binary `i8080-linux-x86_64` lands on the GitHub Release and README Option A becomes exercisable.
+- Note for M13: its check greps ci.yml for `clippy|fmt|test|build|TST8080` and the README for CPU-test/asm/play/keymap content — this increment's ci.yml runs verify.sh only (downloading/running the four test programs in CI is M13's item), and the README will gain those sections with their milestones.
