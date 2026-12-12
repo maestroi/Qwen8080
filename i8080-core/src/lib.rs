@@ -35,6 +35,12 @@ pub struct Cpu {
     cy: bool,
     /// Set by HLT; `run_cpm` stops the program when it is true.
     halted: bool,
+    /// Instructions executed since the CPU was created or reset (M6
+    /// counters — GOAL.md's exact-count success criteria).
+    instrs: u64,
+    /// Cycles consumed since the CPU was created or reset, same accounting
+    /// as `instrs`.
+    cycles: u64,
 }
 
 impl Cpu {
@@ -268,11 +274,41 @@ impl Cpu {
         self.cy = f & 0x01 != 0;
     }
 
+    /// Instructions executed since the CPU was created or `reset` last.
+    /// `run_cpm` counts the emulated BDOS trap (pc 0005h) as two
+    /// instructions and the halt at 0000h as one, matching the accounting
+    /// of the superzazu/8080 reference that GOAL.md's counts come from.
+    pub fn instructions(&self) -> u64 {
+        self.instrs
+    }
+
+    /// Cycles consumed since the CPU was created or `reset` last, with the
+    /// same accounting as `instructions()`.
+    pub fn cycles(&self) -> u64 {
+        self.cycles
+    }
+
+    /// Add cycles/instructions for an emulated (non-8080-code) event — the
+    /// BDOS trap and the 0000h halt in `run_cpm`. Private: only the runner
+    /// accounts those.
+    fn add_emulated(&mut self, instrs: u64, cycles: u64) {
+        self.instrs += instrs;
+        self.cycles += cycles;
+    }
+
     /// Execute one instruction; returns the cycles it used. M3 implements the
     /// full instruction set TST8080 exercises (data transfer, arithmetic,
     /// logic, increment/decrement, branch, stack and machine control). Truly
     /// undefined / 8085-only opcodes are no-ops, so `step` never panics.
+    /// Every call bumps the instruction/cycle counters.
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8 {
+        let cyc = self.execute(bus);
+        self.instrs += 1;
+        self.cycles += u64::from(cyc);
+        cyc
+    }
+
+    fn execute<B: Bus>(&mut self, bus: &mut B) -> u8 {
         let op = bus.read(self.pc);
         self.pc = self.pc.wrapping_add(1);
         match op {
@@ -638,14 +674,18 @@ impl Cpu {
                 10
             }
             0xC0 | 0xC8 | 0xD0 | 0xD8 | 0xE0 | 0xE8 | 0xF0 | 0xF8 => {
-                // R cc
+                // R cc: 11 cycles taken, 5 not taken (pastraiser's 8080
+                // opcode table, "11/5" — the one value the M3 model had
+                // wrong; the exact-count fit over all four reference
+                // programs — tests/m6_counts.rs asserts two of them —
+                // requires 5).
                 if self.cond(op) {
                     let lo = self.pop(bus);
                     let hi = self.pop(bus);
                     self.pc = ((hi as u16) << 8) | lo as u16;
                     11
                 } else {
-                    6
+                    5
                 }
             }
             0xC7 | 0xCF | 0xD7 | 0xDF | 0xE7 | 0xEF | 0xF7 | 0xFF => {
@@ -790,16 +830,30 @@ impl Bus for CpmBus {
 /// halts, fn 2 prints the character in E, fn 9 prints the `$`-terminated
 /// string at DE (a NUL prints nothing, like on a terminal) — then return to
 /// the address the CALL pushed. Returns the total cycles executed.
+///
+/// Counting convention (GOAL.md's exact counts come from the superzazu/8080
+/// reference, whose accounting this mirrors): every intercepted BDOS trap
+/// counts as two emulated instructions — the dispatch at 0005h and the
+/// return to the caller — totalling 20 cycles, and a program ending at
+/// 0000h counts one halt instruction of 10 cycles. Verified against all
+/// four reference programs: TST8080 651/4924, 8080PRE 1061/7817,
+/// CPUTEST 33971311/255653383, 8080EXM 2919050698/23803381171.
 pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64 {
     cpu.pc = 0x0100; // CP/M loads a .COM at 0100h and starts there (GOAL.md)
     let mut cycles = 0u64;
     while !bus.halted && !cpu.halted {
         if cpu.pc == 0x0000 {
+            // The program jumped to 0000h: CP/M exit. One halt instruction.
+            cpu.add_emulated(1, 10);
+            cycles += 10;
             bus.halted = true;
             break;
         }
         if cpu.pc == 0x0005 {
-            // BDOS dispatch (the return address is on the stack).
+            // BDOS dispatch (the return address is on the stack): the trap
+            // and the return it performs, two emulated instructions.
+            cpu.add_emulated(2, 20);
+            cycles += 20;
             // The emulated console is a terminal, and a terminal shows
             // nothing for NUL (00h) — so fn 2/9 never record it. CPUTEST.COM
             // exercises this: its command-tail check at 214Fh fails on a

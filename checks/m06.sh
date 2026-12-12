@@ -25,4 +25,14 @@ case $last in
 esac
 [ "$elapsed" -lt 1800 ] || fail "took ${elapsed}s, 'minutes not hours' (see $log)"
 echo "run: $npass PASS lines, ${elapsed}s" >>"$log"
+# Counter clause (GOAL.md success criteria #1/#2): the runner's instruction/
+# cycle counters must report the reference's exact counts. The integration
+# tests run TST8080/8080PRE from fixtures/ and assert 651/4924 and 1061/7817.
+com1=$(fetch_fixture TST8080.COM https://altairclone.com/downloads/cpu_tests/TST8080.COM) \
+	|| fail "could not fetch TST8080.COM from REFERENCES.md URL"
+com2=$(fetch_fixture 8080PRE.COM https://altairclone.com/downloads/cpu_tests/8080PRE.COM) \
+	|| fail "could not fetch 8080PRE.COM from REFERENCES.md URL"
+( cd "$REPO_DIR" && cargo test -q -p i8080-cli --test m6_counts ) >>"$log" 2>&1 \
+	|| fail "m6_counts integration test failed (see $log)"
+grep -q "2 passed" "$log" || fail "m6_counts tests did not run (skipped? see $log)"
 pass
