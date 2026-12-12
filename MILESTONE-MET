@@ -1,10 +1,6 @@
-M2 — a few-instruction 8080 program runs and prints via BDOS CALL 5.
-
-$ cargo test -p i8080-core --test m2_bdos
-test bdos_fn2_prints_char_in_e ... ok
-test bdos_fn9_prints_dollar_string_at_de ... ok
-test fn9_then_fn2_then_exit_print_exact_characters ... ok
-test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-$ ./verify.sh && echo $?  ->  rc 0, ends "verify: OK" then 0 (9 tests, fmt/clippy clean)
-Red first: all 3 tests panicked "not implemented: the instruction set lands in M2";
-deliberately wrong expected char: left [72] vs right [88], 1 failed.
+[checks] milestone: checks/m01.sh … checks/m13.sh exist; m01/m02 pass today, m03–m13 fail until their milestones close.
+$ ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh
+13
+m01: PASS
+m02: PASS
+rc=0
