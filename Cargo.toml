@@ -1,0 +1,3 @@
+[workspace]
+resolver = "2"
+members = ["i8080-core", "i8080-asm", "i8080-cli"]

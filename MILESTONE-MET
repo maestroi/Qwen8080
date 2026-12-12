@@ -1,0 +1,4 @@
+M1a check (2026-12-12), real output, exit 0:
+$ cargo build --workspace --release && cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && cargo metadata --no-deps --format-version 1 | grep -o '"name":"i8080-[a-z]*"' | sort -u | wc -l | grep -qx 3 && ! cargo metadata --format-version 1 | grep -o '"name":"[^"]*"' | grep -vq '"name":"i8080'
+    Finished `release` profile [optimized] target(s); CHECK_EXIT=0; 3x "test result: ok. 1 passed; 0 failed" (i8080_bus, i8080_assemble, i8080_dispatch)
+./verify.sh -> VERIFY_EXIT=0, "==> OK: all checks passed" (CPU stage SKIP: fixtures unavailable, see NOTES.md)
