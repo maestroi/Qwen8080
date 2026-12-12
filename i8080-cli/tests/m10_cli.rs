@@ -47,9 +47,12 @@ fn play_on_a_non_terminal_says_so_in_one_line() {
     // Integration tests run with piped stdio. A full-screen picture needs a
     // terminal; the product must not hang or crash, just say so (M12 adds
     // --headless for terminal-free proof).
-    let fake = "/tmp/opencode/m10-fake-game.bin";
-    std::fs::write(fake, [0xC3, 0x00, 0x00]).expect("write the fake game");
-    let (ok, _stdout, stderr) = i8080(&["play", fake]);
+    // A scratch path that exists everywhere (CI runners have no
+    // /tmp/opencode): the system temp dir, never a hardcoded scratch dir.
+    let fake = std::env::temp_dir().join("m10-fake-game.bin");
+    std::fs::write(&fake, [0xC3, 0x00, 0x00]).expect("write the fake game");
+    let fake = fake.to_string_lossy().into_owned();
+    let (ok, _stdout, stderr) = i8080(&["play", &fake]);
     assert!(!ok, "play without a terminal must exit non-zero");
     assert_eq!(stderr.lines().count(), 1, "exactly one line: {stderr}");
     assert!(stderr.contains("terminal"), "{stderr}");

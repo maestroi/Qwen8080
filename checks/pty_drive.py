@@ -40,6 +40,11 @@ def main():
         except OSError as e:
             os._exit(127)
     deadline = time.time() + timeout
+    # Create the capture's parent directory: callers (the pty-based
+    # integration tests and the m*.sh checks) pass paths under scratch
+    # directories that need not exist (GitHub CI runners have no
+    # /tmp/opencode); a bare open() would traceback and fail the drive.
+    os.makedirs(os.path.dirname(os.path.abspath(cap_path)), exist_ok=True)
     cap = open(cap_path, "wb")
     exited = None
     ai = 0
