@@ -39,6 +39,13 @@ fn tokenize(s: &str) -> Result<Vec<Tok>, String> {
                 "AND" | "OR" | "XOR" | "MOD" => out.push(Tok::Word(up)),
                 _ => match parse_number(&word) {
                     Some(n) => out.push(Tok::Num(n)),
+                    // A word that starts with a digit was typed as a
+                    // number (Intel labels cannot start with one); if it
+                    // is not a valid literal, name the category the user
+                    // needs — not "undefined symbol".
+                    None if word.starts_with(|c: char| c.is_ascii_digit()) => {
+                        return Err(format!("invalid number '{word}'"));
+                    }
                     None => out.push(Tok::Ident(word)),
                 },
             }

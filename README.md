@@ -90,7 +90,7 @@ and the problem, and exits 1:
 
 ```sh
 ./target/release/i8080 asm bad.asm -o bad.bin
-i8080: asm: bad.asm: line 2: undefined symbol '12G'
+i8080: asm: bad.asm: line 2: invalid number '12G'
 ```
 
 ## Repository layout
