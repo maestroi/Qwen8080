@@ -1,0 +1,6 @@
+[package]
+name = "i8080-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
