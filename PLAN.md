@@ -13,7 +13,7 @@ Order and conventions:
 
 ## 1. Walking skeleton (M1–M2) — input → CPU → printed character
 
-- [ ] M1 Cargo workspace stands up: i8080-core, i8080-asm, i8080-cli all build clean; a person sees `verify: OK` instead of the "no Cargo.toml yet" bootstrap line (check: `./verify.sh && echo $?` prints "verify: OK" then 0)
+- [x] M1 Cargo workspace stands up: i8080-core, i8080-asm, i8080-cli all build clean; a person sees `verify: OK` instead of the "no Cargo.toml yet" bootstrap line (check: `./verify.sh && echo $?` prints "verify: OK" then 0)
   (check: ./verify.sh && echo $?)
 - [ ] M2 A few-instruction 8080 program runs in the emulator and prints via BDOS CALL 5 — i8080-core's `Cpu` + `CpmBus` load embedded machine code at 0100h and execute it, output captured from BDOS fn 2/9 (check: `cargo test -p i8080-core` passes a test that executes embedded 8080 machine code and checks the printed character)
 
