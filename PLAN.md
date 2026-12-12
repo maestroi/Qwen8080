@@ -24,20 +24,46 @@ Rules for this list:
 
 ## Phase 0 — Walking skeleton
 
-- [ ] [skeleton] Walking skeleton — the thinnest path through every module in
-  ARCHITECTURE.md, input → what the user sees: a cargo workspace
-  (`i8080-core`, `i8080-asm`, `i8080-cli`) with the interfaces ARCHITECTURE.md
-  names; core has the `Bus` trait and a `Machine` that steps a minimal 8080
-  subset (enough for a program of our own) on a simple ROM/RAM bus, with the
-  Space Invaders hardware stubbed; asm assembles the minimal Intel-syntax
-  subset (ORG, EQU, DB, DW, DS, labels, `;` comments, numbers like `0FFH`) to a
-  byte image; cli wires all three modes thin over them — `asm` writes a .bin,
-  `cpm` loads a .COM at 0100h and runs it with BDOS via `CALL 0005h` (fn 0
-  exit, fn 2 print char in E, fn 9 print `$`-string at DE), and no-args `i8080`
-  plus `i8080 play --headless --frames N --screenshot` reach a braille
-  renderer and write a valid PNG via a minimal project-owned encoder — and the
-  committed own-program `games/skeleton.asm` assembles, runs, prints its text
-  and exits 0. (check: `i8080 asm games/skeleton.asm -o /tmp/skel.bin && i8080 cpm /tmp/skel.bin | grep -q SKELETON-OK && i8080 play --headless --frames 1 --screenshot /tmp/skel-frame.png games/skeleton.bin && file /tmp/skel-frame.png | grep -q "PNG image data"`)
+- [ ] [skeleton-1] Workspace + core CPU — the cargo workspace (`i8080-core`,
+  `i8080-asm`, `i8080-cli` with a thin `i8080` bin) scaffolded so verify.sh
+  passes, and `i8080-core/src/lib.rs` implements the `Bus` trait and a
+  `Machine` stepping the minimal 8080 subset enough for our own program (MVI,
+  LXI, CALL, RET, HLT — HLT rewinds PC to itself) on the simple ROM/RAM bus
+  (ROM 0–1FFF reads 0, RAM 2000–3FFF, mirrored at 4000+), Space Invaders
+  hardware stubbed, with the BDOS hook on `CALL 0005h` (fn 0 exit → halted,
+  fn 2 print char in E, fn 9 print `$`-string at DE), per the design settled
+  in NOTES.md; unit tests run the skeleton program's instruction sequence and
+  assert the printed bytes and the exit. (check: `cargo test -p i8080-core &&
+  ./verify.sh | grep -q "verify.sh: OK"`)
+- [ ] [skeleton-2] Assembler + the skeleton program — `i8080-asm/src/lib.rs`
+  implements the two-pass assembler (pass 1 advances PC without evaluating
+  forward-label operands, pass 2 emits into a 64KiB vec) over the minimal
+  Intel syntax (ORG, EQU, DB, DW, DS, labels, `;` comments, numbers like
+  `0FFH`, strings in DB, 0x76 = HLT) to a byte image; the committed
+  `games/skeleton.asm` (the 28-byte program from NOTES.md) is written and the
+  cli `asm` mode assembles it to a .bin; golden-byte tests cover both.
+  (check: `cargo test -p i8080-asm && cargo run -q -p i8080-cli -- asm
+  games/skeleton.asm -o /tmp/skel.bin && cmp /tmp/skel.bin
+  tests/expect/skeleton.bin`)
+- [ ] [skeleton-3] CP/M runner — the cli grows the `cpm` mode: load a .COM at
+  0100h and run it on the core with the BDOS hook wired to stdout (fn 0 exit →
+  exit 0, fn 2 print char in E, fn 9 print `$`-string at DE), with an
+  integration test in `i8080-cli/tests/` running the assembled skeleton
+  program end to end. (check: `cargo run -q -p i8080-cli -- asm
+  games/skeleton.asm -o /tmp/skel.bin && cargo run -q -p i8080-cli -- cpm
+  /tmp/skel.bin | grep -q SKELETON-OK && cargo test -p i8080-cli`)
+- [ ] [skeleton-4] Headless play + PNG — the cli grows the `play` mode and the
+  no-args `i8080` screen: `Machine::run_frame` at FRAME_CYCLES=33000 drives a
+  224×256 framebuffer through a braille renderer (x_u = y_r, y_u = 255 − x_r)
+  and a minimal project-owned pure-Rust PNG encoder (stored deflate, gray),
+  and `i8080 play --headless --frames N --screenshot out.png <bin>` writes a
+  valid PNG. This closes the walking skeleton — the committed
+  `games/skeleton.asm` assembles, runs, prints its text and exits 0.
+  (check: `cargo run -q -p i8080-cli -- asm games/skeleton.asm -o
+  /tmp/skel.bin && cargo run -q -p i8080-cli -- cpm /tmp/skel.bin | grep -q
+  SKELETON-OK && cargo run -q -p i8080-cli -- play --headless --frames 1
+  --screenshot /tmp/skel-frame.png /tmp/skel.bin && file
+  /tmp/skel-frame.png | grep -q "PNG image data"`)
 
 ## Phase 1 — Early: a check for every milestone, plus devops
 
