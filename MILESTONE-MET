@@ -18,3 +18,6 @@ rc=0
 $ cat .git/openloop-evidence/m07.txt
 zero-pad compare: 1478 bytes -> 1536 padded; MATCH vs TST8080.COM (1536 bytes)
 PRN spot-check: 704 listing lines match, 0 mismatches
+fix: README status says asm works (play still a stub) and shows the real assemble command.
+$ grep -q 'i8080 asm' README.md && ! grep -q 'are not implemented yet' README.md && ./target/release/i8080 asm fixtures/TST8080.ASM -o /tmp/opencode/readme-asm.bin && test -s /tmp/opencode/readme-asm.bin && echo PASS
+PASS
