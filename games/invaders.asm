@@ -1218,44 +1218,47 @@ STARTMSG DB 'PRESS 1 TO START$'
 GOVERMSG DB 'GAME OVER$'
 
 ; ---- FONT: 37 glyphs x 7 row bytes; index 0 = space, 1-10 = '0'-'9',
-; 11-36 = 'A'-'Z'. Each row byte: bit i = cell i left to right.
+; 11-36 = 'A'-'Z'. Each row byte: bit i = cell i left to right — bit 0 is
+; the LEFTMOST cell, because DRAWBITS RARs bit 0 first into the leftmost
+; cell. (T1: these bytes were once stored MSB-first, i.e. bit 4 leftmost,
+; the opposite of this comment — every glyph then rendered mirrored.)
 FONT: DB 0,0,0,0,0,0,0          ; space
-        DB 0EH,11H,13H,15H,19H,11H,0EH  ; 0
-        DB 04H,0CH,04H,04H,04H,04H,0EH  ; 1
-        DB 0EH,11H,01H,02H,04H,08H,1FH  ; 2
-        DB 1FH,02H,04H,02H,01H,11H,0EH  ; 3
-        DB 02H,06H,0AH,12H,1FH,02H,02H  ; 4
-        DB 1FH,10H,1EH,01H,01H,11H,0EH  ; 5
-        DB 06H,08H,10H,1EH,11H,11H,0EH  ; 6
-        DB 1FH,01H,02H,04H,08H,08H,08H  ; 7
+        DB 0EH,11H,19H,15H,13H,11H,0EH  ; 0
+        DB 04H,06H,04H,04H,04H,04H,0EH  ; 1
+        DB 0EH,11H,10H,08H,04H,02H,1FH  ; 2
+        DB 1FH,08H,04H,08H,10H,11H,0EH  ; 3
+        DB 08H,0CH,0AH,09H,1FH,08H,08H  ; 4
+        DB 1FH,01H,0FH,10H,10H,11H,0EH  ; 5
+        DB 0CH,02H,01H,0FH,11H,11H,0EH  ; 6
+        DB 1FH,10H,08H,04H,02H,02H,02H  ; 7
         DB 0EH,11H,11H,0EH,11H,11H,0EH  ; 8
-        DB 0EH,11H,11H,0FH,01H,11H,0EH  ; 9
+        DB 0EH,11H,11H,1EH,10H,11H,0EH  ; 9
         DB 0EH,11H,11H,1FH,11H,11H,11H  ; A
-        DB 1EH,11H,11H,1EH,11H,11H,1EH  ; B
-        DB 0EH,11H,10H,10H,10H,11H,0EH  ; C
-        DB 1EH,11H,11H,11H,11H,11H,1EH  ; D
-        DB 1FH,10H,10H,1EH,10H,10H,1FH  ; E
-        DB 1FH,10H,10H,1EH,10H,10H,10H  ; F
-        DB 0EH,11H,10H,17H,11H,11H,0EH  ; G
+        DB 0FH,11H,11H,0FH,11H,11H,0FH  ; B
+        DB 0EH,11H,01H,01H,01H,11H,0EH  ; C
+        DB 0FH,11H,11H,11H,11H,11H,0FH  ; D
+        DB 1FH,01H,01H,0FH,01H,01H,1FH  ; E
+        DB 1FH,01H,01H,0FH,01H,01H,01H  ; F
+        DB 0EH,11H,01H,1DH,11H,11H,0EH  ; G
         DB 11H,11H,11H,1FH,11H,11H,11H  ; H
         DB 0EH,04H,04H,04H,04H,04H,0EH  ; I
-        DB 07H,02H,02H,02H,02H,12H,0CH  ; J
-        DB 11H,12H,14H,18H,14H,12H,11H  ; K
-        DB 10H,10H,10H,10H,10H,10H,1FH  ; L
+        DB 1CH,08H,08H,08H,08H,09H,06H  ; J
+        DB 11H,09H,05H,03H,05H,09H,11H  ; K
+        DB 01H,01H,01H,01H,01H,01H,1FH  ; L
         DB 11H,1BH,15H,15H,11H,11H,11H  ; M
-        DB 11H,19H,15H,13H,11H,11H,11H  ; N
+        DB 11H,13H,15H,19H,11H,11H,11H  ; N
         DB 0EH,11H,11H,11H,11H,11H,0EH  ; O
-        DB 1EH,11H,11H,1EH,10H,10H,10H  ; P
-        DB 0EH,11H,11H,11H,15H,12H,0DH  ; Q
-        DB 1EH,11H,11H,1EH,14H,12H,11H  ; R
-        DB 0EH,11H,10H,0FH,10H,11H,0EH  ; S
+        DB 0FH,11H,11H,0FH,01H,01H,01H  ; P
+        DB 0EH,11H,11H,11H,15H,09H,16H  ; Q
+        DB 0FH,11H,11H,0FH,05H,09H,11H  ; R
+        DB 0EH,11H,01H,1EH,01H,11H,0EH  ; S
         DB 1FH,04H,04H,04H,04H,04H,04H  ; T
         DB 11H,11H,11H,11H,11H,11H,0EH  ; U
         DB 11H,11H,11H,11H,11H,0AH,04H  ; V
         DB 11H,11H,11H,15H,15H,1BH,11H  ; W
         DB 11H,11H,0AH,04H,0AH,11H,11H  ; X
         DB 11H,11H,0AH,04H,04H,04H,04H  ; Y
-        DB 1FH,01H,02H,04H,08H,10H,1FH  ; Z
+        DB 1FH,10H,08H,04H,02H,01H,1FH  ; Z
 
 ; ---- ROWTAB: video address of each screen row. The game draws its row 0 at
 ; the TOP of the picture, but video byte 2400 is the LOWER-left corner

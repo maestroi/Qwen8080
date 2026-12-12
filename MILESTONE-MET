@@ -58,3 +58,9 @@ $ ./target/release/i8080 --help 2>&1 | grep -Eiq 'game list|no arguments|interac
 PASS
 $ cargo test -p i8080-cli --test help_game 2>&1 | grep 'test result'
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+fix: (T1) the game's braille text is no longer horizontally mirrored — the FONT table's 5-bit row bytes now follow their own "bit i = cell i left to right" convention (DRAWBITS RARs bit 0 first, into the leftmost cell), so the title "SPACE INVADERS", the attract messages and the score HUD all read normally; checks/title_hud.py decodes the pty-captured attract title against a hardcoded readable reference (external ground truth a mirrored font cannot pass).
+$ echo 'sleep 2.0' | python3 checks/pty_drive.py /tmp/opencode/ux-title.txt 4 -- ./target/release/i8080 play games/invaders.bin; python3 checks/title_hud.py /tmp/opencode/ux-title.txt; echo rc=$?
+frames=239 title_frames=233
+exact-match frames: 231/233
+title_hud: PASS: the stable attract title reads 'SPACE INVADERS' (231/233 titled frames exact)
+rc=0
