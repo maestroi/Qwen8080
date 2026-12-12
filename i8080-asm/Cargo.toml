@@ -1,0 +1,7 @@
+[package]
+name = "i8080-asm"
+version.workspace = true
+edition.workspace = true
+description = "Two-pass assembler for 8080 source (Intel mnemonics): ORG/EQU/DB/DW/DS, labels."
+
+[dependencies]

@@ -1,0 +1,11 @@
+[workspace]
+resolver = "2"
+members = ["i8080-core", "i8080-asm", "i8080-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[profile.release]
+# 8080EXM runs ~2.9 billion instructions (GOAL.md); release builds must be fast.
+opt-level = 3

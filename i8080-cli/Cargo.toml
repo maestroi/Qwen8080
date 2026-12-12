@@ -1,0 +1,11 @@
+[package]
+name = "i8080-cli"
+version.workspace = true
+edition.workspace = true
+description = "The i8080 binary: CP/M runner, assembler front end, Space Invaders game TUI."
+
+[[bin]]
+name = "i8080"
+path = "src/main.rs"
+
+[dependencies]
