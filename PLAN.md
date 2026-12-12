@@ -35,7 +35,7 @@ Order and conventions:
 ### 3b. The assembler (M7–M8)
 
 - [x] M7 `i8080 asm TST8080.ASM -o out.bin` outputs the same bytes as TST8080.COM — the program occupies 0100h–06C5h (1478 bytes) and the .COM is 1536 bytes because CP/M zero-pads to whole 128-byte records, so the output matches once zero-padded the same way; per-line bytes match TST8080.PRN (check: ./checks/m07.sh). The assembler is built group by group against the .PRN as its ground truth, not all at once
-- [ ] M8 A bad source line gives a one-line error naming the file, the line and the problem; exit 1, never a panic (check: ./checks/m08.sh)
+- [x] M8 A bad source line gives a one-line error naming the file, the line and the problem; exit 1, never a panic (check: ./checks/m08.sh)
   (check: printf 'X: MVI B, 12G' > /tmp/opencode/m8one.asm; ./target/release/i8080 asm /tmp/opencode/m8one.asm -o /tmp/opencode/m8one.bin 2>/tmp/opencode/m8one.err; test $? -eq 1 && wc -l < /tmp/opencode/m8one.err | grep -qx 1 && grep -q 'm8one.asm' /tmp/opencode/m8one.err && grep -Eq 'line[ #:]*1' /tmp/opencode/m8one.err && grep -q '12G' /tmp/opencode/m8one.err && ! grep -qi 'panic' /tmp/opencode/m8one.err)
 - [ ] [ux] Tester uses the assembler like a user: assembles TST8080.ASM themselves and compares out.bin's bytes to TST8080.COM, then writes a few bad files (unknown mnemonic, a bad number like `12G`, a missing label) and judges the errors — file, line and problem named clearly, exit code right; blind to the author's notes, and reports — the report is the headed `## ux/reports/asm.md` section inside NOTES.md (the ux write scope cannot create files under ux/); run only after `./checks/m07.sh` and `./checks/m08.sh` PASS (check: grep -q '^## ux/reports/asm\.md' NOTES.md)
 
