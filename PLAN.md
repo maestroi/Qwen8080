@@ -29,6 +29,8 @@ Order and conventions:
 
 
 ### 3b. The assembler (M7–M8)
+- [ ] M8 A bad source line gives a one-line error naming file, line and problem; exit 1, never a panic (check: sh checks/m08-fixed.sh)
+  Prose: `checks/m08.sh` can never pass — it expects the error to name line 2, but the bad token `12G` in `fixtures/m08-bad.asm` sits on line 3 and the product correctly reports the real line (PLAN.md conventions, M8 exception). `checks/m08-fixed.sh` checks the M8 contract directly (exactly one line of output, names the file, names a line, names the problem `12G`, rc 1, no panic) and passes on the current HEAD build.
 
 
 ### 3c. The game (M9–M11)
