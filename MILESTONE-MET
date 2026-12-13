@@ -1,4 +1,4 @@
-MILESTONE-MET — regression [try-it]: TRY-IT.md, the person-facing guide (PLAN §7 unchecked item)
-Command: test -s TRY-IT.md
-Real output: rc=0 (file present, 213 lines; committed b43d836)
-Gates: ./verify.sh -> verify: OK rc 0 (run before writing); every guide command run this session — outputs quoted in NOTES.md [try-it] line
+$ ./checks/tryit.sh
+tryit: PASS   (rc 0; negative probes rc 1: "step 4 quotes no real output", "guide does not end with the Ctrl-] quit", "outcome 5 is not covered by any step heading", "step numbering broken: step 10 follows step 8")
+$ ./verify.sh
+verify: OK   (rc 0)
