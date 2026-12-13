@@ -3,9 +3,9 @@ Status: M1–M9 done; M10 in progress. `./verify.sh` green through M9; the M10 m
 ## Crates (cargo workspace, per GOAL.md Constraints)
 - `i8080-core` — 8080 CPU (all opcodes, flags S/Z/AC/P/CY, cycle counts) plus two machine buses: CP/M BDOS (CALL 5, fn 0/2/9) and Space Invaders hardware (ROM/RAM/video map, two IRQs, input ports, shift register). No I/O, no CLI.
 - `i8080-asm` — two-pass assembler: Digital Research source as written (M2) — Intel mnemonics, ORG/EQU/DB/DW/DS/END/IF/ELSE/ENDIF/TITLE, labels (colon or bare, alone-on-a-line legal), `;` comments, `!` statement separators, DR operators NOT/AND/OR/SHL/SHR/MOD, `$` = location counter, `'A'` char literals, case-insensitive, source ends at the first Ctrl-Z; errors name line and problem. The CP/M goal phase's M3 extends it just enough to build DRI's system: `SET` (EQU-like, deferred when forward-referencing), `DS WORD`/`DS BYTE`, eager-then-deferred EQU evaluation, TDOLL `$`-stripping inside names/numbers (`bdos$inr` → `bdosinr`, labels too), reserved single-char register symbols A=7,B=0,C=1,D=2,E=3,H=4,L=5,M=6 (TV1/CHAR1 in AS4SEAR.ASM, verified against the shipped CPM.SYS), register operands evaluated as expressions (`mov arecl,m` with `arech equ b`), and 16-bit wrap for word operands.
-- `i8080-cli` — the `i8080` binary plus a lib target (src/lib.rs) holding the testable core: `cpm` runner, `asm`, `mkdisk` (CP/M goal phase M3: src/mkdisk.rs builds the 256,256-byte system image and writes it, refusing to overwrite without `force`), bare TUI game list, `play` (interactive + `--headless --frames --screenshot --keys` from M12), the `Machine` frame driver and the braille renderer, terminal setup/teardown.
+- `i8080-cli` — the `i8080` binary plus a lib target (src/lib.rs) holding the testable core: `cpm` runner, `asm`, `mkdisk` (CP/M goal phase M3: src/mkdisk.rs builds the 256,256-byte system image and writes it, refusing to overwrite without `force`), `boot` (CP/M goal phase M4: src/boot.rs runs the real CP/M 2.2 on a 64K BootBus behind the BIOS's `pc*` ports — terminal session with Ctrl-C warm boot / Ctrl-] quit, or the headless keys-file run), bare TUI game list, `play` (interactive + `--headless --frames --screenshot --keys` from M12), the `Machine` frame driver and the braille renderer, terminal setup/teardown.
 - `games/` — game `.asm` sources committed; `i8080-cli`'s build.rs assembles them with `i8080-asm` into OUT_DIR; `.bin` never committed.
-- `cpm/` — the CP/M 2.2 system `mkdisk` writes (committed, LICENSES.md): DRI's OS2CCP.ASM (org E400h) and OS3BDOS.ASM (org EC00h — its `bios equ ($ and 0ff00h)+100h` then lands the BIOS at FA00h) with changed ORG only, CBIOS.ASM as the structural reference, this project's own BIOS.ASM (64K: 17 vectors at FA00h, the 8" skew/DPB tables, wboot's 44-sector load, I/O stubs — M4 fills the port code), and `tools/` with the nine DRI .COMs (PIP, ED, ASM, LOAD, STAT, DDT, DUMP, SUBMIT, XSUB) from cpm22-b.zip.
+- `cpm/` — the CP/M 2.2 system `mkdisk` writes (committed, LICENSES.md): DRI's OS2CCP.ASM (org E400h) and OS3BDOS.ASM (org EC00h — its `bios equ ($ and 0ff00h)+100h` then lands the BIOS at FA00h) with changed ORG only, CBIOS.ASM as the structural reference, this project's own BIOS.ASM (64K: 17 vectors at FA00h, the 8" skew/DPB tables, wboot's 44-sector load, and the console/disk I/O handlers talking to the emulator through the `pc*` ports — M4), and `tools/` with the nine DRI .COMs (PIP, ED, ASM, LOAD, STAT, DDT, DUMP, SUBMIT, XSUB) from cpm22-b.zip.
 ## Interfaces (the only cross-crate surface)
 ```rust
 // i8080-core
@@ -44,6 +44,23 @@ pub fn run_headless(rom: &[u8], frames: u64, screenshot: &Path, keys: Option<&Pa
 pub const IMAGE_SIZE: usize = 256_256; // 77 tracks x 26 sectors x 128 bytes
 pub fn build_image() -> Vec<u8>; /* the whole image in memory: system tracks (CCP E400h/BDOS EC00h/BIOS FA00h in wboot's load order), skewed directory at track 2 (nine tools from block 2, 0E5h empties), tool data at their mapped blocks */
 pub fn mkdisk_file(path: &Path, force: bool) -> Result<(), String>; /* write it; an existing image without `force` is a one-line Err, never overwritten */
+// i8080-cli lib (src/boot.rs — CP/M goal phase M4)
+pub struct BootMachine { pub cpu: Cpu, pub bus: BootBus; /* + instruction budget */ }
+impl BootMachine { pub fn new(image: &Path, second: Option<&Path>) -> Result<BootMachine, String>; /* opens the image(s), cold-boot loads the 50 system sectors skewed into E400h, JMP FA00h at 0 */
+    pub fn step(&mut self) -> Result<(), String>; /* one instruction; Err at the budget */ pub fn note_activity(&mut self); /* tty session: input resets the budget */ }
+pub struct BootBus { /* 64K memory, the disk image(s) behind the port protocol, console queue, headless keys schedule */ pub blocked: bool, pub quit: bool } /* impl Bus */
+pub type Key = (u64, Vec<u8>); /* GOAL outcome 7: delay-ms + bytes */
+pub fn parse_keys_file(path: &Path) -> Result<Vec<Key>, String>; /* one event per line: '<delay> <text>', empty text = Enter, ^C/^Z/^] = control keys */
+pub fn run_headless(m: &mut BootMachine, until: &str, keys: &[Key], sink: &mut impl Write) -> Result<(), String>; /* step, print every console byte to sink, stop when `until` appears AFTER the keys are consumed; Err when the console blocks or the budget ends */
+/* the guest BIOS (cpm/BIOS.ASM's pc* equates) reaches the host through these ports only —
+   the whole cross-module surface: in 1 console char (0FFh open bus when none is buffered —
+   CONIN masks it to rubout, which BDOS drops on an empty buffer, so the guest never sees a
+   spurious character), in 3 console status (0FFh ready, 0 none — ready only for already-fed
+   input, so a scheduled-but-unfed key never shows up in CP/M's break poll),
+   in 8 disk data byte, in 9 disk status (0 ok); out 1 console char, out 4 drive, out 5 track,
+   out 6 sector (1-based), out 7 command (0 read, 1 write), out 8 disk data byte. The emulator
+   latches (drive, track, sector) from the OUTs and serves the image at (track*26+sector-1)*128;
+   a sector write hits the file at once. */
 /* M12 headless proof (GOAL success 7): run `frames` machine frames, queueing the port-1
    pulses from keys.txt ("<frame> <key> <press|release>" per line; press queues the pulse,
    release ends the one-shot tap), then write the final 224x256 grayscale PNG — each braille

@@ -12,8 +12,11 @@ Ground truth (references, not this product):
 - CBIOS.ASM / OS3BDOS.ASM (cpm2-plm.zip): wboot loads 44 system sectors
   from track 0 logical sector 1 up; the DPB is the 15-byte
   26,3,7,0,242,63,192,16,2 block; the directory sits at track 2
-  ("offset 2"), 64 entries of 32 bytes, empty = 0E5h, entry byte 15's
-  high bit is the write flag (fwfmsk), the disk map starts at block 2
+  ("offset 2"), 64 entries of 32 bytes, empty = 0E5h, the entry's byte 0 is
+  the disk/user byte BDOS's search compares with the FCB (00h), byte 12 the
+  extent, byte 15 the record count and byte 16 the disk map (OS3BDOS.ASM's
+  extnum/reccnt/dskmap constants; the real 22srcimg disks carry 00h at byte
+  0 and the record count at byte 15), the disk map starts at block 2
   (the directory owns blocks 0-1; 22srcimg's real disks confirm).
 - The directory is stored skewed like all data (22srcimg carries directory
   record 1 at physical sector TRANS[1], not at the linear offset).
@@ -97,14 +100,15 @@ def main():
         rc = math.ceil(len(data) / SECS)
         blocks = math.ceil(len(data) / 1024)
         want_name = (name + " " * 8)[:8].encode()
-        if e[0] != rc:
-            fail(f"{name}: record count {e[0]}, want {rc}")
+        if e[0] != 0:
+            fail(f"{name}: disk/user byte {e[0]}, want 0")
         if e[1:9] != want_name:
             fail(f"{name}: name field {e[1:9]!r}, want {want_name!r}")
         if e[9:12] != b"COM":
             fail(f"{name}: extension {e[9:12]!r}, want b'COM'")
-        if e[12:16] != bytes([0, 0, 0, 0x80]):
-            fail(f"{name}: EX/modnum {e[12:16].hex()}, want 00000080")
+        if e[12:16] != bytes([0, 0, 0, rc]):
+            fail(f"{name}: EX/ubytes/modnum/reccnt {e[12:16].hex()}, "
+                 f"want 000000{rc:02x}")
         want_map = bytes((block + j) & 0xFF if j < blocks else 0
                          for j in range(16))
         if e[16:32] != want_map:

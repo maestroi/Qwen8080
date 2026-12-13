@@ -1,4 +1,5 @@
-Item check: ./checks/cpm03.sh
-Real output (2026-12-13): cpm03: PASS
-(item-check rc=0; evidence .git/openloop-evidence/cpm03.txt: the rerun's one line "i8080: mkdisk: /home/openloop/openloop-projects/qwen8080/fixtures/cpm03.img: image exists (use --force to replace)"; 256256-byte image, rerun rc 1 cksum-unchanged, --force rc 0)
-Independent reader: `python3 checks/cpm03_image.py fixtures/cpm03.img` -> `cpm03_image: PASS` rc 0 (pure python, no project code: size, skew, zero IPL/spare sectors, CCP jmp at E400h, 17 BIOS vectors + skew table + 15-byte DPB at FA00h, nine directory entries with rc/name/ext/0x80 write flag/sequential maps from block 2, 0E5h empties, tool bytes at mapped blocks vs cpm/tools/*.COM). Seen failing on deliberately wrong inputs: dirname/dpb/data/marker/map/rc corruptions of a /tmp copy -> each `cpm03_image: FAIL: ...` rc 1; the gate itself seen failing on a wrong product (exists-check removed -> `cpm03: FAIL: rerun without --force exited 0, want 1` rc 1, restored -> PASS). `./verify.sh` -> `verify: OK` rc 0.
+Item check: ./checks/cpm04.sh
+Real output (2026-12-13): cpm04: PASS
+(item-check rc=0; evidence .git/openloop-evidence/cpm04.txt: headless boot prints "64K CP/M 2.2 i8080 0.1.0" then "A>"; keys run lists all nine tools in CP/M format ("A: PIP      COM : ED       COM ..."), TYPE ZZZ.NNN -> "NO FILE", ^C warm-boots to a second "A>"; pty run's Ctrl-] exits cleanly with stty -a before/after identical)
+Negative probe: BIOS `home` track-latch reverted to `ret` -> "cpm04: FAIL: headless boot (keys) exited 1" rc 1 (warm boot reads the stale latched track -> budget exhausted), restored -> PASS.
+New tests (TDD, each seen failing on the pre-change code): i8080-asm/tests/h_suffix_label.rs (2), i8080-cli/tests/cpm04_boot.rs (4), i8080-cli/tests/cpm04_console.rs (1); ./verify.sh -> verify: OK; ./checks/cpm03.sh -> cpm03: PASS with the corrected entry layout (reader re-probed: byte0=01 and reccnt=01 corruptions -> FAIL rc 1).

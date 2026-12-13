@@ -42,8 +42,9 @@ pub fn reserved(name: &str) -> Option<i32> {
     })
 }
 
-/// Split an expression string into tokens.
-fn tokenize(s: &str) -> Result<Vec<Tok>, String> {
+/// Split an expression string into tokens. `lookup` resolves symbol
+/// names (it is consulted before number parsing — see the word branch).
+fn tokenize(s: &str, lookup: &dyn Fn(&str) -> Option<i32>) -> Result<Vec<Tok>, String> {
     let chars: Vec<char> = s.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -95,17 +96,24 @@ fn tokenize(s: &str) -> Result<Vec<Tok>, String> {
             let up = word.to_ascii_uppercase();
             match up.as_str() {
                 "AND" | "OR" | "XOR" | "MOD" | "NOT" | "SHL" | "SHR" => out.push(Tok::Word(up)),
-                _ => match parse_number(&word) {
-                    Some(n) => out.push(Tok::Num(n)),
-                    // A word that starts with a digit was typed as a
-                    // number (Intel labels cannot start with one); if it
-                    // is not a valid literal, name the category the user
-                    // needs — not "undefined symbol".
-                    None if word.starts_with(|c: char| c.is_ascii_digit()) => {
-                        return Err(format!("invalid number '{word}'"));
-                    }
-                    // Symbol names are case-insensitive: store them upper.
-                    None => out.push(Tok::Ident(up)),
+                // The DRI operand scan checks the symbol table before
+                // parsing numbers (AS4SEAR: LOOKUP before the radix
+                // scan), so a trailing-H word that names a label —
+                // `addh` in OS2CCP.ASM — is the symbol, not 0ADDH.
+                _ => match lookup(&up) {
+                    Some(v) => out.push(Tok::Num(v)),
+                    None => match parse_number(&word) {
+                        Some(n) => out.push(Tok::Num(n)),
+                        // A word that starts with a digit was typed as a
+                        // number (Intel labels cannot start with one); if it
+                        // is not a valid literal, name the category the user
+                        // needs — not "undefined symbol".
+                        None if word.starts_with(|c: char| c.is_ascii_digit()) => {
+                            return Err(format!("invalid number '{word}'"));
+                        }
+                        // Symbol names are case-insensitive: store them upper.
+                        None => out.push(Tok::Ident(up)),
+                    },
                 },
             }
             continue;
@@ -303,7 +311,7 @@ impl<'a> Parser<'a> {
 /// Evaluate expression `src` against `lookup` (symbol name -> value);
 /// `dollar` is the value `$` stands for (the location counter).
 pub fn eval(src: &str, lookup: &dyn Fn(&str) -> Option<i32>, dollar: i32) -> Result<i32, String> {
-    let toks = tokenize(src)?;
+    let toks = tokenize(src, lookup)?;
     if toks.is_empty() {
         return Err("empty expression".into());
     }

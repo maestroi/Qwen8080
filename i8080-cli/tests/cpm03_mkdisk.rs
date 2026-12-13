@@ -159,14 +159,21 @@ fn directory_lists_the_nine_tools() {
         let blocks = data.len().div_ceil(1024);
         let o = entry_off(i);
         let e = &img[o..o + 32];
-        assert_eq!(e[0], rc as u8, "{name}: record count");
+        // OS3BDOS.ASM's constants + the real 22srcimg entries: byte 0 is
+        // the disk/user byte BDOS's search compares with the FCB's (00h),
+        // 12 extent, 13 ubytes, 14 modnum, 15 the record count.
+        assert_eq!(e[0], 0, "{name}: disk/user byte");
         let mut want_name = [b' '; 8];
         want_name[..name.len()].copy_from_slice(name.as_bytes());
         assert_eq!(&e[1..9], &want_name[..], "{name}: name field");
         let mut want_ext = [b' '; 3];
         want_ext[..ext.len()].copy_from_slice(ext.as_bytes());
         assert_eq!(&e[9..12], &want_ext[..], "{name}: extension");
-        assert_eq!(&e[12..16], &[0, 0, 0, 0x80][..], "{name}: EX/flags");
+        assert_eq!(
+            &e[12..16],
+            &[0, 0, 0, rc as u8][..],
+            "{name}: EX/ubytes/modnum/reccnt"
+        );
         let mut want_map = [0u8; 16];
         for (j, b) in want_map.iter_mut().enumerate().take(blocks) {
             *b = (block + j) as u8;

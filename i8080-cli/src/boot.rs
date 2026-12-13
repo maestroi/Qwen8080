@@ -1,0 +1,401 @@
+//! M4: the CP/M boot machine — 64K of memory, the disk image(s) served
+//! through the emulator's I/O ports (the `pc*` map in cpm/BIOS.ASM and
+//! ARCHITECTURE.md), the cold-boot loader, and the headless run loop with
+//! GOAL outcome 7's keys-file contract. Core logic never touches a terminal:
+//! the tty side lives in the CLI.
+
+use i8080_core::Bus;
+use std::collections::VecDeque;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::Path;
+
+use crate::mkdisk::IMAGE_SIZE;
+
+const SECTOR: usize = 128;
+const SPT: usize = 26;
+/// The 8" skew: logical sector l (0-based) sits at physical TRANS[l].
+const TRANS: [u8; 26] = [
+    1, 7, 13, 19, 25, 5, 11, 17, 23, 3, 9, 15, 21, 2, 8, 14, 20, 26, 6, 12, 18, 24, 4, 10, 16, 22,
+];
+/// Cold boot loads the whole system: CCP + BDOS + BIOS = 50 sectors.
+const COLD_SECTORS: usize = 50;
+const LOAD_BASE: usize = 0xE400;
+/// Safety net against a guest that never reaches the prompt (real runs use
+/// a small fraction of this).
+const BUDGET: u64 = 500_000_000;
+
+// The emulator's I/O ports — cpm/BIOS.ASM's pc* equates, the only console
+// and disk surface between the guest BIOS and this host side.
+const P_COUT: u8 = 0x01;
+const P_CIN: u8 = 0x02;
+const P_CST: u8 = 0x03;
+const P_DRV: u8 = 0x04;
+const P_TRK: u8 = 0x05;
+const P_SEC: u8 = 0x06;
+const P_CMD: u8 = 0x07;
+const P_DAT: u8 = 0x08;
+const P_STA: u8 = 0x09;
+
+/// One disk image, read and written in place (a sector write hits the file
+/// at once, so a killed emulator loses nothing already written — GOAL).
+struct Disk {
+    file: File,
+}
+
+impl Disk {
+    fn open(path: &Path) -> Result<Disk, String> {
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)
+            .map_err(|e| format!("i8080: boot: {}: cannot read: {e}", path.display()))?;
+        let len = file
+            .metadata()
+            .map(|m| m.len())
+            .map_err(|e| format!("i8080: boot: {}: {e}", path.display()))?;
+        if len != IMAGE_SIZE as u64 {
+            return Err(format!(
+                "i8080: boot: {}: {} bytes — not a {}-byte CP/M image (see i8080 mkdisk)",
+                path.display(),
+                len,
+                IMAGE_SIZE
+            ));
+        }
+        Ok(Disk { file })
+    }
+
+    fn sector_off(track: u8, sector: u8) -> Option<usize> {
+        if !(1..=26).contains(&sector) || track > 76 {
+            return None;
+        }
+        Some((track as usize * SPT + sector as usize - 1) * SECTOR)
+    }
+
+    fn read(&mut self, off: usize) -> Result<[u8; SECTOR], String> {
+        self.file
+            .seek(SeekFrom::Start(off as u64))
+            .map_err(|e| format!("i8080: boot: disk read seek: {e}"))?;
+        let mut b = [0u8; SECTOR];
+        self.file
+            .read_exact(&mut b)
+            .map_err(|e| format!("i8080: boot: disk read: {e}"))?;
+        Ok(b)
+    }
+
+    fn write(&mut self, off: usize, data: &[u8; SECTOR]) -> Result<(), String> {
+        self.file
+            .seek(SeekFrom::Start(off as u64))
+            .map_err(|e| format!("i8080: boot: disk write seek: {e}"))?;
+        self.file
+            .write_all(data)
+            .and_then(|()| self.file.flush())
+            .map_err(|e| format!("i8080: boot: disk write: {e}"))
+    }
+}
+
+/// The 64K machine: memory, the disks behind the port protocol, and the
+/// console queue. `blocked` is set when the guest asked for console input
+/// with nothing pending (the run loop then feeds keys or ends the session);
+/// `quit` when Ctrl-] was seen (the tty loop only).
+pub struct BootBus {
+    mem: Vec<u8>,
+    disks: Vec<Disk>,
+    drive: usize,
+    track: u8,
+    sector: u8,
+    writing: bool,
+    sec: [u8; SECTOR],
+    off: usize,
+    err: bool,
+    input: VecDeque<u8>,
+    out: Vec<u8>,
+    /// The headless keys schedule (GOAL outcome 7): CONIN consumes it,
+    /// sleeping each event's delay, so a blocked console read never hands
+    /// the guest a spurious 0.
+    keys: Vec<Key>,
+    ki: usize,
+    pub blocked: bool,
+    pub quit: bool,
+}
+
+impl BootBus {
+    pub fn new(image: &Path, second: Option<&Path>) -> Result<BootBus, String> {
+        let mut disks = vec![Disk::open(image)?];
+        if let Some(p) = second {
+            disks.push(Disk::open(p)?);
+        }
+        Ok(BootBus {
+            mem: vec![0u8; 65536],
+            disks,
+            drive: 0,
+            track: 0,
+            sector: 1,
+            writing: false,
+            sec: [0u8; SECTOR],
+            off: 0,
+            err: false,
+            input: VecDeque::new(),
+            out: Vec::new(),
+            keys: Vec::new(),
+            ki: 0,
+            blocked: false,
+            quit: false,
+        })
+    }
+
+    /// Cold boot, the way the hardware bootstrap does it: load the 50
+    /// system sectors (skewed like all data — mkdisk's layout) into
+    /// E400h..FD00h, put `JMP FA00h` (the BIOS cold-start vector) at 0,
+    /// and let the CPU start at 0.
+    pub fn cold_boot(&mut self) -> Result<(), String> {
+        for s in 0..COLD_SECTORS {
+            let (track, logical) = if s < 25 {
+                (0u8, (s + 1) as u8)
+            } else {
+                (1u8, (s - 25) as u8)
+            };
+            let off = (track as usize * SPT + TRANS[logical as usize] as usize - 1) * SECTOR;
+            let sec = self.disks[0].read(off)?;
+            let base = LOAD_BASE + s * SECTOR;
+            self.mem[base..base + SECTOR].copy_from_slice(&sec);
+        }
+        self.mem[0] = 0xC3; // JMP FA00h
+        self.mem[1] = 0x00;
+        self.mem[2] = 0xFA;
+        Ok(())
+    }
+
+    pub fn push_input(&mut self, bytes: &[u8]) {
+        self.input.extend(bytes.iter().copied());
+    }
+
+    /// Install the headless keys schedule (empty for a tty session).
+    pub fn set_keys(&mut self, keys: &[Key]) {
+        self.keys = keys.to_vec();
+        self.ki = 0;
+    }
+
+    /// True once every scheduled key event has been consumed.
+    pub fn keys_done(&self) -> bool {
+        self.ki >= self.keys.len()
+    }
+
+    pub fn take_output(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.out)
+    }
+
+    /// Read the latched (drive, track, sector) into the transfer buffer.
+    fn load_sector(&mut self) -> Result<(), ()> {
+        let off = Disk::sector_off(self.track, self.sector).ok_or(())?;
+        self.sec = self
+            .disks
+            .get_mut(self.drive)
+            .ok_or(())?
+            .read(off)
+            .map_err(|_| ())?;
+        Ok(())
+    }
+
+    /// Flush the transfer buffer to the latched sector's file position.
+    fn store_sector(&mut self) -> Result<(), ()> {
+        let off = Disk::sector_off(self.track, self.sector).ok_or(())?;
+        self.disks
+            .get_mut(self.drive)
+            .ok_or(())?
+            .write(off, &self.sec)
+            .map_err(|_| ())
+    }
+}
+
+impl Bus for BootBus {
+    fn read(&mut self, addr: u16) -> u8 {
+        self.mem[addr as usize]
+    }
+    fn write(&mut self, addr: u16, v: u8) {
+        self.mem[addr as usize] = v;
+    }
+    fn in_port(&mut self, port: u8) -> u8 {
+        match port {
+            P_CIN => {
+                if self.input.is_empty() && self.ki < self.keys.len() {
+                    let (delay, bytes) = &self.keys[self.ki];
+                    self.ki += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(*delay));
+                    self.input.extend(bytes.iter().copied());
+                }
+                match self.input.pop_front() {
+                    Some(c) => c,
+                    None => {
+                        // Nothing buffered: answer the open bus (0FFh), NOT
+                        // 00h — BDOS fn 10 calls conin without a status
+                        // poll, and a 00h would be echoed (`^@`) and stored
+                        // into the command buffer. 0FFh masked by CONIN's
+                        // `ani 7fh` is rubout (7Fh), which BDOS drops on an
+                        // empty buffer (OS3BDOS `notrub`: blen=0 -> readnx).
+                        self.blocked = true;
+                        0xFF
+                    }
+                }
+            }
+            P_CST => {
+                // Only an already-fed key is "ready": a scheduled-but-unfed
+                // key must NOT show up here, or CP/M's break$key poll (fn 11)
+                // would consume and echo the first character of the next
+                // command. Scheduled keys arrive via P_CIN when the guest
+                // blocks on CONIN.
+                if self.input.is_empty() {
+                    0
+                } else {
+                    0xFF
+                }
+            }
+            P_DAT => {
+                let b = self.sec[self.off.min(SECTOR - 1)];
+                self.off += 1;
+                b
+            }
+            P_STA => {
+                let e = self.err;
+                self.err = false;
+                e as u8
+            }
+            _ => 0xFF,
+        }
+    }
+    fn out_port(&mut self, port: u8, v: u8) {
+        match port {
+            P_COUT => self.out.push(v),
+            P_DRV => self.drive = (v & 3) as usize,
+            P_TRK => self.track = v,
+            P_SEC => self.sector = v,
+            P_CMD => {
+                self.err = false;
+                self.off = 0;
+                self.writing = v != 0;
+                if !self.writing && self.load_sector().is_err() {
+                    self.err = true;
+                    self.sec = [0u8; SECTOR];
+                }
+            }
+            P_DAT if self.writing => {
+                if self.off < SECTOR {
+                    self.sec[self.off] = v;
+                }
+                self.off += 1;
+                if self.off == SECTOR && self.store_sector().is_err() {
+                    self.err = true;
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The whole machine: CPU + bus, with the instruction budget.
+pub struct BootMachine {
+    pub cpu: i8080_core::Cpu,
+    pub bus: BootBus,
+    steps: u64,
+}
+
+impl BootMachine {
+    /// Open the image(s), cold-boot the system.
+    pub fn new(image: &Path, second: Option<&Path>) -> Result<BootMachine, String> {
+        let mut bus = BootBus::new(image, second)?;
+        bus.cold_boot()?;
+        Ok(BootMachine {
+            cpu: i8080_core::Cpu::new(),
+            bus,
+            steps: 0,
+        })
+    }
+
+    /// One instruction; Err when the budget is exhausted.
+    pub fn step(&mut self) -> Result<(), String> {
+        self.cpu.step(&mut self.bus);
+        self.steps += 1;
+        if self.steps >= BUDGET {
+            return Err("i8080: boot: instruction budget exhausted".into());
+        }
+        Ok(())
+    }
+
+    /// A live session keeps its budget: input activity resets the counter.
+    pub fn note_activity(&mut self) {
+        self.steps = 0;
+    }
+}
+
+/// One keys-file event: a delay in ms, then the bytes to type (GOAL outcome
+/// 7: "<delay-ms> <text>", empty text = Enter, ^C/^Z/^] = control keys).
+pub type Key = (u64, Vec<u8>);
+
+/// Parse a keys file: one event per line.
+pub fn parse_keys_file(path: &Path) -> Result<Vec<Key>, String> {
+    let text = std::fs::read_to_string(path)
+        .map_err(|e| format!("i8080: boot: {}: cannot read: {e}", path.display()))?;
+    let mut out = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        if line.trim().is_empty() {
+            continue;
+        }
+        let (delay_s, rest) = line.split_once(' ').ok_or_else(|| {
+            format!(
+                "i8080: boot: {}: line {}: expected '<delay-ms> <text>'",
+                path.display(),
+                i + 1
+            )
+        })?;
+        let delay: u64 = delay_s.parse().map_err(|_| {
+            format!(
+                "i8080: boot: {}: line {}: delay is not a number: '{delay_s}'",
+                path.display(),
+                i + 1
+            )
+        })?;
+        let bytes = if rest.is_empty() {
+            vec![0x0D] // empty text = Enter
+        } else if rest.starts_with('^') && rest.len() >= 2 {
+            vec![rest.as_bytes()[1].to_ascii_uppercase() & 0x1F]
+        } else {
+            rest.as_bytes().to_vec()
+        };
+        out.push((delay, bytes));
+    }
+    Ok(out)
+}
+
+/// The headless run (GOAL outcome 7): step the machine, print every console
+/// byte to `sink`, and stop when `until` appears in the output — but only
+/// after the keys are consumed, so a scripted session is never cut short at
+/// the first prompt. The bus feeds the key schedule itself (sleeping each
+/// event's delay inside the blocked CONIN), so the guest never sees a
+/// spurious 0. Console input ending before `until` is an error; so is the
+/// budget.
+pub fn run_headless(
+    m: &mut BootMachine,
+    until: &str,
+    keys: &[Key],
+    sink: &mut impl Write,
+) -> Result<(), String> {
+    m.bus.set_keys(keys);
+    let mut seen = String::new();
+    loop {
+        m.step()?;
+        let out = m.bus.take_output();
+        if !out.is_empty() {
+            sink.write_all(&out)
+                .map_err(|e| format!("i8080: boot: write error: {e}"))?;
+            seen.push_str(&String::from_utf8_lossy(&out));
+        }
+        if m.bus.keys_done() && seen.contains(until) {
+            return Ok(());
+        }
+        if m.bus.blocked {
+            m.bus.blocked = false;
+            return Err(format!("i8080: boot: did not reach '{until}'"));
+        }
+    }
+}

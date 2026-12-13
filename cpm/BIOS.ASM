@@ -16,10 +16,11 @@
 ;	reservation 192, check size 16, directory offset 2 tracks.
 ;
 ;	Boot and warm boot load the system from the disk the CBIOS.ASM
-;	skeleton way (warm boot reads nsects = 44 sectors, track 0
-;	sector 2 up, into E400h). Console and disk calls talk to the
-;	emulator through I/O ports (M4 fills the port code in; the
-;	stubs below reserve the space, CBIOS style).
+;	skeleton way (warm boot reads nsects = 44 sectors — the CCP and
+;	BDOS slots, logical sector 1 up on track 0 then track 1, into
+;	E400h; the BIOS stays in memory across a warm boot). Console and
+;	disk calls talk to the emulator through I/O ports (the pc* equates
+;	at the top; M4 fills the port code in).
 ;
 msize	equ	64	;cp/m memory size in kilobytes (64K system)
 bias	equ	(msize-20)*1024	;address offset from 3400h
@@ -28,6 +29,21 @@ bdos	equ	ccp+806h	;entry to bdos = EC06h (base EC00h)
 bios	equ	ccp+1600h	;base of bios = FA00h
 cdisk	equ	0004h	;current disk number 0=A,...
 iobyte	equ	0003h	;i/o byte
+;
+;	the emulator's I/O ports (ARCHITECTURE.md "Interfaces"): console
+;	and disk talk to the host through these; the disk position (drive,
+;	track, sector) is latched by the emulator from the OUTs below and
+;	the sector transfer runs over pdat/psta after pcmd
+pcout	equ	01h	;OUT console character (A)
+pcin	equ	02h	;IN  console character (A)
+pcst	equ	03h	;IN  console status (0ffh ready, 0 none)
+pdrv	equ	04h	;OUT selected drive number (A)
+ptrk	equ	05h	;OUT track number (A)
+psec	equ	06h	;OUT sector number, 1-based (A)
+pcmd	equ	07h	;OUT disk command (0=read, 1=write)
+pdat	equ	08h	;OUT/IN disk data byte (A)
+psta	equ	09h	;IN  disk status (0=ok)
+;
 ;
 	org	0FA00h	;origin of this program (= ccp+1600h)
 nsects	equ	(bios-ccp)/128	;warm start sector count = 44
@@ -98,21 +114,30 @@ boot:	xra	a
 	sta	cdisk
 	jmp	gocpm
 ;
-;	warm start: reload the system (nsects sectors from track 0
-;	sector 2 — sector 1 holds the cold-start loader, skipped here,
-;	exactly as CBIOS.ASM's wboot does), then gocpm
+;	warm start: reload the system (nsects sectors into E400h — the
+;	CP/M and BDOS slots; the BIOS itself stays in memory, exactly as
+;	CBIOS.ASM's wboot assumes), then gocpm. The sectors are named by
+;	LOGICAL number (the image stores the system skewed like all data,
+;	mkdisk): track 0 logical 1..25 — logical 0 is the cold-start IPL
+;	area — then track 1 logical 0.., each translated through the skew
+;	table before setsec
 wboot:	lxi	sp,80h		;stack below the buffer
 	mvi	c,0		;select disk 0
 	call	seldsk
 	call	home		;go to track 00
 	mvi	b,nsects	;b counts the sectors to load
 	mvi	c,0		;c has the current track number
-	mvi	d,2		;d has the next sector to read
+	mvi	d,1		;d has the next LOGICAL sector to read
 	lxi	h,ccp		;base of cp/m (initial load point)
 load1:	push	b		;save sector count, current track
 	push	d		;save next sector to read
 	push	h		;save dma address
-	mov	c,d		;get sector address to register c
+	mov	a,d		;translate: physical = trans[logical]
+	mov	e,a
+	mvi	d,0
+	lxi	h,trans
+	dad	d
+	mov	c,m		;setsec takes the sector in c
 	call	setsec		;set sector address from register c
 	pop	b		;recall dma address to b,c
 	push	b		;replace on stack for later recall
@@ -127,11 +152,11 @@ load1:	push	b		;save sector count, current track
 	pop	b		;recall count and track
 	dcr	b
 	jz	gocpm		;all loaded: go to cp/m
-	inr	d		;sector=27? then change tracks
+	inr	d		;logical=26? then change tracks
 	mov	a,d
-	cpi	27
+	cpi	26
 	jc	load1
-	mvi	d,1		;first sector of the next track
+	mvi	d,0		;first logical sector of the next track
 	inr	c		;track=track+1
 	push	b
 	push	d
@@ -158,16 +183,15 @@ gocpm:	mvi	a,0c3h		;c3 is a jmp instruction
 	mov	c,a		;send to the ccp
 	jmp	ccp		;go to cp/m for further processing
 ;
-;	simple i/o handlers — skeletons with reserved space (CBIOS
-;	style); M4 replaces them with the emulator's port code
-const:	ds	10h		;space for the status subroutine
-	xra	a		;0ffh if a character is ready
+;	the i/o handlers — the emulator's ports (the equates above; the
+;	port map is ARCHITECTURE.md's only cross-module surface here)
+const:	in	pcst		;0ffh if a character is ready
 	ret
-conin:	ds	10h		;space for the input routine
+conin:	in	pcin		;console character in
 	ani	7fh		;strip parity bit
 	ret
 conout:	mov	a,c		;get to accumulator
-	ds	10h		;space for the output routine
+	out	pcout		;console character out
 	ret
 list:	mov	a,c		;list output: dropped (GOAL non-goal)
 	ret
@@ -178,23 +202,68 @@ punch:	mov	a,c		;punch output: dropped (GOAL non-goal)
 reader:	mvi	a,1ah		;end of file (GOAL non-goal)
 	ani	7fh
 	ret
-home:	ret		;M4: port code (head to track 0)
-seldsk:	lxi	h,dpbase	;M4: per-drive DPH select
+home:	xra	a		;track 0
+	out	ptrk		;latch the head at track 0 — the emulator has no
+			;real head, so a warm boot after other disk activity
+			;must re-latch it (wboot reads from track 0 up)
 	ret
-settrk:	ret		;M4: port code
-setsec:	ret		;M4: port code
-setdma:	ret		;M4: port code
-read:	ds	10h		;space for the read routine
-	xra	a		;0 = ok (M4: real read via ports)
+seldsk:	lxi	h,dpbase	;drive 0's DPH (the default)
+	mov	a,c		;drive number to the emulator
+	out	pdrv
+	cpi	2
+	jc	sdl01
+	cpi	3
+	jc	sdl2
+	lxi	h,dpbase+30h	;drive 3
 	ret
-write:	ds	10h		;space for the write routine
-	xra	a		;0 = ok (M4: real write via ports)
+sdl2:	lxi	h,dpbase+20h	;drive 2
 	ret
-sectran:	ret		;M4: port code (table is in dpbase)
+sdl01:	mov	a,c
+	ret	z		;drive 0: HL is already dpbase
+	lxi	h,dpbase+10h	;drive 1
+	ret
+settrk:	mov	a,c		;track number to the emulator
+	out	ptrk
+	ret
+setsec:	mov	a,c		;sector number to the emulator
+	out	psec
+	ret
+setdma:	mov	h,b		;dma address from b,c
+	mov	l,c
+	shld	dmav
+	ret
+read:	mvi	a,0		;read command
+	out	pcmd
+	lhld	dmav
+	mvi	b,80h
+rd1:	in	pdat		;next byte of the sector
+	mov	m,a
+	inx	h
+	dcr	b
+	jnz	rd1
+	in	psta		;0 = ok
+	ret
+write:	mvi	a,1		;write command
+	out	pcmd
+	lhld	dmav
+	mvi	b,80h
+wr1:	mov	a,m
+	out	pdat
+	inx	h
+	dcr	b
+	jnz	wr1
+	in	psta		;0 = ok
+	ret
+sectran:	xchg		;HL=.trans (the DPH's table, DE)
+	dad	b		;HL=.trans(sector), BC the 0-based sector
+	mov	l,m		;L = trans(sector)
+	mvi	h,0		;HL= trans(sector)
+	ret		;with the physical sector (1-based) in HL
 ;
 ;	work areas above the code: directory buffer, checksum vectors
 ;	and allocation vectors (RAM; BDOS fills them at disk reset)
 dirbf:	ds	128		;directory buffer (one record)
+dmav:	ds	2		;the dma address setdma last received
 chk00:	ds	4		;checksum vector, drive 0
 all00:	ds	31		;allocation vector, drive 0
 chk01:	ds	4

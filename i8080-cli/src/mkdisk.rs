@@ -16,9 +16,10 @@
 //!   and track 1 logical 25 is spare: both zero.
 //! - Directory: track 2 (the DPB's "offset" 2), 64 entries of 32 bytes,
 //!   stored skewed like all data (22srcimg carries record 1 at physical
-//!   sector TRANS[1], not at the linear offset). Entry: rc, name, ext,
-//!   EX=0, modnum write flag 0x80 (fwfmsk — OS3BDOS.ASM), 16-block map
-//!   from block 2 (the directory owns blocks 0-1, 22srcimg).
+//!   sector TRANS[1], not at the linear offset). Entry (OS3BDOS.ASM's
+//!   constants + the real 22srcimg disks): disk/user byte 00h at 0, name
+//!   1-8, type 9-11, extent 12, ubytes 13, modnum 14, record count 15,
+//!   16-block map from block 2 (the directory owns blocks 0-1).
 //! - Data: block b holds arecords 8b..8b+7; arecord r lives at track
 //!   2+r/26, logical r%26 — BDOS's own mapping.
 
@@ -128,11 +129,15 @@ pub fn build_image() -> Vec<u8> {
         let data = tool_bytes(name);
         let blocks = data.len().div_ceil(1024);
         let o = phys(2, i / 4) + (i % 4) * 32;
-        img[o] = data.len().div_ceil(SECS) as u8; // record count
+        // Entry layout per OS3BDOS.ASM's constants and the real 22srcimg
+        // disks: byte 0 = disk/user byte (BDOS's search compares it with
+        // the FCB's disk byte, so it must be 00h), 1-8 name, 9-11 type,
+        // 12 extent, 13 ubytes, 14 modnum, 15 record count, 16-31 map.
+        img[o] = 0;
         img[o + 1..o + 9].fill(b' ');
         img[o + 1..o + 1 + name.len()].copy_from_slice(name.as_bytes());
         img[o + 9..o + 12].copy_from_slice(ext.as_bytes());
-        img[o + 12..o + 16].copy_from_slice(&[0, 0, 0, 0x80]); // EX=0, write flag
+        img[o + 12..o + 16].copy_from_slice(&[0, 0, 0, data.len().div_ceil(SECS) as u8]);
         for (j, b) in img[o + 16..o + 32].iter_mut().enumerate() {
             *b = if j < blocks { (block + j) as u8 } else { 0 };
         }

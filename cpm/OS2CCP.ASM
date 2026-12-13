@@ -341,8 +341,8 @@ fillfcb:
 			inx h! cpi '*'! jnz setnam1 ;must be ?'s
 			mvi m,'?'! jmp setnam2 ;to dec count
 		;
-		setnam1: mov m,a ;store character to fcb! inx d
-		setnam2: dcr b ;count down length! jnz setnam0
+		setnam1: mov m,a! inx d ;store character to fcb
+		setnam2: dcr b! jnz setnam0 ;count down length
 		;
 	;end of name, truncate remainder
 	trname: call delim! jz setty ;set type field if delimiter
@@ -399,7 +399,7 @@ intvec:
 intrinsic:
 	;look for intrinsic functions (comfcb has been filled)
 	lxi h,intvec! mvi c,0 ;c counts intrinsics as scanned
-	intrin0: mov a,c! cpi intlen ;done with scan?! rnc
+	intrin0: mov a,c! cpi intlen! rnc ;done with scan? return so jmptab[6]=userfunc runs
 		;no, more to scan
 		lxi d,comfcb+1 ;beginning of name
 		mvi b,4 ;length of match is in b
@@ -622,7 +622,7 @@ erase:
 type:
 	call fillfcb0! jnz comerr ;don't allow ?'s in file name
 	call setdisk! call openc ;open the file
-	jz typerr ;zero flag indicates not found
+	jz typerr$nf ;zero flag indicates not found → NO FILE
 		;file opened, read 'til eof
 		call crlf! lxi h,bptr! mvi m,255 ;read first buffer
 		type0:	;loop on bptr
@@ -644,6 +644,7 @@ type:
 			dcr a! jz retcom
 			call readerr
 		typerr:	call resetdisk! jmp comerr
+	typerr$nf: call nofile! jmp retcom ;missing file: NO FILE, end command
 ;
 save:
 		call getnumber; value to register a
