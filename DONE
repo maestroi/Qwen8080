@@ -1,0 +1,19 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met by real output.
+
+Evidence (this session, HEAD 5248919, docs-only commits since the fa4dc9d gate record; each check run once):
+
+- ./verify.sh -> "verify: OK", rc 0 (M1: workspace builds, fmt/clippy/tests clean, incl. title_hud, score_status, silent_run_note, bare_cpm tests inside).
+- checks/m02.sh .. checks/m13.sh -> all "mXX: PASS", rc 0 each (m01 excluded as a duplicate of verify.sh per the standing DIRECTION ruling):
+  - m02 PASS — embedded 8080 code executes and prints via BDOS CALL 5 (M2).
+  - m03/m04/m05/m06 PASS — TST8080 "CPU IS OPERATIONAL" (651 instr/4924 cycles), 8080PRE "8080 Preliminary tests complete" (1061/7817), CPUTEST "CPU TESTS OK", 8080EXM many "PASS! crc is:..." + "Tests complete" in minutes (M3–M6; fixtures fetched into gitignored fixtures/).
+  - m07 PASS — i8080 asm TST8080.ASM output byte-identical to TST8080.COM after zero-padding; per-line bytes match TST8080.PRN (M7).
+  - m08 PASS — bad source line gives one-line error naming file, line, problem; exit 1, never a panic (M8).
+  - m09 PASS — games/invaders.asm builds to invaders.bin via the project's own assembler; machine code never committed (M9).
+  - m10/m11 PASS — game plays in a real terminal: attract title decodes to "SPACE INVADERS" (checks/title_hud.py), status line exactly GOAL L8, C coin / 1 start / move / fire / score changes, Esc -> list, q quits with terminal left clean (M10–M11).
+  - m12 PASS — headless runs (play --headless --frames N --screenshot with keys.txt) prove coin/start/move/fire/score/game-over screens (M12).
+  - m13 PASS — CI on push/PR (build/tests/clippy/fmt + four test programs), release workflow on v* tags, README install/tests/assembly/play/keys, tag matches Cargo.toml version (M13).
+- ls checks/m*.sh | wc -l -> 13 (one script per milestone).
+
+Corroborating records: DIRECTION.md lead run #46 (full gate green in one pass at fa4dc9d; superseded by this run at 5248919), NOTES.md QA-PASS entries (M1, M3–M13 re-proven repeatedly), MILESTONE-MET, .git/openloop-evidence/ (mNN.txt, m12.png, title_hud.txt, ux captures), CHECKS.md.
+
+No unchecked or blocked increments remain in PLAN.md (0 "- [ ]"/"- [!]" items; the garbled "- [x]" title-hud/count refile lines are the known loop-extractor artifact per the standing ruling — the scripts pass as written and stay unedited). Nothing further to plan or fix.
