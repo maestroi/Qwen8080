@@ -10,8 +10,6 @@ Order: the walking skeleton and the MVP come first and are ACCEPTANCE.md's first
 
 ## 3. Deepening — the assembler reads CP/M source, a disk exists, CP/M boots (ACCEPTANCE M2–M4)
 
-- [x] [ux] Boot and work at `A>` like a person: a fresh tester, blind to the author's notes, runs `i8080 mkdisk cpm.img` and `i8080 boot cpm.img` in a real terminal over SSH and works at the prompt as a CP/M user would — `DIR`, `TYPE`, `STAT`, `B:`, Ctrl-C warm boot, Ctrl-] to quit — judging the whole experience a person expects from CP/M on a terminal: sign-on, prompt discipline, output format, key feel, one-line errors, and the terminal left exactly as it was after exit; the play is the check, and the tester records every command, exit code, verdict and the judgment in a headed `## ux/reports/cpm-boot.md` section inside NOTES.md
-- [x] fix: selecting a drive with no disk (`B:` when booted with a single image) must print at most one BDOS error per operation and return to the prompt — never a repeating `Bdos Err On B: Bad Sector` flood that Ctrl-C cannot leave (check: printf '100 B:\n100 DIR\n100 A:\n' > /tmp/opencode/fixb.txt && ./target/release/i8080 mkdisk --force /tmp/opencode/fixb.img && timeout 20 ./target/release/i8080 boot --headless --keys /tmp/opencode/fixb.txt /tmp/opencode/fixb.img > /tmp/opencode/fixb.out 2>&1; grep -q '64K CP/M' /tmp/opencode/fixb.out && test "$(grep -c 'Bdos Err' /tmp/opencode/fixb.out)" -le 1)
 - [x] [ux] re-check: fresh blind tester in tmux, boot one image, type `B:` then `DIR` — at most one error line, prompt back, session still usable, Ctrl-] exits cleanly
 
 ## 4. Deepening — real programs and CP/M's own tools run (ACCEPTANCE M5–M6)
