@@ -109,3 +109,7 @@
 ## 5. Polish and exact conformance (M13)
 
 - [x] M13 Done state, exactly: CI on push/PR runs build, tests, clippy and fmt, and downloads and runs all four test programs; the release workflow on v* tags publishes the linux x86_64 binary to GitHub Releases with the CHANGELOG section as notes; README covers install (Releases download or `cargo install --path i8080-cli`), how to run the CPU tests, how to assemble, how to play, and the key map; the tag matches the Cargo.toml version (check: ./checks/m13.sh)
+
+## 5. Polish and exact conformance (M13)
+
+- [x] [ux] Tester takes the published product like a first-time user, following only the README: installs (Releases download or `cargo install --path i8080-cli`), runs `i8080 cpm` on all four test programs, assembles TST8080.ASM and a bad file, plays the game in the terminal, quits cleanly; judges the whole experience a person expects — install, docs, keys, speed, terminal restored — and reports — the report is the headed `## ux/reports/release.md` section inside NOTES.md (the ux write scope cannot create files under ux/); run only after `./checks/m13.sh` PASS (check: grep -q '^## ux/reports/release\.md' NOTES.md)
