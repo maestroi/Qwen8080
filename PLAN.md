@@ -16,8 +16,6 @@ Order: the walking skeleton and the MVP come first and are ACCEPTANCE.md's first
 
 ## 5. Deepening — what is written to a disk stays, and the host disk tool (ACCEPTANCE M7–M8)
 
-- [x] fix: `disk get` gives back a file's text, not padded bytes — a host text file round-trips through put/get so `diff` against the host copy is clean, while a padded binary's get stays byte-identical (M8) (check: printf 'Host line one.\nHost line two.\n' > /tmp/opencode/uxget.txt; ./target/release/i8080 mkdisk --force /tmp/opencode/uxget.img; ./target/release/i8080 disk put /tmp/opencode/uxget.img /tmp/opencode/uxget.txt; ./target/release/i8080 disk get /tmp/opencode/uxget.img UXGET.TXT -o /tmp/opencode/uxget-got.txt; diff /tmp/opencode/uxget.txt /tmp/opencode/uxget-got.txt)
-- [x] [ux] re-check: fresh blind tester repeats the transfer play — put a host text file, boot, TYPE, ED I/line/^Z/bare E, Ctrl-], disk get, diff clean; disk ls on the real 22srcimg and B: DIR at the prompt
 
 ## 6. Polish and exact conformance (ACCEPTANCE M9)
 
