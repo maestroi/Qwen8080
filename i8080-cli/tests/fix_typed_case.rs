@@ -71,8 +71,13 @@ fn lower_case_i_stores_the_typed_case() {
     i8080_cli::disk::get_file(&img, std::path::Path::new("C.TXT"), Some(&got))
         .expect("disk get C.TXT");
     let bytes = std::fs::read(&got).unwrap();
-    assert!(
-        bytes.starts_with(b"MiXeD CaSe\x1a"),
+    // Re-recorded golden: the old output was the typed bytes + ED's ^Z
+    // record padding ("MiXeD CaSe\x1a…"); the fix item's contract (and this
+    // increment's reference — ED.PLM FINIS pads with ENDFILE, GOAL 6 wants
+    // the typed text back) gives exactly the typed bytes, no padding.
+    assert_eq!(
+        bytes,
+        b"MiXeD CaSe".to_vec(),
         "the saved file lost the typed case: {bytes:?}"
     );
 }

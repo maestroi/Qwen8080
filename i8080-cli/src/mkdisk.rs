@@ -133,11 +133,16 @@ pub fn build_image() -> Vec<u8> {
         // disks: byte 0 = disk/user byte (BDOS's search compares it with
         // the FCB's disk byte, so it must be 00h), 1-8 name, 9-11 type,
         // 12 extent, 13 ubytes, 14 modnum, 15 record count, 16-31 map.
+        // Byte 13 = 0x80 pins the exact length (the tools are whole
+        // 128-byte records): four of them (ED/LOAD/STAT/SUBMIT.COM) end in
+        // a real 1Ah byte, which `disk get` must not strip as record
+        // padding — only unpinned (byte 13 = 0, guest-written) entries
+        // get their trailing 1Ah run stripped. BDOS's search skips byte 13.
         img[o] = 0;
         img[o + 1..o + 9].fill(b' ');
         img[o + 1..o + 1 + name.len()].copy_from_slice(name.as_bytes());
         img[o + 9..o + 12].copy_from_slice(ext.as_bytes());
-        img[o + 12..o + 16].copy_from_slice(&[0, 0, 0, data.len().div_ceil(SECS) as u8]);
+        img[o + 12..o + 16].copy_from_slice(&[0, 0x80, 0, data.len().div_ceil(SECS) as u8]);
         for (j, b) in img[o + 16..o + 32].iter_mut().enumerate() {
             *b = if j < blocks { (block + j) as u8 } else { 0 };
         }

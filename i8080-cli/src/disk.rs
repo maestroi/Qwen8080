@@ -158,11 +158,18 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
         img[o + 12..o + 16].copy_from_slice(&[0, 0, 0, rc as u8]);
         // The file's length mod 128 in the entry's byte 13 (the ubytes field
         // BDOS's search skips): together with the record count it pins the
-        // exact length — r == 0 means len = rc*128, else len = (rc-1)*128+r —
-        // so get gives the file back byte-exact instead of padded. Bytes 14-15
-        // stay real CP/M's (modnum 0, reccnt): BDOS's search compares byte 14
-        // against the FCB's, so it must stay 0.
-        img[o + 13] = (data.len() & 0x7F) as u8;
+        // exact length — r == 0x80 means len = rc*128 (a whole number of
+        // records), r == 0 means the entry is NOT pinned (guest-written, see
+        // get), else len = (rc-1)*128+r — so get gives the file back
+        // byte-exact instead of padded, and the 1Ah strip for unpinned
+        // entries cannot eat the tail of a 128-multiple ending in 1Ah. Bytes
+        // 14-15 stay real CP/M's (modnum 0, reccnt): BDOS's search compares
+        // byte 14 against the FCB's, so it must stay 0.
+        img[o + 13] = if data.len().is_multiple_of(SECS) {
+            0x80
+        } else {
+            (data.len() & 0x7F) as u8
+        };
         img[o + 16..o + 32].copy_from_slice(&map);
         for (j, &b) in data.iter().enumerate() {
             // Block map[j/1024] holds the (j%1024)-th byte's record:
@@ -221,9 +228,10 @@ pub fn list_files(image: &Path) -> Result<Vec<String>, String> {
 /// `out` the normalized `NAME.TYPE` is written in the current directory.
 /// The entry's record count and block map read the records back through the
 /// same skew put_files wrote them with; the output is the file's exact bytes
-/// when the entry pins the length (byte 13 = len mod 128 + the record count,
-/// put_files), else record-aligned rc*128 (a real-CP/M entry, the last
-/// record zero-padded, the way real PIP copies). Every
+/// when the entry pins the length (byte 13: 0x80 = whole records, 1..=127 =
+/// tail length — put_files/mkdisk), else record-aligned rc*128 with the
+/// trailing 1Ah run stripped (a guest-written entry — ED pads the last
+/// record with <ENDFILE> — gets the typed text back, GOAL 6). Every
 /// failure is a single-line Err; the image is never modified.
 pub fn get_file(image: &Path, file: &Path, out: Option<&Path>) -> Result<(), String> {
     let img =
@@ -246,14 +254,19 @@ pub fn get_file(image: &Path, file: &Path, out: Option<&Path>) -> Result<(), Str
     let o = entry_off(i);
     let rc = img[o + 15] as usize;
     let map = &img[o + 16..o + 32];
-    // put_files stores len mod 128 in byte 13; with the record count it pins
-    // the exact length (r == 0: len = rc*128, else len = (rc-1)*128+r). An
-    // entry without it (real CP/M — BDOS fnew zeroes byte 13) stays
-    // record-aligned rc*128, the way real PIP copies.
+    // Byte 13 pins the exact length (put_files/mkdisk): r == 0x80 → len =
+    // rc*128, 1..=127 → len = (rc-1)*128+r. r == 0 means the entry was NOT
+    // pinned by this tool — a guest-written file (ED's BDOS close leaves the
+    // ubytes field zeroed, ED.PLM's DFUB count never reaches the directory) —
+    // so the data is record-aligned rc*128 and its trailing 1Ah run is ED's
+    // <ENDFILE> record padding (ED.PLM FINIS): get gives the typed text back,
+    // not the padding (GOAL 6's ED-then-get workflow diffs against the host
+    // copy). A real-CP/M entry whose last record legitimately ends in 1Ah
+    // loses that tail — the unpinned contract's one trade.
     let r = img[o + 13] as usize;
     let total = if rc == 0 {
         0
-    } else if r == 0 {
+    } else if r == 0 || r == 0x80 {
         rc * SECS
     } else {
         (rc - 1) * SECS + r
@@ -264,6 +277,10 @@ pub fn get_file(image: &Path, file: &Path, out: Option<&Path>) -> Result<(), Str
         // (j%1024)-th byte's record, at track 2+r/26 logical r%26.
         let off = data_off(map[j / (8 * SECS)] as usize * 8 + (j % (8 * SECS)) / SECS) + j % SECS;
         *byte = img[off];
+    }
+    if r == 0 && rc != 0 {
+        let end = data.iter().rposition(|&b| b != 0x1A).map_or(0, |p| p + 1);
+        data.truncate(end);
     }
     let default = {
         let n = std::str::from_utf8(&name).unwrap().trim_end().to_string();

@@ -106,9 +106,9 @@ def main():
             fail(f"{name}: name field {e[1:9]!r}, want {want_name!r}")
         if e[9:12] != b"COM":
             fail(f"{name}: extension {e[9:12]!r}, want b'COM'")
-        if e[12:16] != bytes([0, 0, 0, rc]):
+        if e[12:16] != bytes([0, 0x80, 0, rc]):
             fail(f"{name}: EX/ubytes/modnum/reccnt {e[12:16].hex()}, "
-                 f"want 000000{rc:02x}")
+                 f"want 008000{rc:02x}")
         want_map = bytes((block + j) & 0xFF if j < blocks else 0
                          for j in range(16))
         if e[16:32] != want_map:

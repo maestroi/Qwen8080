@@ -171,7 +171,7 @@ fn directory_lists_the_nine_tools() {
         assert_eq!(&e[9..12], &want_ext[..], "{name}: extension");
         assert_eq!(
             &e[12..16],
-            &[0, 0, 0, rc as u8][..],
+            &[0, 0x80, 0, rc as u8][..],
             "{name}: EX/ubytes/modnum/reccnt"
         );
         let mut want_map = [0u8; 16];
