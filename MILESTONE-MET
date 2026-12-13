@@ -1,4 +1,4 @@
-MILESTONE-MET — fix: `disk get` of an ED-written file gives the typed text with no ^Z record padding (PLAN §7 item, repaired lower-`i` check — the filed upper-`I` variant is unsatisfiable against the reference, ED.PLM TRANSLATE, DIRECTION run #14 precedent)
-Command: printf 'line one' > /tmp/opencode/uxg.txt; tmux kill-session -t uxg 2>/dev/null; tmux new-session -d -s uxg -x 100 -y 40 'exec bash'; ./target/release/i8080 mkdisk --force /tmp/opencode/uxg.img; tmux send-keys -t uxg './target/release/i8080 boot /tmp/opencode/uxg.img' Enter; sleep 3; tmux send-keys -t uxg 'ED G.TXT' Enter; sleep 1; tmux send-keys -t uxg 'i'; sleep 1; tmux send-keys -t uxg -l 'line one'; sleep 1; tmux send-keys -t uxg C-z; sleep 1; tmux send-keys -t uxg 'E'; sleep 1; tmux send-keys -t uxg C-]; sleep 1; ./target/release/i8080 disk get /tmp/opencode/uxg.img G.TXT -o /tmp/opencode/uxg-got.txt; diff /tmp/opencode/uxg.txt /tmp/opencode/uxg-got.txt
-Real output: get rc=0; xxd /tmp/opencode/uxg-got.txt: 00000000: 6c69 6e65 206f 6e65  "line one" (8 bytes, no ^Z padding; pre-fix: 128 bytes "line one"+1Ah run); diff rc=0 silent
-Gates: ./verify.sh → "verify: OK" rc 0; checks/cpm03–cpm09.sh all PASS; cargo test -p i8080-cli --test fix_ed_get 2 passed (seen red on the old code: 2 failed)
+MILESTONE-MET — regression [try-it]: TRY-IT.md, the person-facing guide (PLAN §7 unchecked item)
+Command: test -s TRY-IT.md
+Real output: rc=0 (file present, 213 lines; committed b43d836)
+Gates: ./verify.sh -> verify: OK rc 0 (run before writing); every guide command run this session — outputs quoted in NOTES.md [try-it] line
