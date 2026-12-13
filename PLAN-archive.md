@@ -403,3 +403,7 @@
 
 - [x] fix: `disk get` gives back a file's text, not padded bytes — a host text file round-trips through put/get so `diff` against the host copy is clean, while a padded binary's get stays byte-identical (M8) (check: printf 'Host line one.\nHost line two.\n' > /tmp/opencode/uxget.txt; ./target/release/i8080 mkdisk --force /tmp/opencode/uxget.img; ./target/release/i8080 disk put /tmp/opencode/uxget.img /tmp/opencode/uxget.txt; ./target/release/i8080 disk get /tmp/opencode/uxget.img UXGET.TXT -o /tmp/opencode/uxget-got.txt; diff /tmp/opencode/uxget.txt /tmp/opencode/uxget-got.txt)
 - [x] [ux] re-check: fresh blind tester repeats the transfer play — put a host text file, boot, TYPE, ED I/line/^Z/bare E, Ctrl-], disk get, diff clean; disk ls on the real 22srcimg and B: DIR at the prompt
+
+## 6. Polish and exact conformance (ACCEPTANCE M9)
+
+- [x] M9 Done — CI on push and pull request builds, tests, runs clippy and fmt, downloads the four CPU test programs, boots a fresh image headless to `A>` and proves the M4–M7 outcomes; a `v*` tag publishes the linux x86_64 binary as a GitHub Release with the CHANGELOG section as notes and the tag matching the Cargo.toml version; README gains a CP/M section — make a disk, boot, the key map Ctrl-C / Backspace / Ctrl-], moving files in and out; CHANGELOG and version move to the next minor version and the release is tagged with it (check: ./checks/cpm09.sh)
