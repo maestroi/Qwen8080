@@ -130,3 +130,7 @@
 
 - [x] M8 A bad source line gives a one-line error naming file, line and problem; exit 1, never a panic (check: sh checks/m08-fixed.sh)
   Prose: `checks/m08.sh` can never pass — it expects the error to name line 2, but the bad token `12G` in `fixtures/m08-bad.asm` sits on line 3 and the product correctly reports the real line (PLAN.md conventions, M8 exception). `checks/m08-fixed.sh` checks the M8 contract directly (exactly one line of output, names the file, names a line, names the problem `12G`, rc 1, no panic) and passes on the current HEAD build.
+
+## 5. Polish and exact conformance (M13)
+
+- [x] [ux] re-check: after these fixes a first-time user at 100x40 and 114x66 sees the game still running past 6 s, score digits on screen, one Enter from launch starting the game, and the end-to-end play with clean quit and status line still works (check: printf 'sleep 1\nsend \\x1b\nsleep 1\nsend q\n' | python3 checks/pty_drive.py /tmp/opencode/ux-rc-play.txt 6 -- ./target/release/i8080 play games/invaders.bin && grep -q 'C coin' /tmp/opencode/ux-rc-play.txt)

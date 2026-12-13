@@ -39,7 +39,6 @@ Order and conventions:
 
 ## 5. Polish and exact conformance (M13)
 
-- [x] [ux] re-check: after these fixes a first-time user at 100x40 and 114x66 sees the game still running past 6 s, score digits on screen, one Enter from launch starting the game, and the end-to-end play with clean quit and status line still works (check: printf 'sleep 1\nsend \\x1b\nsleep 1\nsend q\n' | python3 checks/pty_drive.py /tmp/opencode/ux-rc-play.txt 6 -- ./target/release/i8080 play games/invaders.bin && grep -q 'C coin' /tmp/opencode/ux-rc-play.txt)
 
 No items beyond these are planned.
 
