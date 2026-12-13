@@ -113,3 +113,7 @@
 ## 5. Polish and exact conformance (M13)
 
 - [x] [ux] Tester takes the published product like a first-time user, following only the README: installs (Releases download or `cargo install --path i8080-cli`), runs `i8080 cpm` on all four test programs, assembles TST8080.ASM and a bad file, plays the game in the terminal, quits cleanly; judges the whole experience a person expects — install, docs, keys, speed, terminal restored — and reports — the report is the headed `## ux/reports/release.md` section inside NOTES.md (the ux write scope cannot create files under ux/); run only after `./checks/m13.sh` PASS (check: grep -q '^## ux/reports/release\.md' NOTES.md)
+
+## 5. Polish and exact conformance (M13)
+
+- [x] regression [ci]: GitHub CI fails on the pushed branch: workflow "CI" failure (https://github.com/maestroi/Qwen8080/actions/runs/49039669395): failed job "fmt, clippy, build, test" step "Run ./verify.sh (fmt check, build, clippy, tests)". Read the workflow file, then reproduce the failing step locally the way the runner runs it (a fresh clone in a temp dir, no terminal: stdin from /dev/null, `setsid`, no TERM; only the tools the workflow installs) and fix the cause in the code or tests; never weaken or skip the check in the workflow. (check: `/home/openloop/.local/bin/openloop ci`)
