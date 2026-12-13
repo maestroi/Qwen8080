@@ -69,3 +69,48 @@
 - Evidence: item check `ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh` -> `m01: PASS`, `m02: PASS`, CHECK-RC=0 (seen failing before the fold: count 15, `grep -qx 13` no match). `./checks/m08.sh` -> `m08: PASS` rc 0; negative probe: a good source yields no one-line error (rc 0, 0 lines), so the script fails on it. `./checks/m10.sh` -> `m10: PASS` rc 0; score session 481 frames / 381 play frames / 10 distinct HUD regions, `score_hud: PASS: the HUD shows 0000 and changes as the score changes`; score_hud.py on an empty capture -> rc 1. MILESTONE-MET written.
 - Full gate re-run at c636084 per DIRECTION's standing rule: m03–m07, m09, m11–m13 all rc=0 (plus m01/verify PASS, m02 PASS, m08 PASS, m10 PASS earlier this session) — every check green in one pass.
 - [qa] QA-PASS (regression [checks] "one small script per milestone", HEAD 67c4221): item check verbatim `ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh` -> `m01: PASS`, `m02: PASS`, CHECK-RC=0; count 15 at base 758dc5d (git ls-tree: m08-fixed.sh + m10_score.sh extras) -> exactly 13 now — the fix changed the observed behaviour, check not weakened (fold diff keeps every assertion: m08 exit-1/one-line/names-file/line/12G/no-panic; m10 session 2 original + score session with score_hud.py; score_hud.py/pty_drive.py/title_hud.py untouched). | Full gate re-run at HEAD per DIRECTION: `./verify.sh` rc 0 "verify: OK"; m02–m13 each rc 0 PASS (m08: PASS; m10: PASS incl. `score_hud: PASS: the HUD shows 0000 and changes as the score changes`). Discriminates: empty capture -> score_hud.py rc 1; good source -> rc 0 with 0 error lines, so m08's one-line-error requirement fails on it. | ACCEPTANCE M1–M13 all met by this run's real output (verify=M1; m02–m13 PASS). Increment touches only checks/ + lead docs (no .rs/.asm — title-hud stays parked per DIRECTION); the user-facing features delivered are the 13 milestone check scripts themselves, each exercised as a real command in the gate run. Evidence files present per naming rule (m01/m02/m08/m10/m10_score.txt, m12.png). Bookkeeping note (not a reject): MILESTONE-MET rewritten (lead record, not check output); author's gate record was at c636084, 67c4221 touches only NOTES.md. No project files touched besides this QA-PASS; no tmux sessions left.
+
+## ux/reports/cpu-tests.md
+
+> Deviation, stated plainly per DIRECTION's [ux] report-target ruling: files under `ux/` can never be created by a ux session (enforced write scope NOTES.md + PLAN.md + LESSONS.md), so this headed section inside NOTES.md IS the report; later rungs append their subsections below it. Reworked as a whole 2026-12-13 after the heading was lost when NOTES.md rotated into NOTES-archive.md — every row below is a fresh run at HEAD, not a copy of the archived report.
+
+### Rung 1 (rework) — checks gate (run first, in order)
+
+| command | exit code | verdict |
+|---|---|---|
+| ./checks/m03.sh | 0 | m03: PASS — TST8080 prints "CPU IS OPERATIONAL", missing-file edge one line rc 1 |
+| ./checks/m04.sh | 0 | m04: PASS — 8080PRE prints "8080 Preliminary tests complete" |
+| ./checks/m05.sh | 0 | m05: PASS — CPUTEST prints passed-test letters + "CPU TESTS OK" |
+| ./checks/m06.sh | 0 | m06: PASS — 8080EXM 25 PASS!/0 ERROR/"Tests complete" in minutes-not-hours; GOAL exact counts asserted by m6_counts inside |
+
+### Rung 1 (rework) — the four CP/M test programs (release binary, as GOAL.md says a person runs them)
+
+| command | exit code | verdict (real output) |
+|---|---|---|
+| ./target/release/i8080 cpm fixtures/TST8080.COM | 0 | Microcosm banner + " CPU IS OPERATIONAL" (0.001s) — M3 met |
+| ./target/release/i8080 cpm fixtures/8080PRE.COM | 0 | "8080 Preliminary tests complete" (0.002s) — M4 met |
+| ./target/release/i8080 cpm fixtures/CPUTEST.COM | 0 | letters + BEGIN/END TIMING TEST + "CPU TESTS OK" (0.134s) — M5 met |
+| ./target/release/i8080 cpm fixtures/8080EXM.COM | 0 | 25 "PASS! crc is:<hex>" lines, 0 ERROR, ends "Tests complete" (11.0s, minutes-not-hours bound) — M6 met |
+
+All four fixtures cmp byte-identical to the .git/openloop-ref reference copies (checked in this run).
+
+### Rung 1 (rework) — edges a person would try (all fresh at HEAD)
+
+| command | exit code | output lines | verdict |
+|---|---|---|---|
+| cpm fixtures/NOSUCH.COM | 1 | 1 stderr | met — one line "cannot read: No such file or directory (os error 2)", no panic |
+| cpm fixtures (directory) | 1 | 1 stderr | met — one line "is a directory" (named before the extension test, per convention) |
+| cpm (no file) | 1 | 1 stderr | met — one line "missing file argument (see i8080 --help)" (old 4-line usage gap fixed) |
+| cpm /tmp/opencode/empty.com | 1 | 1 stderr | met — one line "file is empty" |
+| cpm /tmp/opencode/wrongfile.txt | 1 | 1 stderr | met — one line "not a .COM program (wrong file extension)" (old silent-rc-0 gap fixed) |
+| ./target/release/i8080 (no args, non-tty) | 1 | 9 stdout | usage block — bare launch is the TUI list on a real tty (M10/M11 proven elsewhere); non-tty falls back to usage |
+| ./target/release/i8080 --help | 0 | 9 stdout | met — help exits 0 now (old gap #1 fixed) |
+
+### Rung 1 (rework) — verdict and gaps
+
+M3–M6 met by real runs of the four programs; every edge above returns a one-line error + rc 1 with no panic. The archived report's ranked gaps (dishonest usage/--help rc 1, README without CPU-test instructions, silent rc 0 on wrong files, bare-cpm 4-line usage) are ALL fixed at this HEAD — my fresh runs reproduce none of them. No new gaps found at this rung; nothing to file.
+
+Evidence: .git/openloop-evidence/ux-reports-cpu-tests.txt (commands, rc, wall times, verdict lines). Item check: `grep -q '^## ux/reports/cpu-tests.md' NOTES.md` — seen failing before this append (heading lost in the NOTES.md→NOTES-archive.md rotation), rc 0 after.
+
+(Later rungs: append Edges / Judgment subsections here, below this line.)
+- Learned (this rework): the heading was never deleted by a product change — NOTES.md's rotation into NOTES-archive.md carried the old `## ux/reports/cpu-tests.md` section out, so the regression check failed on a docs move; per DIRECTION's report-target ruling the fix is a fresh headed section here, not a `ux/` file (write scope forbids it). All four archived gaps (dishonest usage, README silence, wrong-file rc 0, bare-cpm 4 lines) are fixed at HEAD — fresh edge runs reproduce none; dead end avoided: re-copying the archived report (stale M3-era verdicts) instead of re-running.
