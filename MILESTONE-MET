@@ -1,2 +1,0 @@
-check: ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh
-output: m01: PASS (verify.sh -> verify: OK, rc 0); m02: PASS; item-check rc=0; ls checks/m*.sh | wc -l = 13
