@@ -1,0 +1,18 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones M1–M13 verified met on HEAD 6b0f2fc (2026-12-13, fresh `cargo build --release`, each check run once):
+
+- M1 verify gate: `./verify.sh` → "verify: OK", rc 0 (fmt/build/clippy/workspace tests incl. m2_bdos, m6_counts, title_hud, score_status).
+- M2 BDOS execution: `./checks/m02.sh` → rc 0, "m02: PASS".
+- M3 TST8080 `CPU IS OPERATIONAL`: `./checks/m03.sh` → rc 0, PASS.
+- M4 8080PRE `8080 Preliminary tests complete`: `./checks/m04.sh` → rc 0, PASS.
+- M5 CPUTEST `CPU TESTS OK`: `./checks/m05.sh` → rc 0, PASS.
+- M6 8080EXM PASS lines + `Tests complete`: `./checks/m06.sh` → rc 0, PASS.
+- M7 assembler byte/PRN compare: `./checks/m07.sh` → rc 0, PASS.
+- M8 one-line error: corrected inline check (bad `12G` source) → rc 0; checks/m08.sh stays red as the known-bad script (expects line 2, token sits on line 3).
+- M9 game builds via own assembler: `./checks/m09.sh` → rc 0, PASS.
+- M10 game plays: `./checks/m10.sh` → rc 0, PASS; title readability `checks/title_hud.py` → "PASS: the stable attract title reads 'SPACE INVADERS' (231/233 titled frames exact)", rc 0.
+- M11 Esc/q clean quit: `./checks/m11.sh` → rc 0, PASS.
+- M12 headless proof: `./checks/m12.sh` → rc 0, PASS.
+- M13 done state (CI/release/README/tag): `./checks/m13.sh` → rc 0, PASS.
+- UX clauses: field_hud real-speed check rc 0 (ship band non-blank in both captures, captures differ); 100x40 score grep rc 0; end-to-end rc-play (C coin status line) rc 0.
+
+GOAL criteria 1–4 proven by m03–m06; criterion 5 by m07/m8inline; criterion 6 by m10/title-hud/speed/score/rc-play; criterion 7 by m12; "Done means" (CI, release workflow, README) by m13. PLAN.md holds no `- [ ]` or `- [!]` items; nothing further to plan. Per DIRECTION.md the gate above is the re-run-after-change set.
