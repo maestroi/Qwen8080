@@ -25,5 +25,5 @@ User reports from the web UI. The lead files each open `- [ ]` ticket into PLAN.
   
   Do not modify the CPU implementation unless evidence identifies a CPU defect.
 
-- [ ] T3 · bug · urgent · 2026-12-13 23:48
+- [~] T3 · bug · urgent · 2026-12-13 23:48 -> PLAN §0 `- [ ] reproduce (T3)`` + `- [ ] fix: (T3)`` (filed 2026-12-13 lead run #25; urgent, above all other unchecked work; both item checks verified red verbatim this run; `[ux] re-check (T3)` to be filed at fix closure per the one-capped-item-per-run cap — T3 closes only after it passes)
   T2 is not fixed: typing at a normal pace in CP/M still fails. In a terminal, run i8080 boot on a fresh disk and type DIR one key at a time, like a person (about a third of a second between keys), then Enter. Every key runs as its own command: the screen shows A>D, D?, A>I, I?, A>R, R? instead of the directory. Only after pressing Backspace first does typing a command work. The T2 fix and its check sent each whole command in one go, which hides this. Done when DIR, STAT and TYPE NOTE.TXT, each typed one key at a time with a pause, run as whole commands with no Backspace press.
