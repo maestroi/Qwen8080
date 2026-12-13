@@ -1,3 +1,3 @@
-check: awk '/^## ux\/reports\/cpu-tests\.md/{f=1;next} /^## /{f=0} f' NOTES.md | grep -qi '^### edges'
-output: rc=0 (before the rework the same command returned rc=1: the edges content existed but was headed "### Rung 1 (rework) — edges ...", not `### edges`)
+check: sh checks/m08-fixed.sh
+output: m08: PASS (rc 0) — a bad source line gives one error line naming file, real line and problem; exit 1; no panic. Before the fix the same command was rc 2: "cannot open checks/m08-fixed.sh: No such file" (the loop re-filed the path deleted in the 2026-12-13 fold; it is restored as a wrapper exec'ing m08.sh, same assertions).
 gate: ./verify.sh -> "verify: OK" rc 0
