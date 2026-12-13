@@ -374,3 +374,7 @@
 
 - [x] M5 Real programs run from the prompt: after `i8080 disk put cpm.img TST8080.COM 8080EXM.COM`, typing `TST8080` at `A>` prints `CPU IS OPERATIONAL` and returns to `A>`, and `8080EXM` prints `PASS!` for every group and ends `Tests complete` — proven headless with a key file, no terminal needed (check: ./checks/cpm05.sh)
 - [x] M6 CP/M's own tools work on the machine: at `A>`, `ASM DUMP` then `LOAD DUMP` produce a DUMP.COM that matches the shipped DUMP.COM the same way as M2 — bytes over the length of its output, the rest record padding — and `DUMP DUMP.COM` prints its hex (check: ./checks/cpm06.sh)
+
+## 4. Deepening — real programs and CP/M's own tools run (ACCEPTANCE M5–M6)
+
+- [x] [ux] Use CP/M's tools like a person: a fresh tester, blind to the author's notes, at `A>` edits a small source with `ED`, assembles it with `ASM`, loads it with `LOAD`, runs it, dumps a file with `DUMP`, and tries `STAT`, `REN`, `ERA` and a missing-file case, judging the session as a CP/M user expects — ED's line-editor feel, prompt discipline, one-line errors, nothing lost — and reports in a headed `## ux/reports/cpm-tools.md` section inside NOTES.md; the play is the check
