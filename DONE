@@ -1,0 +1,23 @@
+DONE — every GOAL.md success criterion and every ACCEPTANCE.md milestone verified met by running the real checks once, on HEAD 0dcb0fa (working tree clean; fixtures present in fixtures/).
+
+Step 1 (blocked items): grep found zero `- [!]` items in PLAN.md — nothing to reconsider. PLAN.md has no unchecked `- [ ]` items; its only remaining lines (L45-50) are the known title-hud extraction artifacts (garbled `echo 'sleep 2.0']:` prefix from the loop's check extractor), all `- [x]`, left unedited per DIRECTION's standing Watch ruling (judge script-vs-product; the script passes as written — see re-verification below).
+
+Step 2 (checks run once, real output):
+- ./verify.sh -> "verify: OK" rc 0 (M1). fmt/build/clippy clean; all test binaries green, including title_hud (1 passed), m6_counts (tst8080 651 instr/4924 cycles; 8080PRE 1061 instr/7817 cycles), m7_tst8080 (matches TST8080.COM and .PRN), m10_play, m10_score_display, m12_headless, score_status, terminal_fit.
+- checks/m01.sh rc 0 "m01: PASS"
+- checks/m02.sh rc 0 "m02: PASS" (embedded machine code prints via BDOS CALL 5)
+- checks/m03.sh rc 0 "m03: PASS" (GOAL 1: TST8080.COM -> CPU IS OPERATIONAL)
+- checks/m04.sh rc 0 "m04: PASS" (GOAL 2: 8080PRE -> 8080 Preliminary tests complete)
+- checks/m05.sh rc 0 "m05: PASS" (GOAL 3: CPUTEST -> CPU TESTS OK)
+- checks/m06.sh rc 0 "m06: PASS" (GOAL 4: 8080EXM -> PASS! crc lines, Tests complete, minutes)
+- checks/m07.sh rc 0 "m07: PASS" (GOAL 5: zero-padded out.bin cmp TST8080.COM; PRN spot-check)
+- sh checks/m08-fixed.sh rc 0 "m08-fix: PASS: one-line error names file, line and problem; exit 1" (M8 corrected check per PLAN.md L11 exception; direct run ./checks/m08-fixed.sh is rc 126 only because the file lacks the +x bit — the recorded QA invocation is `sh checks/m08-fixed.sh`, NOTES.md L21)
+- checks/m09.sh rc 0 "m09: PASS" (game .bin built by the project's assembler; none committed)
+- checks/m10.sh rc 0 "m10: PASS"; checks/m10_score.sh rc 0 "m10_score: PASS" (GOAL 6: game plays in a real terminal; score/credits status line)
+- checks/m11.sh rc 0 "m11: PASS" (Esc -> list; Esc/q quit leaves terminal as found)
+- checks/m12.sh rc 0 "m12: PASS" (GOAL 7: headless --frames/--screenshot/--keys proof chain)
+- checks/m13.sh rc 0 "m13: PASS" (GOAL "Done means": CI, release workflow, README; tag matches Cargo.toml)
+
+Corroboration: MILESTONE-MET records each milestone/fix with its command and passing output; NOTES.md L1-44 are QA-PASS entries re-running the same checks on HEAD (title_hud 231/233 titled frames exact, negative probes FAIL as expected, tmux user walks clean); the last commit 0dcb0fa is the loop's own gate-trip on the garbled extracted check string, not a product regression — the underlying check passes as written (re-run by QA on this HEAD, NOTES.md L42-44).
+
+No milestone failed, so no `- [ ]` items were added. Plan exhausted; stopping.
