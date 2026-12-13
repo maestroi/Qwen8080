@@ -1,0 +1,31 @@
+DONE — all GOAL success criteria and ACCEPTANCE milestones verified met on 2026-12-13.
+
+Evidence (each check command run once from the repo root this session; all rc 0):
+
+- M1: ./verify.sh -> "verify: OK" (rc 0). Workspace i8080-core/i8080-asm/i8080-cli builds; fmt/clippy/tests clean.
+- M2: sh checks/m02.sh -> "m02: PASS" (embedded 8080 machine code executes and prints via BDOS CALL 5).
+- M3: sh checks/m03.sh -> "m03: PASS" (fixtures/TST8080.COM prints CPU IS OPERATIONAL, exit 0).
+- M4: sh checks/m04.sh -> "m04: PASS" (fixtures/8080PRE.COM prints 8080 Preliminary tests complete).
+- M5: sh checks/m05.sh -> "m05: PASS" (fixtures/CPUTEST.COM prints CPU TESTS OK).
+- M6: sh checks/m06.sh -> "m06: PASS" (fixtures/8080EXM.COM release run: PASS! crc lines, Tests complete, minutes).
+- M7: sh checks/m07.sh -> "m07: PASS" (asm of fixtures/TST8080.ASM matches TST8080.COM bytes zero-padded; .PRN spot-check).
+- M8: sh checks/m08-fixed.sh -> "m08-fix: PASS: one-line error names file, line and problem; exit 1".
+  (checks/m08.sh is the known-wrong measurement: it expects the error to name line 2 while the bad token
+  12G sits on line 3 and the product correctly reports the real line; PLAN.md L11 carries the corrected
+  inline check for this case. m08-fixed.sh is that corrected measurement and passes.)
+- M9: sh checks/m09.sh -> "m09: PASS" (games/invaders.bin built by the project's own assembler; machine code not committed).
+- M10: sh checks/m10.sh -> "m10: PASS"; sh checks/m10_score.sh -> "score_hud: PASS: the HUD shows 0000 and
+  changes as the score changes" + "m10_score: PASS" (attract title, status line, coin/start, move/fire,
+  score changes — headless/pty checks standing in for person play).
+- M11: sh checks/m11.sh -> "m11: PASS" (Esc returns to list; Esc/q in list quits leaving terminal as found).
+- M12: sh checks/m12.sh -> "m12: PASS" (headless play --frames/--screenshot/--keys proves coin->start->move->fire->score).
+- M13: sh checks/m13.sh -> "m13: PASS" (.github/workflows/ci.yml + release.yml present, README covers
+  install/tests/asm/play/keys, tag v0.1.0 matches Cargo.toml version 0.1.0).
+
+GOAL "Success looks like" 1-7 all covered by M3-M6 (CPU test verdicts), M7 (assembler byte match),
+M10/M11 (game plays, quit clean), M12 (headless proof). GOAL "Done means" (CI, release workflow, README)
+covered by M13.
+
+No unchecked (- [ ]) or blocked (- [!]) increments remain in PLAN.md; the garbled duplicated `- [x]`
+regression lines are the known title-hud extraction artifact and were left untouched per the standing
+DIRECTION ruling.
