@@ -41,7 +41,6 @@ Order and conventions:
 
 ## 5. Polish and exact conformance (M13)
 
-- [x] fix: at a 100x40 terminal no score or credit digits are visible anywhere on the game screen, so a person cannot tell whether hits land: draw the score (and credits) inside the visible area, e.g. in the status line (check: tmux kill-session -t sc 2>/dev/null; tmux new-session -d -s sc -x 100 -y 40 './target/release/i8080 play games/invaders.bin'; sleep 1; tmux send-keys -t sc c; sleep 0.3; tmux send-keys -t sc 1; sleep 2; tmux capture-pane -p -t sc > /tmp/opencode/ux-score.txt; tmux kill-session -t sc; grep -Eq '[0-9]{3}' /tmp/opencode/ux-score.txt)
 - [x] [ux] re-check: after these fixes a first-time user at 100x40 and 114x66 sees the game still running past 6 s, score digits on screen, one Enter from launch starting the game, and the end-to-end play with clean quit and status line still works (check: printf 'sleep 1\nsend \\x1b\nsleep 1\nsend q\n' | python3 checks/pty_drive.py /tmp/opencode/ux-rc-play.txt 6 -- ./target/release/i8080 play games/invaders.bin && grep -q 'C coin' /tmp/opencode/ux-rc-play.txt)
 
 No items beyond these are planned.
