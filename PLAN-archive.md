@@ -125,3 +125,8 @@
 ## 5. Polish and exact conformance (M13)
 
 - [x] fix: at a 100x40 terminal no score or credit digits are visible anywhere on the game screen, so a person cannot tell whether hits land: draw the score (and credits) inside the visible area, e.g. in the status line (check: tmux kill-session -t sc 2>/dev/null; tmux new-session -d -s sc -x 100 -y 40 './target/release/i8080 play games/invaders.bin'; sleep 1; tmux send-keys -t sc c; sleep 0.3; tmux send-keys -t sc 1; sleep 2; tmux capture-pane -p -t sc > /tmp/opencode/ux-score.txt; tmux kill-session -t sc; grep -Eq '[0-9]{3}' /tmp/opencode/ux-score.txt)
+
+## 3. MVP — real programs run, the game plays (M3–M11)
+
+- [x] M8 A bad source line gives a one-line error naming file, line and problem; exit 1, never a panic (check: sh checks/m08-fixed.sh)
+  Prose: `checks/m08.sh` can never pass — it expects the error to name line 2, but the bad token `12G` in `fixtures/m08-bad.asm` sits on line 3 and the product correctly reports the real line (PLAN.md conventions, M8 exception). `checks/m08-fixed.sh` checks the M8 contract directly (exactly one line of output, names the file, names a line, names the problem `12G`, rc 1, no panic) and passes on the current HEAD build.
