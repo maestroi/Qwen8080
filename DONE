@@ -1,0 +1,21 @@
+DONE — every GOAL.md success criterion and every ACCEPTANCE.md milestone (M1–M13) verified met by running the real product's check commands once each, at HEAD 3d78b75 (clean tree), 2026-12-13.
+
+Local gate:
+- ./verify.sh -> "verify: OK", rc 0 (cargo fmt --check, build, clippy, and the full test suite green; 0 failures in every suite, incl. title_hud, m2_bdos, m6_counts, m7_tst8080/m7_cli, m9_game_build, m10_*, m12_headless).
+
+Per-milestone evidence scripts (checks/mNN.sh), run once each:
+- m01: PASS (rc 0) — workspace exists, verify: OK
+- m02: PASS (rc 0) — embedded machine code prints via BDOS CALL 5
+- m03: PASS (rc 0) — TST8080.COM prints CPU IS OPERATIONAL (651 instr / 4924 cycles)
+- m04: PASS (rc 0) — 8080PRE.COM prints 8080 Preliminary tests complete (1061 instr / 7817 cycles)
+- m05: PASS (rc 0) — CPUTEST.COM prints CPU TESTS OK
+- m06: PASS (rc 0) — 8080EXM.COM prints PASS! crc is:<hex> per group, ends Tests complete, release build
+- m07: PASS (rc 0) — asm TST8080.ASM matches TST8080.COM bytes (zero-padded) and TST8080.PRN per-line bytes
+- m08: PASS (rc 0) via the corrected evidence script checks/m08-fixed.sh: "one-line error names file, line and problem; exit 1". Note: checks/m08.sh is a known-broken measurement (expects the error to name line 2; the bad token 12G sits on line 3 and the product correctly reports line 3) — documented in PLAN.md L11 and QA-PASS in NOTES.md; not a product defect.
+- m09: PASS (rc 0) — games/invaders.asm builds to .bin during the build; no machine code committed
+- m10: PASS (rc 0) — game plays in a real terminal: attract title, status line, coin/start/move/fire/score, upright braille picture
+- m11: PASS (rc 0) — Esc returns to the list; Esc/q in the list quits leaving the terminal exactly as found
+- m12: PASS (rc 0) — headless play --frames/--screenshot/--keys proof of coin→start→move→fire→score→game-over
+- m13: PASS (rc 0) — CI on push/PR, release workflow on v* tags, README install/tests/assembly/play/keys; tag matches Cargo.toml version
+
+No `- [!]` blocked items and no open `- [ ]` items remained in PLAN.md; nothing to refile. STOP.
