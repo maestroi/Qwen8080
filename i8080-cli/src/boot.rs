@@ -118,6 +118,11 @@ pub struct BootBus {
     keys: Vec<Key>,
     ki: usize,
     pub blocked: bool,
+    /// Set when a CONIN hit the open bus (nothing buffered, no keys left).
+    /// The run loop rolls that instruction back: the open bus is not a
+    /// character, and consuming it as one (0FFh masked to rubout) would
+    /// delete and re-echo the last typed character mid-line.
+    pub open_bus: bool,
     pub quit: bool,
 }
 
@@ -142,6 +147,7 @@ impl BootBus {
             keys: Vec::new(),
             ki: 0,
             blocked: false,
+            open_bus: false,
             quit: false,
         })
     }
@@ -232,10 +238,14 @@ impl Bus for BootBus {
                         // Nothing buffered: answer the open bus (0FFh), NOT
                         // 00h — BDOS fn 10 calls conin without a status
                         // poll, and a 00h would be echoed (`^@`) and stored
-                        // into the command buffer. 0FFh masked by CONIN's
-                        // `ani 7fh` is rubout (7Fh), which BDOS drops on an
-                        // empty buffer (OS3BDOS `notrub`: blen=0 -> readnx).
+                        // into the command buffer. The open bus is not a
+                        // character either: `BootMachine::step` rolls the
+                        // CONIN instruction back, so the guest blocks until
+                        // a real key arrives (hardware blocks; 0FFh masked
+                        // to rubout would eat and re-echo a half-typed
+                        // line's last character).
                         self.blocked = true;
+                        self.open_bus = true;
                         0xFF
                     }
                 }
@@ -315,7 +325,18 @@ impl BootMachine {
 
     /// One instruction; Err when the budget is exhausted.
     pub fn step(&mut self) -> Result<(), String> {
+        let pc = self.cpu.pc();
+        let a = self.cpu.a();
         self.cpu.step(&mut self.bus);
+        if self.bus.open_bus {
+            // The instruction's IN hit the open bus with nothing buffered:
+            // roll it back so the guest re-executes it once a real key
+            // arrives. `in` writes A only — no flags, no memory — so A and
+            // PC are the whole instruction state.
+            self.bus.open_bus = false;
+            self.cpu.set_pc(pc);
+            self.cpu.set_a(a);
+        }
         self.steps += 1;
         if self.steps >= BUDGET {
             return Err("i8080: boot: instruction budget exhausted".into());

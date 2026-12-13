@@ -307,6 +307,7 @@ read:	;read to info address (max length, current length, buffer)
 			pop h! pop b ;reactivate counters
 			cpi cr! jz readen ;end of line?
 			cpi lf! jz readen ;also end of line
+			cpi ctlz! jz readzf ;end of file? (ED's <ENDFILE> ends a line)
 			cpi ctlh! jnz noth ;backspace?
 			;do we have any characters to back over?
 			mov a,b! ora a! jz readnx
@@ -417,6 +418,11 @@ read:	;read to info address (max length, current length, buffer)
 			pop h! mov m,b ;M(current len) = B
 			mvi c,cr! jmp conout ;return carriage
 			;ret
+		readzf:
+			;ctlz ends the console line like CR/LF: store the char (fn 10
+			;consumers like ED see their <ENDFILE> terminator), then readen
+			inx h! mov m,a! inr b
+			jmp readen
 func1:
 	;return console character with echo
 	call conech

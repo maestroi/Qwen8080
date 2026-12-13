@@ -79,6 +79,17 @@ impl Cpu {
     pub fn a(&self) -> u8 {
         self.a
     }
+    /// Restore A after an external stall: the bus can refuse a CONIN with
+    /// nothing buffered (open bus), and the run loop rolls the instruction
+    /// back so the guest re-executes it once a real key arrives. `in` writes
+    /// no flags and no memory, so A + PC are the whole state.
+    pub fn set_a(&mut self, v: u8) {
+        self.a = v;
+    }
+    /// Restore PC with `set_a` for the same stall rollback (see `set_a`).
+    pub fn set_pc(&mut self, v: u16) {
+        self.pc = v;
+    }
     pub fn b(&self) -> u8 {
         self.b
     }
