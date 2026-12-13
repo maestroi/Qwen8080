@@ -342,3 +342,7 @@
 - [x] regression [plan [ux] Edge play, second rung — rework the whole edges area as]: check `awk '/^## ux\/reports\/cpu-tests\.md/{f=1;next} /^## /{f=0} f' NOTES.md | grep -qi '^### edges'` fails at the DONE claim. Make it pass again without weakening the check. (check: `awk '/^## ux\/reports\/cpu-tests\.md/{f=1;next} /^## /{f=0} f' NOTES.md | grep -qi '^### edges'`)
 - [x] regression [plan M8 A bad source line gives a one-line error naming file, lin]: check `sh checks/m08-fixed.sh` fails at the DONE claim. Make it pass again without weakening the check. (check: `sh checks/m08-fixed.sh`)
 - [x] regression [plan [checks] One small script per ACCEPTANCE.md milestone — `che]: check `ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh` fails at the DONE claim. Make it pass again without weakening the check. (check: `ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh`)
+
+## 1. Walking skeleton + MVP (ACCEPTANCE M1)
+
+- [x] M1 Old behaviour intact — the walking skeleton and the MVP: the product runs end to end through every module — `./verify.sh` is green on fmt/build/test/clippy, `i8080 cpm fixtures/TST8080.COM` ends with `CPU IS OPERATIONAL`, and the Space Invaders game still builds and plays in the TUI (check: ./verify.sh && cargo run -q -p i8080-cli --release -- cpm fixtures/TST8080.COM | grep -q OPERATIONAL)

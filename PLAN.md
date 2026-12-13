@@ -4,7 +4,6 @@ Order: the walking skeleton and the MVP come first and are ACCEPTANCE.md's first
 
 ## 1. Walking skeleton + MVP (ACCEPTANCE M1)
 
-- [x] M1 Old behaviour intact — the walking skeleton and the MVP: the product runs end to end through every module — `./verify.sh` is green on fmt/build/test/clippy, `i8080 cpm fixtures/TST8080.COM` ends with `CPU IS OPERATIONAL`, and the Space Invaders game still builds and plays in the TUI (check: ./verify.sh && cargo run -q -p i8080-cli --release -- cpm fixtures/TST8080.COM | grep -q OPERATIONAL)
 
 ## 2. Early increments — measurement and pipeline
 
