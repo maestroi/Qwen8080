@@ -1,0 +1,34 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met.
+Re-verified 2026-12-13 by a fresh planning session; every check below was run once
+each in this session at HEAD (tree clean, release binary newer than every source).
+
+Gate (per DIRECTION.md's gate record):
+- ./verify.sh -> "verify: OK" rc 0 (M1; fmt/build/clippy/workspace tests, including the
+  named tests m2_bdos 3 passed, title_hud "the_attract_title_reads_space_invaders" 1 passed,
+  m6_counts 2 passed, m12_headless 8 passed, coin_credit 2 passed, score_status 1 passed).
+- checks/m02.sh .. m07.sh -> m02: PASS ... m07: PASS, all rc 0.
+- sh checks/m08-fixed.sh -> "m08-fix: PASS: one-line error names file, line and problem; exit 1",
+  rc 0 (checks/m08.sh stays the known-bad script per DIRECTION; m08-fixed is the corrected check).
+- checks/m09.sh, m10.sh, m10_score.sh, m11.sh, m12.sh, m13.sh -> all PASS, rc 0.
+- python3 checks/test_field_hud.py -> OK rc 0 (GOAL criterion 6's real-speed clause).
+- checks/m01.sh excluded per DIRECTION (its only command is verify.sh, already run).
+- Title-hud pty script parked per DIRECTION's standing ruling (title path and release binary
+  unchanged; mtime check this session found no .rs, games/invaders.asm or checks/title_hud.py
+  newer than target/release/i8080); last bare invocation green at 231/233 titled frames exact,
+  and its named Rust companion test passed inside this session's verify run.
+
+GOAL.md "Success looks like":
+1. TST8080.COM "CPU IS OPERATIONAL" 651 instr/4924 cycles -> m03 PASS + m6_counts (in verify).
+2. 8080PRE.COM "8080 Preliminary tests complete" 1061/7817 -> m04 PASS + m6_counts (in verify).
+3. CPUTEST.COM "CPU TESTS OK" -> m05 PASS.
+4. 8080EXM.COM "PASS! crc is:..." lines, "Tests complete", minutes not hours -> m06 PASS.
+5. Assembler: zero-padded out.bin == TST8080.COM, 704 PRN lines match -> m07 PASS.
+6. Game plays at real speed (tap small step, hold moves) -> m10 PASS, m10_score PASS, field_hud OK.
+7. Headless proof with scripted keys and screenshots -> m12 PASS (m12_headless 8 passed in verify).
+
+ACCEPTANCE.md M1–M13: all closed by the scripts above (M1 verify, M2 m02, M3 m03, M4 m04,
+M5 m05, M6 m06, M7 m07, M8 m08-fixed, M9 m09, M10 m10+m10_score, M11 m11, M12 m12, M13 m13).
+
+PLAN.md: 0 "- [ ]" and 0 "- [!]" items; no blocked item to re-plan, no unmet milestone to
+file. The garbled repeated "- [x]" title-hud lines are the loop's known extraction artifact
+and stay unedited per DIRECTION's standing no-refile ruling. Nothing further to do.
