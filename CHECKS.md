@@ -13,6 +13,7 @@ Note (2026-12-13, CP/M goal phase): the (M1)–(M13) tags below name milestones 
 - **cpm07** (M7): `./checks/cpm07.sh` — exit 0, `cpm07: PASS`; an ED write survives quit and reboot (`TYPE` shows the line), `disk get` gives the same text on the host, a killed emulator loses nothing already written.
 - **cpm08** (M8): `./checks/cpm08.sh` — exit 0, `cpm08: PASS`; `disk ls` on a fresh and a real 22srcimg image, put/get without booting, missing/invalid file one-line error rc 1, no panic.
 - **cpm09** (M9): `./checks/cpm09.sh` — exit 0, `cpm09: PASS`; CI on push/PR (build, tests, clippy, fmt, four CPU programs, headless boot proving M4–M7), a `v*` tag publishes the release with the CHANGELOG section and the tag matching Cargo.toml, README's CP/M section present.
+- **try-it** (regression gate): `test -s TRY-IT.md` — exit 0; proves TRY-IT.md is non-empty. WEAK: file-exists only — QA verified the content line-by-line 2026-12-13 (213 lines, 17 steps, every command actually run, all seven GOAL outcomes), but a content regression would not flip this gate; a strengthening fix item (checks/tryit.sh asserting the exact contract strings) is filed in PLAN.md.
 
 - **verify-gate** (M1): `./verify.sh && echo $?` — exit 0, output ends `verify: OK` then `0`; proves fmt/build/clippy/workspace tests all pass (M1 done, QA-passed; re-run after every increment).
 - **core-tests** (M2): `cargo test -p i8080-core` — exit 0; was WEAK at M1 (only 3 skeleton tests, nothing executed). M2 adds the real execution test below, so this now includes it.
