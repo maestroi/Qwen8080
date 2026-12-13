@@ -1,0 +1,27 @@
+# DONE — Intel 8080 emulator: every GOAL.md success criterion and ACCEPTANCE.md milestone verified met
+
+Verified 2026-12-13 by a planning-only run (no product changes). HEAD 310732c, working tree clean (0 dirty files); release binary newer than every .rs (find returned none).
+
+Gate run once each, per DIRECTION.md run #37's prescription (m01 excluded as a duplicate of verify; M8 via m08-fixed.sh):
+
+- ./verify.sh                  -> rc 0, "verify: OK"   (M1: build, tests, clippy, fmt; includes the named tests title_hud, score_status, list_help, coin_credit, silent_run_note, bare_cpm, m10_cli, terminal_fit)
+- sh checks/m02.sh             -> rc 0, "m02: PASS"   (M2: embedded 8080 code prints via BDOS CALL 5)
+- sh checks/m03.sh             -> rc 0, "m03: PASS"   (M3: TST8080.COM prints CPU IS OPERATIONAL)
+- sh checks/m04.sh             -> rc 0, "m04: PASS"   (M4: 8080PRE.COM prints 8080 Preliminary tests complete)
+- sh checks/m05.sh             -> rc 0, "m05: PASS"   (M5: CPUTEST.COM prints CPU TESTS OK)
+- sh checks/m06.sh             -> rc 0, "m06: PASS"   (M6: 8080EXM.COM prints PASS! crc lines and Tests complete, in minutes)
+- sh checks/m07.sh             -> rc 0, "m07: PASS"   (M7: asm TST8080.ASM == TST8080.COM zero-padded; PRN bytes)
+- sh ./checks/m08-fixed.sh     -> rc 0, "m08-fix: PASS: one-line error names file, line and problem; exit 1"  (M8)
+- sh checks/m09.sh             -> rc 0, "m09: PASS"   (M9: games/invaders.asm -> .bin via the project's own assembler at build; machine code never committed)
+- sh checks/m10.sh             -> rc 0, "m10: PASS"   (M10: game plays in a real terminal)
+- sh checks/m10_score.sh       -> rc 0, "m10_score: PASS" (M10: score/credits observable)
+- sh checks/m11.sh             -> rc 0, "m11: PASS"   (M11: Esc -> list; Esc/q quits leaving the terminal clean)
+- sh checks/m12.sh             -> rc 0, "m12: PASS"   (M12: headless --frames/--screenshot/--keys proof chain)
+- sh checks/m13.sh             -> rc 0, "m13: PASS"   (M13: CI on push/PR, release on v* tags, README install/tests/asm/play/keys)
+- title-hud (M10/T1 regression item): `python3 checks/pty_drive.py /tmp/opencode/ux-title-gate.txt 4 -- ./target/release/i8080 play games/invaders.bin` (drive rc=2, the known never-exits artifact, as in the stored evidence); `python3 checks/title_hud.py /tmp/opencode/ux-title-gate.txt` -> rc 0, "title_hud: PASS: the stable attract title reads 'SPACE INVADERS' (231/233 titled frames exact)" — verbatim match with .git/openloop-evidence/title_hud.txt.
+
+GOAL.md "Done means": CI (.github/workflows/ci.yml), release workflow (.github/workflows/release.yml), README.md — all present, covered by checks/m13.sh PASS.
+
+PLAN.md: 0 `- [!]` items and 0 unchecked `- [ ]` items; no plan edit was needed. The garbled repeated `- [x]` title-hud refile lines are the loop extractor's known artifact per DIRECTION's standing Watch ruling (judge script-vs-product; the script passes as written — re-verified above).
+
+Prior records: MILESTONE-MET (lead record of each milestone's closing check and output), DIRECTION.md run #37 (full gate green at 7150b27, DONE standing), NOTES.md QA-PASS series (independent re-runs, all green).
