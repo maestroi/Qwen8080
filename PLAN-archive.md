@@ -365,3 +365,12 @@
 
 - [x] [ux] Boot and work at `A>` like a person: a fresh tester, blind to the author's notes, runs `i8080 mkdisk cpm.img` and `i8080 boot cpm.img` in a real terminal over SSH and works at the prompt as a CP/M user would — `DIR`, `TYPE`, `STAT`, `B:`, Ctrl-C warm boot, Ctrl-] to quit — judging the whole experience a person expects from CP/M on a terminal: sign-on, prompt discipline, output format, key feel, one-line errors, and the terminal left exactly as it was after exit; the play is the check, and the tester records every command, exit code, verdict and the judgment in a headed `## ux/reports/cpm-boot.md` section inside NOTES.md
 - [x] fix: selecting a drive with no disk (`B:` when booted with a single image) must print at most one BDOS error per operation and return to the prompt — never a repeating `Bdos Err On B: Bad Sector` flood that Ctrl-C cannot leave (check: printf '100 B:\n100 DIR\n100 A:\n' > /tmp/opencode/fixb.txt && ./target/release/i8080 mkdisk --force /tmp/opencode/fixb.img && timeout 20 ./target/release/i8080 boot --headless --keys /tmp/opencode/fixb.txt /tmp/opencode/fixb.img > /tmp/opencode/fixb.out 2>&1; grep -q '64K CP/M' /tmp/opencode/fixb.out && test "$(grep -c 'Bdos Err' /tmp/opencode/fixb.out)" -le 1)
+
+## 3. Deepening — the assembler reads CP/M source, a disk exists, CP/M boots (ACCEPTANCE M2–M4)
+
+- [x] [ux] re-check: fresh blind tester in tmux, boot one image, type `B:` then `DIR` — at most one error line, prompt back, session still usable, Ctrl-] exits cleanly
+
+## 4. Deepening — real programs and CP/M's own tools run (ACCEPTANCE M5–M6)
+
+- [x] M5 Real programs run from the prompt: after `i8080 disk put cpm.img TST8080.COM 8080EXM.COM`, typing `TST8080` at `A>` prints `CPU IS OPERATIONAL` and returns to `A>`, and `8080EXM` prints `PASS!` for every group and ends `Tests complete` — proven headless with a key file, no terminal needed (check: ./checks/cpm05.sh)
+- [x] M6 CP/M's own tools work on the machine: at `A>`, `ASM DUMP` then `LOAD DUMP` produce a DUMP.COM that matches the shipped DUMP.COM the same way as M2 — bytes over the length of its output, the rest record padding — and `DUMP DUMP.COM` prints its hex (check: ./checks/cpm06.sh)
