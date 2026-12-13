@@ -1,4 +1,4 @@
-Item check: printf '100 B:\n100 DIR\n100 A:\n' > /tmp/opencode/fixb.txt && ./target/release/i8080 mkdisk --force /tmp/opencode/fixb.img && timeout 20 ./target/release/i8080 boot --headless --keys /tmp/opencode/fixb.txt /tmp/opencode/fixb.img > /tmp/opencode/fixb.out 2>&1; grep -q '64K CP/M' /tmp/opencode/fixb.out && test "$(grep -c 'Bdos Err' /tmp/opencode/fixb.out)" -le 1
-Real output (2026-12-13, HEAD fa58c2c): rc=0; fixb.out = "64K CP/M 2.2 i8080 0.1.0" + "A>B:DIRA:"; 'Bdos Err' count = 0 (no Enter keys -> one line buffer, no disk op).
-Play with Enters (`100 B:`/`100 `/`100 DIR`/`100 `/`100 A:`/`100 `): rc=0, exactly 2 error lines — one per operation (`Bdos Err On B: Bad Sector` after the B: switch and after the leftover "IR" command), prompt "B>" back after each, session usable; old code: 8 storm lines, no prompt.
-./verify.sh -> verify: OK; ./checks/cpm04.sh -> cpm04: PASS; cargo test -p i8080-cli --test fixb_no_media -> 2 passed (seen red on the old code: "--headless needs --until" rc 1 / storm x8; mid-fix seldsk media variant red: "Bdos Err On A: Select" x8).
+Item check: ./checks/cpm05.sh
+Real output (2026-12-13, M5): cpm05: PASS, rc=0.
+Evidence .git/openloop-evidence/cpm05.txt: TST8080 run ends "CPU IS OPERATIONAL" + prompt back; 8080EXM run prints 25 "PASS!" group lines and ends "Tests complete" (rc 0 within the 900 s gate timeout).
+Negative probe (put's record-count byte forced to 0): cpm05: FAIL: headless TST8080 run exited 1, rc 1 -> restored -> cpm05: PASS rc 0. ./verify.sh -> verify: OK; cpm01-cpm04 rc 0.

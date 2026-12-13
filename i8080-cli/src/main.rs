@@ -63,6 +63,9 @@ fn main() -> ExitCode {
             eprintln!("i8080: mkdisk: missing image argument (see i8080 --help)");
             ExitCode::FAILURE
         }
+        // `disk put <img> <file>...`: store host files in a CP/M image (M5),
+        // so they run from the A> prompt.
+        ["disk", rest @ ..] => run_disk(rest),
         // `boot [--headless --keys keys.txt --until 'A>'] <img> [b.img]`:
         // boot the real CP/M 2.2 (M4) — a terminal session, or the headless
         // proof that prints the console output.
@@ -88,6 +91,7 @@ fn usage_text() -> String {
     s.push_str("usage: i8080 <command>\n");
     s.push_str("  cpm <file.com>                run a CP/M program\n");
     s.push_str("  mkdisk [--force] <img>        write a CP/M 2.2 system disk image\n");
+    s.push_str("  disk put <img> <file>...      store host files in a CP/M disk image\n");
     s.push_str("  boot [--headless --keys keys.txt --until 'A>'] <img> [b.img]\n");
     s.push_str("             boot a CP/M 2.2 disk image and work at its A> prompt\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
@@ -119,6 +123,26 @@ fn usage() -> ExitCode {
 /// path is a single line on stderr and exit 1; success is silent.
 fn run_mkdisk(path: &str, force: bool) -> ExitCode {
     match i8080_cli::mkdisk::mkdisk_file(std::path::Path::new(path), force) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `disk put <img> <file>...`: store host files in a CP/M image (M5). Every
+/// failure path is a single line on stderr and exit 1; success is silent.
+fn run_disk(args: &[&str]) -> ExitCode {
+    let (img, files) = match args {
+        ["put", img, files @ ..] if !files.is_empty() => (*img, files),
+        _ => {
+            eprintln!("i8080: disk: expected 'put <img> <file>...' (see i8080 --help)");
+            return ExitCode::FAILURE;
+        }
+    };
+    let paths: Vec<&std::path::Path> = files.iter().map(std::path::Path::new).collect();
+    match i8080_cli::disk::put_files(std::path::Path::new(img), &paths) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("{why}");

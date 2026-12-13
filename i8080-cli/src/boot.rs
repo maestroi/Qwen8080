@@ -21,9 +21,11 @@ const TRANS: [u8; 26] = [
 /// Cold boot loads the whole system: CCP + BDOS + BIOS = 50 sectors.
 const COLD_SECTORS: usize = 50;
 const LOAD_BASE: usize = 0xE400;
-/// Safety net against a guest that never reaches the prompt (real runs use
-/// a small fraction of this).
-const BUDGET: u64 = 500_000_000;
+/// Safety net against a guest that never reaches the prompt. It must sit
+/// above the largest legitimate program: 8080EXM executes 2,919,050,698
+/// instructions (the superzazu reference count), so M5's `8080EXM` run from
+/// the prompt has to finish inside it.
+const BUDGET: u64 = 3_000_000_000;
 
 // The emulator's I/O ports — cpm/BIOS.ASM's pc* equates, the only console
 // and disk surface between the guest BIOS and this host side.
@@ -368,12 +370,14 @@ pub fn parse_keys_file(path: &Path) -> Result<Vec<Key>, String> {
 }
 
 /// The headless run (GOAL outcome 7): step the machine, print every console
-/// byte to `sink`, and stop when `until` appears in the output — but only
-/// after the keys are consumed, so a scripted session is never cut short at
-/// the first prompt. The bus feeds the key schedule itself (sleeping each
-/// event's delay inside the blocked CONIN), so the guest never sees a
-/// spurious 0. Console input ending before `until` is an error; so is the
-/// budget.
+/// byte to `sink`, and stop when `until` appears in the output — but only in
+/// the output produced AFTER the keys are exhausted: the last Enter that
+/// terminates a command line is consumed before the command runs, so
+/// matching an earlier prompt (the boot's own `A>`) would end the session
+/// before the program executes. The bus feeds the key schedule itself
+/// (sleeping each event's delay inside the blocked CONIN), so the guest never
+/// sees a spurious 0. Console input ending before `until` is an error; so is
+/// the budget.
 ///
 /// `until` None (the fixb contract): no stop string — play the whole keys
 /// file and end when the guest asks for console input with nothing left
@@ -386,18 +390,22 @@ pub fn run_headless(
     sink: &mut impl Write,
 ) -> Result<(), String> {
     m.bus.set_keys(keys);
-    let mut seen = String::new();
+    // Output seen since the last key event was fed — the only place `until`
+    // matches (a prompt the boot printed before the keys does not count).
+    let mut post = String::new();
     loop {
         m.step()?;
         let out = m.bus.take_output();
         if !out.is_empty() {
             sink.write_all(&out)
                 .map_err(|e| format!("i8080: boot: write error: {e}"))?;
-            seen.push_str(&String::from_utf8_lossy(&out));
+            if m.bus.keys_done() {
+                post.push_str(&String::from_utf8_lossy(&out));
+            }
         }
         if m.bus.keys_done() {
             match until {
-                Some(u) if seen.contains(u) => return Ok(()),
+                Some(u) if post.contains(u) => return Ok(()),
                 None if m.bus.blocked => return Ok(()),
                 _ => {}
             }
