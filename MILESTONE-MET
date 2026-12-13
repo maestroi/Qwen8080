@@ -1,0 +1,4 @@
+Item check: ls checks/cpm*.sh | wc -l | grep -qx 9 && ./checks/cpm01.sh
+Real output (2026-12-13): 9
+cpm01: PASS
+(item-check rc=0; cpm02–cpm09 each rc 1 with FAIL reasons — open milestones, the measurement)

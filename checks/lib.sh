@@ -1,7 +1,7 @@
-# Shared helpers for checks/mNN.sh (sourced, not run directly).
-# Each milestone script: sets MILE, fetches its fixtures, runs the real
-# product command, writes evidence to .git/openloop-evidence/mNN.*, and
-# prints "mNN: PASS" or "mNN: FAIL: why" (exit 0/1).
+# Shared helpers for checks/mNN.sh and checks/cpmNN.sh (sourced, not run
+# directly). Each milestone script: sets MILE, fetches its fixtures, runs the
+# real product command, writes evidence to .git/openloop-evidence/<MILE>.*,
+# and prints "<MILE>: PASS" or "<MILE>: FAIL: why" (exit 0/1).
 
 REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
 FIXTURES=$REPO_DIR/fixtures
@@ -18,6 +18,28 @@ fetch_fixture() {
 			|| { rm -f "$dest.part"; return 1; }
 	fi
 	printf '%s\n' "$dest"
+}
+
+# fetch_zip NAME URL — download a zip into fixtures/NAME/ (cached via a
+# .fetched marker) and extract it there. The cpm.z80.de zips are http-only
+# (expired certificate; DIRECTION ruling: fetch with curl over http).
+fetch_zip() {
+	dir=$FIXTURES/$1
+	if [ ! -f "$dir/.fetched" ]; then
+		rm -rf "$dir" && mkdir -p "$dir" || return 1
+		curl -fsSL --retry 2 --max-time 300 -o "$dir/$1.zip" "$2" \
+			&& unzip -q -o "$dir/$1.zip" -d "$dir" \
+			&& touch "$dir/.fetched" \
+			|| { rm -rf "$dir"; return 1; }
+	fi
+	printf '%s\n' "$dir"
+}
+
+# ensure_release — build the release binary from current source (never trust
+# a stale one) and echo its path.
+ensure_release() {
+	( cd "$REPO_DIR" && cargo build -q -p i8080-cli --release ) || return 1
+	printf '%s\n' "$REPO_DIR/target/release/i8080"
 }
 
 # evidence_file NAME — path of this check's evidence file (overwritten each run).
