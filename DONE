@@ -1,0 +1,25 @@
+DONE — all GOAL.md success criteria and all ACCEPTANCE.md milestones (M1–M13) verified met.
+
+Verified 2026-12-13 (Sun Dec 13 2026, 00:45 UTC) on HEAD da35504297859112f50bf9ba196f15d9bdcbaa3b, working tree as committed. Full log: /tmp/opencode/final-verify.log.
+
+Evidence (each command run once, real product, real fixtures from fixtures/):
+
+- M1 gate: ./verify.sh -> "verify: OK", rc 0 (fmt/build/clippy/workspace tests all green; includes m6_counts, m7_tst8080, m7_cli, m9_game_build, title_hud, score_status and the rest of the integration tests).
+- checks/m01.sh -> m01: PASS (rc 0)
+- checks/m02.sh -> m02: PASS (rc 0) — GOAL #1-2 counters: TST8080 651 instr/4924 cycles, 8080PRE 1061/7817 (m6_counts inside verify.sh).
+- checks/m03.sh -> m03: PASS (rc 0) — GOAL #1: TST8080.COM prints "CPU IS OPERATIONAL", exit 0; missing/invalid file = one-line error, rc 1, no panic.
+- checks/m04.sh -> m04: PASS (rc 0) — GOAL #2: 8080PRE.COM prints "8080 Preliminary tests complete".
+- checks/m05.sh -> m05: PASS (rc 0) — GOAL #3: CPUTEST.COM letter run + "CPU TESTS OK".
+- checks/m06.sh -> m06: PASS (rc 0) — GOAL #4: 8080EXM.COM prints "PASS! crc is:<hex>" lines, 0 ERROR, ends "Tests complete", finished within the 1800 s bound (release build).
+- checks/m07.sh -> m07: PASS (rc 0) — GOAL #5: assembler output zero-padded equals TST8080.COM byte for byte (1478 -> 1536 bytes) plus 704-line TST8080.PRN spot-check.
+- M8 corrected inline check (checks/m08.sh stays red as the known-bad script; the M8 item carries the corrected inline check): one-line bad source -> exactly one stderr line naming file, real line and problem, rc 1, no panic — rc 0.
+- checks/m09.sh -> m09: PASS (rc 0) — games/invaders.asm builds via the project's own assembler during build; no .bin committed.
+- checks/m10.sh -> m10: PASS (rc 0) — GOAL #6: game plays in a real terminal (status line, C/1 start, move/fire, redraw per frame, no panic, child exit 0).
+- checks/m10_score.sh -> rc 0 — score HUD observable and changes during play (QA's "enemies can be hit, the score changes" proof).
+- title_hud regression item check (bare form, run once): python3 checks/pty_drive.py ... ./target/release/i8080 play games/invaders.bin; python3 checks/title_hud.py ... -> "title_hud: PASS: the stable attract title reads 'SPACE INVADERS' (231/233 titled frames exact)", rc 0 — hardcoded readable reference, not the program's FONT table.
+- checks/m11.sh -> m11: PASS (rc 0) — Esc list/quit, stty before/after byte-identical, echo+icanon restored, clean prompt.
+- checks/m12.sh -> m12: PASS (rc 0) — GOAL #7: headless play --headless --frames N --screenshot [--keys] through eight phases (attract, coin+start, play, scripted tap, fire burst, game over, no-key reference, coin-only), screenshots read only by the independent checks/png.py, all outcome diffs non-zero.
+- checks/m13.sh -> m13: PASS (rc 0) — CI on push/PR, release workflow on v* tags, README (install/tests/assembly/play/keys); tag matches Cargo.toml version.
+- python3 checks/test_field_hud.py -> rc 0 — GOAL #6 real-speed clause: ship band non-blank at ~4 s and ~4 s+1 s after C+1, captures differ (animating, not slideshow/blur).
+
+GOAL "Done means" (CI, release workflow, README) covered by checks/m13.sh. No unchecked (- [ ]) or blocked (- [!]) items remain in PLAN.md; nothing further is planned.
