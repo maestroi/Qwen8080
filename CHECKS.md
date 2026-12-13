@@ -2,6 +2,8 @@
 
 Ground-truth checks that pass right now. A later regression should flip one of these.
 
+Note (2026-12-13, CP/M goal phase): the (M1)–(M13) tags below name milestones of the ARCHIVED pre-CP/M plan (PLAN-archive.md); all of these checks now serve the new plan's M1 "old behaviour intact" clause — do not renumber them and do not refile them as new-plan milestones. The new plan's own gates are `checks/cpm01.sh`…`cpm09.sh` (not created yet — that is the plan's [checks] item); they, not these, gate new M2–M9.
+
 - **verify-gate** (M1): `./verify.sh && echo $?` — exit 0, output ends `verify: OK` then `0`; proves fmt/build/clippy/workspace tests all pass (M1 done, QA-passed; re-run after every increment).
 - **core-tests** (M2): `cargo test -p i8080-core` — exit 0; was WEAK at M1 (only 3 skeleton tests, nothing executed). M2 adds the real execution test below, so this now includes it.
 - **m2-bdos** (M2): `cargo test -p i8080-core --test m2_bdos` — exit 0; runs hand-assembled 8080 code loaded at 0100h through BDOS `CALL 5` and asserts the exact printed bytes: fn 9 prints TST8080.ASM's `OKCPU` string (`\r\n CPU IS OPERATIONAL`, message bytes from the reference listing), fn 2 prints the char in E, fn 0 halts; opcode bytes verified against TST8080.PRN. Seen failing before implementation (`Cpu::step` unimplemented panic) and with a deliberately wrong expected char (left `[72]` vs right `[88]`).
