@@ -22,7 +22,7 @@ Order: the walking skeleton and the MVP come first and are ACCEPTANCE.md's first
 ## 5. Deepening — what is written to a disk stays, and the host disk tool (ACCEPTANCE M7–M8)
 
 - [x] M7 What is written to a disk stays: `ED NOTE.TXT` — `I`, type a line, Ctrl-Z, `E` — quit with Ctrl-], boot again, `TYPE NOTE.TXT` shows the line, and `i8080 disk get cpm.img NOTE.TXT` gives the same text on the host; writes hit the image file when the sector is written, so an emulator killed mid-session loses nothing already written (check: ./checks/cpm07.sh)
-- [ ] M8 The host disk tool works on real images: `i8080 disk ls cpm.img` and `disk ls` against a 22srcimg.zip image list files, `disk put`/`disk get` move files between host and image without booting, and a missing or invalid file gives a one-line error and exit 1, never a panic (check: ./checks/cpm08.sh)
+- [x] M8 The host disk tool works on real images: `i8080 disk ls cpm.img` and `disk ls` against a 22srcimg.zip image list files, `disk put`/`disk get` move files between host and image without booting, and a missing or invalid file gives a one-line error and exit 1, never a panic (check: ./checks/cpm08.sh)
 - [ ] [ux] Move files in and out like a person: a fresh tester, blind to the author's notes, puts a host file into the image with `disk put`, boots, `TYPE`s it, edits it with `ED`, saves, quits with Ctrl-], gets it back with `disk get` and diffs it against the host copy, and lists a real 22srcimg image with `disk ls` and at the prompt with `B:` — judging the transfer workflow as a person expects — and reports in a headed `## ux/reports/cpm-disk.md` section inside NOTES.md; the play is the check
 
 ## 6. Polish and exact conformance (ACCEPTANCE M9)
