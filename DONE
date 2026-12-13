@@ -1,0 +1,22 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met by real runs on HEAD 3f874b1 (tree clean), 2026-12-13. Each check below was run exactly once this session; outputs are verbatim.
+
+M1  ./verify.sh                                  -> rc 0, last line "verify: OK"
+M2  sh checks/m02.sh                            -> rc 0, "m02: PASS"
+M3  sh checks/m03.sh                            -> rc 0, "m03: PASS"   (TST8080 prints "CPU IS OPERATIONAL", exit 0)
+M4  sh checks/m04.sh                            -> rc 0, "m04: PASS"   (8080PRE "8080 Preliminary tests complete")
+M5  sh checks/m05.sh                            -> rc 0, "m05: PASS"   (CPUTEST letters + "CPU TESTS OK")
+M6  sh checks/m06.sh                            -> rc 0, "m06: PASS"   (8080EXM PASS! crc lines, "Tests complete")
+M7  sh checks/m07.sh                            -> rc 0, "m07: PASS"   (asm TST8080.ASM zero-padded == TST8080.COM; PRN per-line match)
+M8  one-line-error inline check (CHECKS.md m8-one-line-error) -> rc 0; also sh checks/m08-fixed.sh -> "m08-fix: PASS: one-line error names file, line and problem; exit 1"
+M9  sh checks/m09.sh                            -> rc 0, "m09: PASS"   (games/invaders.asm builds via own assembler; no .bin committed)
+M10 sh checks/m10.sh                            -> rc 0, "m10: PASS"
+    sh checks/m10_score.sh                      -> rc 0, "m10_score: PASS"
+    echo 'sleep 2.0' | python3 checks/pty_drive.py /tmp/opencode/ux-title.txt 4 -- ./target/release/i8080 play games/invaders.bin; python3 checks/title_hud.py /tmp/opencode/ux-title.txt
+                                                -> rc 0, "title_hud: PASS: the stable attract title reads 'SPACE INVADERS' (231/233 titled frames exact)"
+M11 sh checks/m11.sh                            -> rc 0, "m11: PASS"   (Esc back to list; q quits; stty byte-identical before/after)
+M12 sh checks/m12.sh                            -> rc 0, "m12: PASS"   (headless coin->start->move->fire->score->game-over screenshots via checks/png.py)
+M13 sh checks/m13.sh                            -> rc 0, "m13: PASS"   (CI downloads+runs the four test programs; release workflow; README; tag matches Cargo.toml)
+
+GOAL.md criteria mapping: 1-4 -> M3-M6 PASS; 5 -> M7 PASS; 6-7 -> M9-M12 PASS (real-terminal play at machine speed, status line, headless proofs); "Done means" (CI, release workflow, README) -> M13 PASS.
+
+PLAN.md carried no unchecked (- [ ]) or blocked (- [!]) increments at verification time; nothing needed refiling. Prior milestone evidence: MILESTONE-MET and CHECKS.md (ground-truth checks with red-before/green-after records).
