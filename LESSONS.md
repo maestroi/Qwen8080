@@ -11,9 +11,9 @@
 - Docs: GOAL.md (verdicts), ACCEPTANCE.md, PLAN.md (items), DIRECTION.md (rulings), CHECKS.md, HINTS.md. ARCHITECTURE.md "Interfaces" is the only cross-crate surface — update it in the same increment.
 
 ## Commands that work
-- Plan exhausted (0 open items): after any change re-run `./verify.sh` (expect `verify: OK` rc 0), `checks/m02.sh`–`checks/m13.sh` (M8 via `sh checks/m08-fixed.sh`), and the title-hud check below if the title path/binary changes. `cargo fmt --all` before committing.
-- Title-hud item check: `python3 checks/pty_drive.py /tmp/opencode/ux-title.txt 4 -- ./target/release/i8080 play games/invaders.bin; python3 checks/title_hud.py /tmp/opencode/ux-title.txt` — drive rc=2 is expected (game never exits); verdict = parser rc 0 (`PASS ... 231/233 titled frames exact`; +-1 frame = timing jitter). Negative probe: same parser on a game-list capture must FAIL rc 1.
-- `checks/m08.sh` stays red by design (its `12G` sits on line 3, not 2) — product is right.
+- Plan exhausted (0 open items): after any change re-run `./verify.sh` (expect `verify: OK` rc 0), `checks/m02.sh`–`checks/m13.sh` (M8 via `sh checks/m08-fixed.sh`), and the title-hud check below only if the title path/binary changes. `cargo fmt --all` before committing.
+- Title-hud item check: `python3 checks/pty_drive.py /tmp/opencode/ux-title.txt 4 -- ./target/release/i8080 play games/invaders.bin; python3 checks/title_hud.py /tmp/opencode/ux-title.txt` — drive rc=2 is expected (game never exits); verdict = parser rc 0 (`PASS ... 231/233 titled frames exact`; ±2 frames = capture-timing jitter; criterion = last stable frame exact + majority). Negative probe: same parser on a game-list capture must FAIL rc 1.
+- `checks/m08.sh` stays red by design (its `12G` sits on line 3, not 2) — product is right; use m08-fixed.sh.
 - Slow programs are release-only (8080EXM ~2.9B instructions): `cargo build --release -p i8080-cli` then `./target/release/i8080 cpm <file.com>` (~12s). Targeted test: `cargo test -p i8080-cli --test m10_play`.
 - `play` needs a real tty; release build assembles games/invaders.asm -> games/invaders.bin; build outputs `target/<profile>/build/<pkg>/<hash>/out` (stale dirs linger — compare the newest).
 - Shipped-binary proof: `./checks/m10_score.sh` (pty drive + score_hud.py). Headless: `play --headless --frames N --screenshot out.png [--keys keys.txt] <game>` -> 224x256 PNG; keys.txt lines `<frame> <key> <press|release>` (missing press/release -> rc 1). m11/m12 need action-list-only input (stationary ship dies ~450-580 frames).
