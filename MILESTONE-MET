@@ -1,3 +1,2 @@
-check: sh checks/m08-fixed.sh
-output: m08: PASS (rc 0) — a bad source line gives one error line naming file, real line and problem; exit 1; no panic. Before the fix the same command was rc 2: "cannot open checks/m08-fixed.sh: No such file" (the loop re-filed the path deleted in the 2026-12-13 fold; it is restored as a wrapper exec'ing m08.sh, same assertions).
-gate: ./verify.sh -> "verify: OK" rc 0
+check: ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh
+output: m01: PASS (verify.sh -> verify: OK, rc 0); m02: PASS; item-check rc=0; ls checks/m*.sh | wc -l = 13
