@@ -10,8 +10,9 @@
 //! (AS5OPER.ASM's OPTAB) keeps AND/OR/XOR/MOD and adds NOT/SHL/SHR;
 //! NOT/SHL/SHR evaluate 16-bit like DRI's EXP16, and shift counts
 //! above 16 are an error (SHFT). `$` is the value passed in as the
-//! location counter. Every value here is checked against the reference
-//! in `tests/m7_tst8080.rs` and `tests/cpm02.rs`.
+//! location counter — and part of a symbol name when DRI source writes
+//! one (`bdos$inr` in OS2CCP.ASM). Every value here is checked against the
+//! reference in `tests/m7_tst8080.rs` and `tests/cpm02.rs`.
 
 /// One token of an expression.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,6 +22,24 @@ enum Tok {
     Op(char),
     Word(String),
     Dollar,
+}
+
+/// The single-character reserved symbols of the DRI assembler (TV1 in
+/// AS4SEAR.ASM of cpm2-plm.zip): the register encodings, which is how
+/// OS3BDOS.ASM writes `arech equ b`. Reserved names win over user
+/// symbols — BGET runs before LOOKUP in the DRI operand scan.
+pub fn reserved(name: &str) -> Option<i32> {
+    Some(match name {
+        "A" => 7,
+        "B" => 0,
+        "C" => 1,
+        "D" => 2,
+        "E" => 3,
+        "H" => 4,
+        "L" => 5,
+        "M" => 6,
+        _ => return None,
+    })
 }
 
 /// Split an expression string into tokens.
@@ -35,9 +54,21 @@ fn tokenize(s: &str) -> Result<Vec<Tok>, String> {
             continue;
         }
         if c == '$' {
-            out.push(Tok::Dollar);
-            i += 1;
-            continue;
+            // DRI's scanner strips `$` inside identifiers and numbers
+            // (TDOLL in AS2SCAN.ASM: `bdos$inr` is one name,
+            // `1110$0000b` one number); a `$` that stands alone is the
+            // location counter. Surrounded by name characters: strip it
+            // and keep scanning as one word.
+            let prev_name = i > 0 && (chars[i - 1].is_ascii_alphanumeric() || chars[i - 1] == '_');
+            let next_name = chars
+                .get(i + 1)
+                .is_some_and(|n| n.is_ascii_alphanumeric() || *n == '_');
+            if !(prev_name && next_name) {
+                out.push(Tok::Dollar);
+                i += 1;
+                continue;
+            }
+            // fall through: the word scan below crosses the `$`
         }
         if c == '\'' {
             // A character literal: exactly one character between quotes.
@@ -48,12 +79,19 @@ fn tokenize(s: &str) -> Result<Vec<Tok>, String> {
             i += 3;
             continue;
         }
-        if c.is_ascii_alphanumeric() || c == '_' {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '$' {
             let start = i;
-            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+            while i < chars.len()
+                && (chars[i].is_ascii_alphanumeric() || chars[i] == '_' || chars[i] == '$')
+            {
                 i += 1;
             }
-            let word: String = chars[start..i].iter().collect();
+            // The `$` characters never enter the word (TDOLL).
+            let word: String = chars[start..i]
+                .iter()
+                .copied()
+                .filter(|&c| c != '$')
+                .collect();
             let up = word.to_ascii_uppercase();
             match up.as_str() {
                 "AND" | "OR" | "XOR" | "MOD" | "NOT" | "SHL" | "SHR" => out.push(Tok::Word(up)),

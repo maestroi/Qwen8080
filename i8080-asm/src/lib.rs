@@ -5,7 +5,11 @@
 //! the expression's LSB is set, as AS6MAIN's SIF tests), the DR
 //! operators NOT/AND/OR/SHL/SHR/MOD, `$` (the location counter), TITLE,
 //! a label alone on a line followed only by a comment, upper or lower
-//! case, and a source that ends at the first Ctrl-Z.
+//! case, and a source that ends at the first Ctrl-Z. M3 adds the two
+//! directives OS3BDOS.ASM needs to build the CP/M 2.2 system: `SET`
+//! (EQU-like, deferred so `bootf set bios+3*0` resolves the BIOS
+//! address defined at the end of the module) and the `DS WORD` /
+//! `DS BYTE` keyword sizes.
 //!
 //! Two passes, because TST8080 forward-references (`STACK EQU
 //! TEMPP+256`, `DW BOT` before `BOT:`):
@@ -54,9 +58,10 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
     // ---- pass one: labels and the location counter.
     let mut symbols: HashMap<String, i32> = HashMap::new();
     let mut lc: i32 = org as i32;
-    // EQU lines are deferred: their expression may reference a label
-    // defined later (`STACK EQU TEMPP+256`). The counter at the EQU's
-    // own line rides along so `$` in the expression means that line.
+    // EQU/SET lines evaluate eagerly in pass one; the ones that
+    // reference a label or symbol defined later (`STACK EQU
+    // TEMPP+256`) are deferred. The counter at the line rides along
+    // so `$` in the expression means that line.
     let mut eques: Vec<(usize, String, String, i32)> = Vec::new(); // (line, label, expr, $)
     let mut ended = false;
     for line in &lines {
@@ -64,7 +69,7 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
             break;
         }
         if let Some(lbl) = &line.label {
-            if line.mn != "EQU" {
+            if line.mn != "EQU" && line.mn != "SET" {
                 symbols.entry(lbl.clone()).or_insert(lc);
             }
         }
@@ -73,15 +78,29 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
             // pass-one walk is unconditional (labels everywhere).
             "" | "IF" | "ELSE" | "ENDIF" | "TITLE" => {}
             "ORG" => lc = eval_line(line, &symbols, lc)?,
-            "EQU" => eques.push((
-                line.num,
-                line.label.clone().unwrap_or_default(),
-                line.ops.join(","),
-                lc,
-            )),
+            "EQU" | "SET" => {
+                // Evaluate eagerly when the expression uses only what
+                // is already known — DS counts need that (`ds ssize*2`
+                // with `ssize equ 24` above). Defer when it references
+                // a label or symbol defined later (`STACK EQU
+                // TEMPP+256`, TST8080's forward references); the
+                // deferred pass runs after every label is known.
+                let rhs = line.ops.join(",");
+                let name = line.label.clone().unwrap_or_default();
+                match expr::eval(
+                    &rhs,
+                    &|n| expr::reserved(n).or_else(|| symbols.get(n).copied()),
+                    lc,
+                ) {
+                    Ok(v) => {
+                        symbols.insert(name, v);
+                    }
+                    Err(_) => eques.push((line.num, name, rhs, lc)),
+                }
+            }
             "DB" => lc += db_size(&line.ops)? as i32,
             "DW" => lc += 2 * line.ops.len() as i32,
-            "DS" => lc += eval_line(line, &symbols, lc)?,
+            "DS" => lc += ds_count(line, &symbols, lc)?,
             "END" => ended = true,
             _ => lc += opcode::size(&line.mn).ok_or_else(|| err(line, "unknown mnemonic"))? as i32,
         }
@@ -89,8 +108,12 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
     // Evaluate the EQU symbols now that every label is known, in
     // definition order so a later EQU may use an earlier one.
     for (num, name, rhs, dollar) in &eques {
-        let value = expr::eval(rhs, &|n| symbols.get(n).copied(), *dollar)
-            .map_err(|e| AsmError { line: *num, msg: e })?;
+        let value = expr::eval(
+            rhs,
+            &|n| expr::reserved(n).or_else(|| symbols.get(n).copied()),
+            *dollar,
+        )
+        .map_err(|e| AsmError { line: *num, msg: e })?;
         symbols.insert(name.clone(), value);
     }
 
@@ -140,7 +163,7 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
         match line.mn.as_str() {
             "" | "TITLE" => {} // label-only lines and listing-only TITLE emit nothing
             "ORG" => lc = eval_line(line, &symbols, lc)?,
-            "EQU" => {} // value already in `symbols`
+            "EQU" | "SET" => {} // value already in `symbols`
             "DB" => {
                 for op in &line.ops {
                     match string_literal(op) {
@@ -168,7 +191,7 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
                 }
             }
             "DS" => {
-                let n = eval_line(line, &symbols, lc)?;
+                let n = ds_count(line, &symbols, lc)?;
                 if n < 0 {
                     return Err(err(line, "DS count is negative"));
                 }
@@ -234,6 +257,23 @@ fn eval_line(
     eval_str(src, symbols, line.num, dollar)
 }
 
+/// A DS count: the DRI keywords `word` (2 bytes) and `byte` (1 byte) —
+/// OS3BDOS.ASM sizes its variables with them — else the expression.
+fn ds_count(
+    line: &lexer::Line,
+    symbols: &HashMap<String, i32>,
+    dollar: i32,
+) -> Result<i32, AsmError> {
+    if let Some(op) = line.ops.first() {
+        match op.to_ascii_uppercase().as_str() {
+            "WORD" => return Ok(2),
+            "BYTE" => return Ok(1),
+            _ => {}
+        }
+    }
+    eval_line(line, symbols, dollar)
+}
+
 /// Evaluate one expression string against `symbols`.
 fn eval_str(
     src: &str,
@@ -241,8 +281,12 @@ fn eval_str(
     num: usize,
     dollar: i32,
 ) -> Result<i32, AsmError> {
-    expr::eval(src, &|n| symbols.get(n).copied(), dollar)
-        .map_err(|e| AsmError { line: num, msg: e })
+    expr::eval(
+        src,
+        &|n| expr::reserved(n).or_else(|| symbols.get(n).copied()),
+        dollar,
+    )
+    .map_err(|e| AsmError { line: num, msg: e })
 }
 
 /// A DB item that is a single-quoted string literal, e.g. `'AB$'`.

@@ -54,6 +54,15 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         ["cpm", path] => run_cpm_file(path),
+        // `mkdisk [--force] <img>`: write the CP/M 2.2 system disk image.
+        // Without --force an existing image is a one-line error, exit 1 —
+        // the image is never overwritten by accident.
+        ["mkdisk", "--force", path] => run_mkdisk(path, true),
+        ["mkdisk", path] => run_mkdisk(path, false),
+        ["mkdisk"] => {
+            eprintln!("i8080: mkdisk: missing image argument (see i8080 --help)");
+            ExitCode::FAILURE
+        }
         // Bare `cpm` is the edges rung's missing-argument case: exactly one
         // line on stderr, exit 1 — not the 4-line usage block (usage stays
         // available via --help and bare i8080).
@@ -74,6 +83,7 @@ fn usage_text() -> String {
     let mut s = String::new();
     s.push_str("usage: i8080 <command>\n");
     s.push_str("  cpm <file.com>                run a CP/M program\n");
+    s.push_str("  mkdisk [--force] <img>        write a CP/M 2.2 system disk image\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
     s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
     s.push_str("             --headless --frames N --screenshot out.png [--keys keys.txt]:\n");
@@ -97,6 +107,18 @@ fn usage_text() -> String {
 fn usage() -> ExitCode {
     eprint!("{}", usage_text());
     ExitCode::FAILURE
+}
+
+/// `mkdisk [--force] <img>`: write the system disk image. Every failure
+/// path is a single line on stderr and exit 1; success is silent.
+fn run_mkdisk(path: &str, force: bool) -> ExitCode {
+    match i8080_cli::mkdisk::mkdisk_file(std::path::Path::new(path), force) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// `cpm <file.com>`: run one CP/M program. Every failure path is a single

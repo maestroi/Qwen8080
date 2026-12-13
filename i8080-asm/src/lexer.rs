@@ -3,12 +3,12 @@
 //! (M2): labels with or without a colon (`CPU:` and `WELCOM DB ...`), a
 //! label alone on a line followed only by a comment, `;` comments, `!`
 //! statement separators (`PUSH H! PUSH D! PUSH B`), Intel mnemonics and
-//! the directives ORG / EQU / DB / DW / DS / END / IF / ELSE / ENDIF /
+//! the directives ORG / EQU / SET / DB / DW / DS / END / IF / ELSE / ENDIF /
 //! TITLE. Everything except DB/DW string text is case-insensitive.
 
 /// The directives this assembler understands.
-pub const DIRECTIVES: [&str; 10] = [
-    "ORG", "EQU", "DB", "DW", "DS", "END", "IF", "ELSE", "ENDIF", "TITLE",
+pub const DIRECTIVES: [&str; 11] = [
+    "ORG", "EQU", "SET", "DB", "DW", "DS", "END", "IF", "ELSE", "ENDIF", "TITLE",
 ];
 
 /// One parsed source line: 1-based number, optional label, mnemonic and
@@ -130,14 +130,46 @@ fn split_bang(s: &str) -> Vec<&str> {
     out
 }
 
+/// Insert a space after a colon that glues a label to the next token in
+/// the segment's first whitespace-delimited token (`comaddr:dw` ->
+/// `comaddr: dw`). A trailing colon (`CPU:`) or a colon inside an
+/// operand (`DB 'A:B'` — the first token is then the mnemonic) is left
+/// alone.
+fn unglue_label(stripped: &str) -> String {
+    let end = stripped
+        .find(|c: char| c.is_whitespace())
+        .unwrap_or(stripped.len());
+    let (first, rest) = stripped.split_at(end);
+    match first.find(':') {
+        Some(i) if i > 0 && i + 1 < first.len() => {
+            format!("{}: {}{}", &first[..i], &first[i + 1..], rest)
+        }
+        _ => stripped.to_string(),
+    }
+}
+
 /// Parse one comment-free, `!`-free statement segment. Returns None for
 /// blank segments. A segment that is only a label (with or without a
 /// colon) defines the label and emits nothing — DUMP.ASM's `OPENOK:` +
 /// comment lines.
+/// DRI's scanner strips `$` inside identifiers (TDOLL in AS2SCAN.ASM),
+/// so `bdos$inr:` defines `BDOSINR` — the same name the expression side
+/// tokenizes to.
+fn label_name(s: &str) -> String {
+    s.chars()
+        .filter(|&c| c != '$')
+        .collect::<String>()
+        .to_ascii_uppercase()
+}
+
 fn parse_stmt(num: usize, stripped: &str) -> Result<Option<Line>, String> {
     if stripped.is_empty() {
         return Ok(None);
     }
+    // DRI source glues a label to its directive with no space (`comaddr:dw`
+    // in OS2CCP.ASM, `compcol:db` in OS3BDOS.ASM): split such a colon off
+    // the first token so the parser below sees `comaddr:` + `dw`.
+    let stripped = unglue_label(stripped);
     // Split off the first whitespace-delimited token; operands may
     // contain spaces (e.g. `(TEMP0 / 0FFH)`) but the label/mnemonic
     // never do.
@@ -150,7 +182,7 @@ fn parse_stmt(num: usize, stripped: &str) -> Result<Option<Line>, String> {
     let mut label: Option<String> = None;
     let (mn, ops_src) = if let Some(stripped_label) = first.strip_suffix(':') {
         // `CPU: LXI SP,STACK` — the mnemonic is the next token.
-        label = Some(stripped_label.to_ascii_uppercase());
+        label = Some(label_name(stripped_label));
         let rest_end = rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len());
         let (mn_tok, ops) = rest.split_at(rest_end);
         (mn_tok, ops)
@@ -158,7 +190,7 @@ fn parse_stmt(num: usize, stripped: &str) -> Result<Option<Line>, String> {
         (first, rest)
     } else if rest.is_empty() {
         // A bare label alone on the line: `STKTOP`.
-        label = Some(first.to_ascii_uppercase());
+        label = Some(label_name(first));
         ("", "")
     } else {
         // A label without a colon: `WELCOM DB ...`, `TEMP2 DS 1`,
@@ -169,7 +201,7 @@ fn parse_stmt(num: usize, stripped: &str) -> Result<Option<Line>, String> {
         if !is_directive(second) && !is_mnemonic(second) {
             return Err(format!("expected a mnemonic or directive after '{first}'"));
         }
-        label = Some(first.to_ascii_uppercase());
+        label = Some(label_name(first));
         (second, rest2)
     };
 

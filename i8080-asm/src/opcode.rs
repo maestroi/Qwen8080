@@ -101,15 +101,39 @@ pub fn encode(
         }
     };
     let word = |s: &str| -> Result<u16, String> {
+        // DRI keeps expression values 16-bit (EVALUE is a memory
+        // word), so `lxi b,-(fcblen-extnum)` wraps to FFECh.
         let v = resolve(s)?;
-        if !(0..=0xFFFF).contains(&v) {
-            Err(format!("operand {v} does not fit in 16 bits"))
+        Ok(v as u16)
+    };
+    // DRI evaluates every operand as an expression (OPAND), so a
+    // register may arrive as a symbol: OS3BDOS.ASM writes `mov
+    // arecl,m` with `arecl equ c` — the literal name first, then the
+    // expression's value (register codes 0-7).
+    let r = |s: &str, mn: &str| -> Result<u8, String> {
+        if let Some(v) = reg(s) {
+            return Ok(v);
+        }
+        let v = resolve(s)?;
+        if (0..=7).contains(&v) {
+            Ok(v as u8)
         } else {
-            Ok(v as u16)
+            Err(format!("{mn}: '{s}' is not a register"))
         }
     };
-    let r = |s: &str, mn: &str| reg(s).ok_or_else(|| format!("{mn}: '{s}' is not a register"));
-    let p = |s: &str, mn: &str| rp(s).ok_or_else(|| format!("{mn}: '{s}' is not a register pair"));
+    // Register pairs likewise: `dad crech` with `crech equ d`
+    // resolves to D's value 2, whose pair code is 1 (value >> 1).
+    let p = |s: &str, mn: &str| -> Result<u8, String> {
+        if let Some(v) = rp(s) {
+            return Ok(v);
+        }
+        let v = resolve(s)?;
+        if v % 2 == 0 && (0..=6).contains(&v) {
+            Ok((v / 2) as u8)
+        } else {
+            Err(format!("{mn}: '{s}' is not a register pair"))
+        }
+    };
 
     match mn {
         // ---- single-byte instructions
@@ -200,8 +224,19 @@ pub fn encode(
         "PUSH" | "POP" => {
             too_few(raw, 1, mn)?;
             too_many(raw, 1, mn)?;
-            let rp = rp_psw(raw[0])
-                .ok_or_else(|| format!("{mn}: '{0}' is not B, D, H or PSW", raw[0]))?;
+            // Expression operands too: `push ctrkh` with `ctrkh equ h`
+            // resolves to H's value 4, pair code 2 — the C5 D5 E5 the
+            // shipped CPM.SYS carries at its seek routine.
+            let rp = match rp_psw(raw[0]) {
+                Some(v) => v,
+                None => {
+                    let v = resolve(raw[0])?;
+                    if v % 2 != 0 || !(0..=6).contains(&v) {
+                        return Err(format!("{mn}: '{0}' is not B, D, H or PSW", raw[0]));
+                    }
+                    (v / 2) as u8
+                }
+            };
             let op = if mn == "PUSH" { 0xC5 } else { 0xC1 };
             Ok(vec![op | (rp << 4)])
         }

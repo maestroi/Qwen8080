@@ -1,4 +1,4 @@
-Item check: ./checks/cpm02.sh
-Real output (2026-12-13): cpm02: PASS
-(item-check rc=0; evidence .git/openloop-evidence/cpm02.txt: "dump: output 343 of 512 bytes; first 275 byte-identical to DUMP.COM, exact 343 length, DS zeros; ... reworked per PLAN M2 ruling")
-TST8080 half unchanged (1478 bytes identical over output length); DUMP half: 275-byte cmp vs the zip's DUMP.COM + exact 343 length + DS zeros per the PLAN M2 ruling (fixture pair internally inconsistent beyond byte 275 — NOTES.md); seen failing on four deliberately wrong fixture inputs (rc 1 each), restored -> PASS; ./verify.sh -> verify: OK
+Item check: ./checks/cpm03.sh
+Real output (2026-12-13): cpm03: PASS
+(item-check rc=0; evidence .git/openloop-evidence/cpm03.txt: the rerun's one line "i8080: mkdisk: /home/openloop/openloop-projects/qwen8080/fixtures/cpm03.img: image exists (use --force to replace)"; 256256-byte image, rerun rc 1 cksum-unchanged, --force rc 0)
+Independent reader: `python3 checks/cpm03_image.py fixtures/cpm03.img` -> `cpm03_image: PASS` rc 0 (pure python, no project code: size, skew, zero IPL/spare sectors, CCP jmp at E400h, 17 BIOS vectors + skew table + 15-byte DPB at FA00h, nine directory entries with rc/name/ext/0x80 write flag/sequential maps from block 2, 0E5h empties, tool bytes at mapped blocks vs cpm/tools/*.COM). Seen failing on deliberately wrong inputs: dirname/dpb/data/marker/map/rc corruptions of a /tmp copy -> each `cpm03_image: FAIL: ...` rc 1; the gate itself seen failing on a wrong product (exists-check removed -> `cpm03: FAIL: rerun without --force exited 0, want 1` rc 1, restored -> PASS). `./verify.sh` -> `verify: OK` rc 0.

@@ -15,6 +15,8 @@
 
 use std::path::Path;
 
+pub mod mkdisk;
+
 /// Braille grid: 224x256 pixels in 2x4-dot cells = 112 columns x 64 rows
 /// (GOAL.md "Display in a terminal").
 pub const GRID_COLS: usize = 112;
