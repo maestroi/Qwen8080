@@ -93,6 +93,7 @@ fn usage_text() -> String {
     s.push_str("  mkdisk [--force] <img>        write a CP/M 2.2 system disk image\n");
     s.push_str("  disk put <img> <file>...      store host files in a CP/M disk image\n");
     s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image\n");
+    s.push_str("  disk ls <img>                list the files of a CP/M disk image\n");
     s.push_str("  boot [--headless --keys keys.txt --until 'A>'] <img> [b.img]\n");
     s.push_str("             boot a CP/M 2.2 disk image and work at its A> prompt\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
@@ -132,9 +133,10 @@ fn run_mkdisk(path: &str, force: bool) -> ExitCode {
     }
 }
 
-/// `disk put <img> <file>...` / `disk get <img> <file> [-o out]`: move files
-/// between the host and a CP/M image (M5/M6). Every failure path is a single
-/// line on stderr and exit 1; success is silent.
+/// `disk put <img> <file>...` / `disk get <img> <file> [-o out]` /
+/// `disk ls <img>`: move and list files between the host and a CP/M image
+/// (M5/M6/M8). Every failure path is a single line on stderr and exit 1;
+/// success is silent (ls prints its list on stdout).
 fn run_disk(args: &[&str]) -> ExitCode {
     match args {
         ["put", img, files @ ..] if !files.is_empty() => {
@@ -149,8 +151,32 @@ fn run_disk(args: &[&str]) -> ExitCode {
         }
         ["get", img, file, "-o", out] => run_disk_get(img, file, Some(out)),
         ["get", img, file] => run_disk_get(img, file, None),
+        // `disk ls <img>`: list the image's files without booting (M8).
+        ["ls", img] => run_disk_ls(img),
         _ => {
-            eprintln!("i8080: disk: expected 'put <img> <file>...' or 'get <img> <file> [-o out]' (see i8080 --help)");
+            eprintln!("i8080: disk: expected 'ls <img>', 'put <img> <file>...' or 'get <img> <file> [-o out]' (see i8080 --help)");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `disk ls <img>`: list the files of a CP/M image, one NAME.TYPE per line
+/// (M8). Every failure path is a single line on stderr and exit 1.
+fn run_disk_ls(img: &str) -> ExitCode {
+    match i8080_cli::disk::list_files(std::path::Path::new(img)) {
+        Ok(files) => {
+            let stdout = std::io::stdout();
+            let mut out = stdout.lock();
+            for f in &files {
+                if writeln!(out, "{f}").is_err() {
+                    eprintln!("i8080: disk ls: write error");
+                    return ExitCode::FAILURE;
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("{why}");
             ExitCode::FAILURE
         }
     }

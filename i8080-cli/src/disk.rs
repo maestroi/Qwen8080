@@ -1,7 +1,8 @@
 //! M5: `i8080 disk put <img> <file>...` — store host files in a CP/M 2.2
 //! image so they run from the A> prompt (ACCEPTANCE.md M5); M6 adds
 //! `disk get <img> <file> [-o out]`, the inverse (the M6 gate pulls the
-//! produced DUMP.COM off the image with it). The layout is
+//! produced DUMP.COM off the image with it), and M8 `disk ls <img>`, the
+//! image's directory listing without booting. The layout is
 //! the one mkdisk.rs writes and every reference agrees on (DRI OS3BDOS
 //! entry constants, the real 22srcimg disks, checks/cpm03_image.py): the
 //! directory lives at track 2 stored skewed like all data, entry i at
@@ -163,6 +164,49 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
         }
     }
     std::fs::write(image, img).map_err(|e| format!("i8080: disk put: {}: {e}", image.display()))
+}
+
+/// M8: list the files of the image `image` — every non-0E5h directory
+/// entry as `NAME.TYPE` (the type dropped when empty), one per line in
+/// directory order. Multi-extent files (the real 22srcimg disks carry
+/// them: OS3BDOS.ASM five entries, PIP.PLM four) list once, the way
+/// CP/M's DIR shows a file, not its directory records. Every failure is a
+/// single-line Err; the image is never modified.
+pub fn list_files(image: &Path) -> Result<Vec<String>, String> {
+    let img =
+        std::fs::read(image).map_err(|e| format!("i8080: disk ls: {}: {e}", image.display()))?;
+    if img.len() != IMAGE_SIZE {
+        return Err(format!(
+            "i8080: disk ls: {}: {} bytes — not a {}-byte CP/M image (see i8080 mkdisk)",
+            image.display(),
+            img.len(),
+            IMAGE_SIZE
+        ));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut out = Vec::new();
+    for i in 0..64 {
+        let o = entry_off(i);
+        if img[o] == 0xE5 {
+            continue;
+        }
+        let name = String::from_utf8_lossy(&img[o + 1..o + 9]);
+        let ext = String::from_utf8_lossy(&img[o + 9..o + 12]);
+        let name = name.trim_end();
+        let ext = ext.trim_end();
+        if name.is_empty() {
+            continue; // no name, no file (a directory record with nothing in it)
+        }
+        let fname = if ext.is_empty() {
+            name.to_string()
+        } else {
+            format!("{name}.{ext}")
+        };
+        if seen.insert(fname.clone()) {
+            out.push(fname);
+        }
+    }
+    Ok(out)
 }
 
 /// M6: extract the file `file` (`NAME[.TYPE]`, matched case-insensitively
