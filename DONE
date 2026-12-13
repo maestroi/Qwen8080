@@ -1,0 +1,22 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met on the current HEAD (run once, this session).
+
+No `- [!]` blocked items in PLAN.md (grep `- \[!\]` PLAN.md: no matches); no unchecked `- [ ]` increments remain, so no new items were filed.
+
+Evidence (real output, commands run once each):
+
+- Gate: `./verify.sh && echo $?` → `verify: OK`, `0` (fmt, build, clippy, full test suite green).
+- Named tests: `cargo test -p i8080-core` → all ok (incl. m2_bdos 3, m3_alu 9, m5_flags 25, m6_daa 3, m10_si_bus 8); `cargo test -p i8080-cli --test title_hud` → 1 passed.
+- Milestone evidence scripts (checks/, rc=0 each):
+  m01 PASS; m02 PASS; m03 PASS (TST8080 `CPU IS OPERATIONAL`, 651 instr/4924 cycles — GOAL crit. 1);
+  m04 PASS (8080PRE `8080 Preliminary tests complete` — crit. 2); m05 PASS (CPUTEST `CPU TESTS OK` — crit. 3);
+  m06 PASS (8080EXM `PASS! crc is:...` + `Tests complete`, release speed — crit. 4);
+  m07 PASS (asm TST8080.ASM == TST8080.COM bytes — crit. 5);
+  m08-fixed PASS (one-line error names file, line and problem; exit 1, no panic);
+  m09 PASS (games/invaders.bin built by the project's assembler; no machine code committed);
+  m10 PASS + m10_score PASS (game plays: title, status line, coin/start, move, fire, score, upright braille picture — crit. 6);
+  m11 PASS (Esc→list; q quits leaving the terminal clean);
+  m12 PASS (headless `play --headless --frames N --screenshot` + keys script — crit. 7);
+  m13 PASS (CI, release workflow, README).
+- Regression check verbatim: `echo 'sleep 2.0' | python3 checks/pty_drive.py /tmp/opencode/ux-title.txt 4 -- ./target/release/i8080 play games/invaders.bin; python3 checks/title_hud.py /tmp/opencode/ux-title.txt` → rc 0, `title_hud: PASS: the stable attract title reads 'SPACE INVADERS' (231/233 titled frames exact)`.
+
+GOAL "Done means" covered by m13 (CI on push/PR with the four test programs, v* release workflow, README).
