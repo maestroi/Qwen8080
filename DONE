@@ -1,0 +1,27 @@
+DONE — goal met: real CP/M 2.2 boots and is used in the i8080 terminal.
+
+Evidence (all run once, in this session, from /home/openloop/openloop-projects/qwen8080):
+
+- ./verify.sh -> "verify: OK" rc 0 (cargo fmt --check, build, clippy, test all clean; every
+  suite passes, including cpm02 16/16, cpm03_sysasm 7/7, cpm04_boot 4/4, cpm05_diskput 6/6,
+  cpm06 1/1 + diskget 7/7, cpm08_ls 5/5, cpm09_done 4/4, fix_backspace 3/3, fix_ed_get 2/2,
+  fix_typed_case 2/2, ed_bare_e 1/1, ux_diskget 5/5).
+- Milestone evidence scripts, each run once, all rc 0:
+  checks/cpm01.sh -> "cpm01: PASS"   (M1 old behaviour intact)
+  checks/cpm02.sh -> "cpm02: PASS"   (M2 assembler reads Digital Research source)
+  checks/cpm03.sh -> "cpm03: PASS"   (M3 mkdisk 256,256-byte image, --force rule)
+  checks/cpm04.sh -> "cpm04: PASS"   (M4 boot sign-on + A>, DIR format, NO FILE, Ctrl-C)
+  checks/cpm05.sh -> "cpm05: PASS"   (M5 TST8080 runs from the prompt: "CPU IS OPERATIONAL")
+  checks/cpm06.sh -> "cpm06: PASS"   (M6 ASM DUMP / LOAD DUMP / DUMP DUMP.COM)
+  checks/cpm07.sh -> "cpm07: PASS"   (M7 ED write survives reboot; disk get clean)
+  checks/cpm08.sh -> "cpm08: PASS"   (M8 host disk ls/put/get, one-line errors rc 1)
+  checks/cpm09.sh -> "cpm09: PASS"   (M9 CI + release workflow + README CP/M section)
+  checks/tryit.sh -> "tryit: PASS"   (TRY-IT.md guide gate)
+
+GOAL.md "Success looks like" outcomes 1-7 are each covered by the runs above (outcome 1:
+verify.sh; 2: cpm02 + cpm02.rs goldens; 3: cpm04; 4: cpm05; 5: cpm06; 6: cpm07; 7: headless
+mode inside cpm04-cpm09). M10 [ux] release play and all fix items are closed in PLAN.md with
+QA-PASS entries in NOTES.md (.git/openloop-evidence/ux/M10-1213-1712-Release-play-a-fresh-tester/01..16).
+
+ACCEPTANCE.md milestones M1-M9: all met by real output from the commands above. PLAN.md has no
+open `- [ ]` or `- [!]` items. Stopping.
