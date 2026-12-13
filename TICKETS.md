@@ -24,3 +24,6 @@ User reports from the web UI. The lead files each open `- [ ]` ticket into PLAN.
   Validate by booting CP/M and executing DIR, STAT, TST8080 and TYPE NOTE.TXT consecutively without requiring manual Backspace presses.
   
   Do not modify the CPU implementation unless evidence identifies a CPU defect.
+
+- [ ] T3 · bug · urgent · 2026-12-13 23:48
+  T2 is not fixed: typing at a normal pace in CP/M still fails. In a terminal, run i8080 boot on a fresh disk and type DIR one key at a time, like a person (about a third of a second between keys), then Enter. Every key runs as its own command: the screen shows A>D, D?, A>I, I?, A>R, R? instead of the directory. Only after pressing Backspace first does typing a command work. The T2 fix and its check sent each whole command in one go, which hides this. Done when DIR, STAT and TYPE NOTE.TXT, each typed one key at a time with a pause, run as whole commands with no Backspace press.
