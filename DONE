@@ -1,0 +1,38 @@
+# DONE — Intel 8080 emulator: all milestones met
+
+Evidence collected on HEAD d8c16f2 (working tree clean at verification time).
+
+## Final gate re-runs (this session, once each)
+
+- `./verify.sh` -> `verify: OK`, rc 0 (cargo fmt --check, build, clippy, full test suite: all test binaries ok, 0 failed; includes m2/m3/m5/m6/m7/m10/m12 core+cli tests, title_hud.rs, score_status.rs, terminal_fit.rs).
+- title-HUD regression check, verbatim:
+  `python3 checks/pty_drive.py /tmp/opencode/ux-title-final.txt 4 -- ./target/release/i8080 play games/invaders.bin; python3 checks/title_hud.py /tmp/opencode/ux-title-final.txt`
+  -> frames=239 title_frames=233, exact-match 231/233, `title_hud: PASS: the stable attract title reads 'SPACE INVADERS'`, rc 0.
+- `./checks/m13.sh` -> `m13: PASS`, rc 0 (CI covers the four test programs; release workflow on v* with CHANGELOG notes; README install/tests/asm/play/keys; tag matches Cargo.toml).
+
+## Milestones (MILESTONE-MET + checks/mNN.sh, all PASS; QA re-verified in NOTES.md)
+
+- M1: workspace i8080-core/i8080-asm/i8080-cli builds; `verify: OK`.
+- M2: embedded 8080 machine code runs, prints via BDOS CALL 5 (tests/m2_bdos.rs 3 passed; verify.sh green).
+- M3: TST8080.COM -> `CPU IS OPERATIONAL`, 651 instr / 4924 cycles (m6_counts test; M6 run: rc 0).
+- M4: 8080PRE.COM -> `8080 Preliminary tests complete`, 1061 instr / 7817 cycles.
+- M5: CPUTEST.COM -> `CPU TESTS OK`.
+- M6: 8080EXM.COM -> 25 `PASS! crc is:<hex>` lines, 0 ERROR, ends `Tests complete`, 11.957 s (release).
+- M7: `i8080 asm fixtures/TST8080.ASM` -> 1478 bytes zero-padded = TST8080.COM (1536); 704 PRN listing lines match, 0 mismatches (checks/m07.sh PASS).
+- M8: bad source -> one-line stderr naming file, line, problem; exit 1, no panic.
+- M9: games/invaders.asm builds to .bin via the project's own assembler at build time; no machine code committed (checks/m09.sh PASS).
+- M10: game plays in a real terminal at real speed; title reads 'SPACE INVADERS' (checks/title_hud.py PASS vs hardcoded reference); coin/start/move/fire/score/game-over->start observed (checks/m10.sh, m10_score.sh PASS; field_hud.py proves non-blank animating ship band in tmux captures).
+- M11: Esc game->list; Esc/q in list quits leaving the terminal as found (clean prompt, `echo ok` works; pty captures, one ESC[2J on entry only).
+- M12: headless proof `i8080 play --headless --frames N --screenshot out.png [--keys ...]`; coin->start->move->fire->score->game-over chain proven by 224x256 PNGs (checks/m12.sh PASS, 6 phases).
+- M13: CI on push/PR downloads and runs the four test programs; release workflow on v* tags; README complete; checks/m13.sh PASS.
+
+## GOAL success criteria 1-7
+
+1-4: the four CPU test verdicts above (rc 0, pass texts verbatim).
+5: assembler byte-identical (zero-padded) to TST8080.COM; PRN per-line match.
+6: game plays at real speed, tap/hold, score changes, game over -> start screen.
+7: headless runs with scripted keys and screenshots, no terminal needed.
+
+Done-means: CI green (openloop ci -> ci: green, rc 0), release workflow + CHANGELOG, README install/tests/asm/play/keys — all verified by checks/m13.sh and the [ci] regression fix.
+
+PLAN.md: no `- [!]` blocked items, no unchecked `- [ ]` items remain; every milestone closed with its check passing.
