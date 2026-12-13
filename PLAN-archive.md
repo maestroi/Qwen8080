@@ -407,3 +407,7 @@
 ## 6. Polish and exact conformance (ACCEPTANCE M9)
 
 - [x] M9 Done — CI on push and pull request builds, tests, runs clippy and fmt, downloads the four CPU test programs, boots a fresh image headless to `A>` and proves the M4–M7 outcomes; a `v*` tag publishes the linux x86_64 binary as a GitHub Release with the CHANGELOG section as notes and the tag matching the Cargo.toml version; README gains a CP/M section — make a disk, boot, the key map Ctrl-C / Backspace / Ctrl-], moving files in and out; CHANGELOG and version move to the next minor version and the release is tagged with it (check: ./checks/cpm09.sh)
+
+## 7. Release play (last item, after the last ACCEPTANCE milestone)
+
+- [x] fix: Backspace erases visibly as the README key map promises — host DEL erases the last typed char at the `A>` prompt with no stray `?` (GOAL: DEL passed as Ctrl-H, erases visibly) (check: tmux kill-session -t uxb 2>/dev/null; tmux new-session -d -s uxb -x 100 -y 40 'exec bash'; ./target/release/i8080 mkdisk --force /tmp/opencode/uxb.img; tmux send-keys -t uxb './target/release/i8080 boot /tmp/opencode/uxb.img' Enter; sleep 3; tmux send-keys -t uxb 'QQ'; sleep 1; tmux send-keys -t uxb BSpace; sleep 1; tmux capture-pane -p -t uxb | grep -q '^A>Q *$'; rc=$?; tmux kill-session -t uxb 2>/dev/null; exit $rc)
