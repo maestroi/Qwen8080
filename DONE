@@ -1,0 +1,16 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones (M1–M13) verified met.
+
+Evidence (each check run once, on HEAD d126c7c, tree clean, 2026-12-13T03:53Z):
+
+- ./verify.sh -> "verify: OK" rc 0 (M1): cargo fmt --check, build, clippy and the full test suite green. Named tests inside it that prove the criteria:
+  - m2_bdos (3 passed) — M2: embedded machine code prints via BDOS CALL 5.
+  - m3_cpm + m6_counts (2+2 passed) — M3/M4: TST8080 651 instructions / 4924 cycles; 8080PRE 1061 / 7817; CPUTEST verdict text (GOAL L12–14).
+  - m7_tst8080 (6 passed) + m7_cli asm_tst8080_matches_com — M7: assembled TST8080.ASM matches TST8080.COM bytes and TST8080.PRN per line (GOAL L16).
+  - bad_number (4 passed) — M8: one-line error naming file, line and problem, exit 1.
+  - m9_game_build (3 passed) — M9: games/invaders.asm builds to .bin via the project's own assembler; no .bin committed.
+  - m10_machine/m10_play/m10_render/m10_score_display/coin_credit/title_hud — M10: coin/start, upright 224x256 braille picture, fleet marches, hits change score, attract title reads SPACE INVADERS against a hardcoded reference; status line per GOAL L8.
+  - m10_list/m10_list_return + bare_cpm — M11: Esc from the game hands back a clean list; clean quit leaves the shell usable.
+  - m12_headless (8 passed) — M12: `play --headless --frames N --screenshot out.png [--keys keys.txt]` proves coin→start→move→fire→score→game-over without a terminal (GOAL L18).
+- Evidence scripts, all rc 0 this session: checks/m01.sh … m07.sh PASS; checks/m08-fixed.sh PASS ("m08-fix: PASS: one-line error names file, line and problem; exit 1" — the corrected M8 check per PLAN.md's documented m08.sh exception); checks/m09.sh, m10.sh, m10_score.sh ("score_hud: PASS"), m11.sh, m12.sh, m13.sh PASS. M13: .github/workflows/ci.yml + release.yml and README verified by checks/m13.sh.
+- GOAL.md criteria 1–4 (the four CP/M test programs) proven by m03–m06 PASS plus the m6_counts instruction/cycle tests; criterion 5 by m07; criteria 6–7 by m10/m10_score/m12.
+- Repeated QA-PASS entries in NOTES.md (L3–L42) corroborate the same HEAD state; the garbled duplicated `- [x]` regression lines in PLAN.md are the known extraction artifact per DIRECTION's standing ruling — no work items outstanding, none filed.
