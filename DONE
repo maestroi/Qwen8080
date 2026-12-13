@@ -1,0 +1,21 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met by cheap check runs on 2026-12-13 (no unchecked or `- [!]` items remained in PLAN.md; the garbled duplicated `- [x]` title-hud regression lines are the known loop extraction artifact per DIRECTION's standing ruling and were left unedited).
+
+Commands run once each, in /home/openloop/openloop-projects/qwen8080:
+
+- `./verify.sh` → rc 0, output ends `verify: OK` (M1 gate: fmt/build/clippy/workspace tests all green).
+- `cargo test -p i8080-cli --test title_hud` → rc 0 (hardcoded readable "SPACE INVADERS" reference test).
+- `sh checks/m01.sh` → rc 0, `m01: PASS` (M1)
+- `sh checks/m02.sh` → rc 0, `m02: PASS` (M2 BDOS execution test)
+- `sh checks/m03.sh` → rc 0, `m03: PASS` (GOAL 1: TST8080 `CPU IS OPERATIONAL`, 651 instr / 4924 cycles)
+- `sh checks/m04.sh` → rc 0, `m04: PASS` (GOAL 2: 8080PRE `8080 Preliminary tests complete`)
+- `sh checks/m05.sh` → rc 0, `m05: PASS` (GOAL 3: CPUTEST `CPU TESTS OK`)
+- `sh checks/m06.sh` → rc 0, `m06: PASS` (GOAL 4: 8080EXM `PASS! crc is:` lines, `Tests complete`, minutes not hours)
+- `sh checks/m07.sh` → rc 0, `m07: PASS` (GOAL 5: assembled TST8080.ASM zero-padded == TST8080.COM byte-for-byte; 704 PRN lines match)
+- `sh checks/m08-fixed.sh` → rc 0, `m08-fix: PASS: one-line error names file, line and problem; exit 1` (M8). Note: `checks/m08.sh` rc 1 is the documented known-bad script (expects the error to name line 2 while its bad token sits on line 3; the product correctly reports line 3) — M8 was closed on the corrected inline check per PLAN.md L11 and CHECKS.md, not an unmet milestone.
+- `sh checks/m09.sh` → rc 0, `m09: PASS` (M9: games/invaders.asm builds via the project's own assembler; no machine code committed)
+- `sh checks/m10.sh` → rc 0, `m10: PASS` and `sh checks/m10_score.sh` → rc 0, `score_hud: PASS ... m10_score: PASS` (M10/GOAL 6: real terminal play — status line, coins, start, moves, fire, score HUD changes; picture upright via braille)
+- `sh checks/m11.sh` → rc 0, `m11: PASS` (M11/GOAL: Esc→list, q quits, terminal restored exactly)
+- `sh checks/m12.sh` → rc 0, `m12: PASS` (GOAL 7: headless `play --headless --frames N --screenshot` chain — attract → coin+start → move → fire → score → game over, PNGs read back by the independent stdlib reader)
+- `sh checks/m13.sh` → rc 0, `m13: PASS` (GOAL Done-means: CI on push/PR building/testing/clippy/fmt + cpu-tests job running the four programs; v* tag release workflow with CHANGELOG notes; README install/tests/asm/play/keys; tag v0.1.0 matches Cargo.toml)
+
+Evidence: .git/openloop-evidence/m01.txt … m13.txt, title_hud.txt, and per-run logs in /tmp/opencode/{verify,titlehud-test,m01..m13}.log. Every ACCEPTANCE milestone M1–M13 and every GOAL success criterion has a passing ground-truth check from this run.
