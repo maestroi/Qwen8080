@@ -101,3 +101,6 @@ fix: regression [ci] — CI's verify.sh step died because the pty-based tests (l
 $ /home/openloop/.local/bin/openloop ci; echo rc=$?
 ci: green
 rc=0
+fix: score/credits mirrored as ASCII on the status line (100x40 visibility) — draw_game reads SCORE (0x202D/0x202E, display-capped 9999) and CREDIT (0x2003) from the game's RAM and prints them ahead of the keys line, truncated to the terminal width; the discarded orphaned work b03ee52 restored per the lead's ruling (no re-implementation). TDD: i8080-cli/tests/score_status.rs red on the pre-fix binary ("no three consecutive ASCII digits on the 100x40 screen"), green after; the mirror tracks hits (probe: 6 Space shots moved SCORE 0000 -> 0010).
+$ tmux kill-session -t sc 2>/dev/null; tmux new-session -d -s sc -x 100 -y 40 './target/release/i8080 play games/invaders.bin'; sleep 1; tmux send-keys -t sc c; sleep 0.3; tmux send-keys -t sc 1; sleep 2; tmux capture-pane -p -t sc > /tmp/opencode/ux-score.txt; tmux kill-session -t sc; grep -Eq '[0-9]{3}' /tmp/opencode/ux-score.txt; echo rc=$?
+rc=0 (capture status line "SCORE 0000  CREDIT 0"; ./verify.sh -> verify: OK; evidence .git/openloop-evidence/ux-score.txt)
