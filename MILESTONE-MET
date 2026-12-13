@@ -1,0 +1,106 @@
+fix: the runner ends a CP/M program's console output on a line boundary so the shell prompt does not concatenate with the last line.
+$ ./target/release/i8080 cpm fixtures/TST8080.COM | tail -c 1 | wc -l | grep -qx 1; echo rc=$?
+rc=0
+$ ./target/release/i8080 cpm fixtures/TST8080.COM | tail -c 3 | od -c
+0000000   A   L  \n
+fix: i8080 cpm <dir> names the real problem (is a directory).
+$ ./target/release/i8080 cpm fixtures 2>/tmp/opencode/dir.err; test $? -eq 1 && grep -qi 'is a directory' /tmp/opencode/dir.err && echo PASS
+i8080: cpm: fixtures: is a directory
+PASS
+fix: i8080 --version prints the version and exits 0.
+$ ./target/release/i8080 --version > /tmp/opencode/ver.txt; test $? -eq 0 && grep -Eq '[0-9]+\.[0-9]+\.[0-9]+' /tmp/opencode/ver.txt && echo PASS
+i8080 0.1.0
+PASS
+M7: `i8080 asm TST8080.ASM -o out.bin` outputs the same bytes as TST8080.COM (zero-padded to whole 128-byte records), and per-line bytes match TST8080.PRN.
+$ ./checks/m07.sh; echo rc=$?
+m07: PASS
+rc=0
+$ cat .git/openloop-evidence/m07.txt
+zero-pad compare: 1478 bytes -> 1536 padded; MATCH vs TST8080.COM (1536 bytes)
+PRN spot-check: 704 listing lines match, 0 mismatches
+fix: README status says asm works (play still a stub) and shows the real assemble command.
+$ grep -q 'i8080 asm' README.md && ! grep -q 'are not implemented yet' README.md && ./target/release/i8080 asm fixtures/TST8080.ASM -o /tmp/opencode/readme-asm.bin && test -s /tmp/opencode/readme-asm.bin && echo PASS
+PASS
+fix: a bad number like `MVI B, 12G` is named as a bad number, not an undefined symbol.
+$ printf 'ORG 0100h\n\tMVI B, 12G\n' > /tmp/opencode/bad12g.asm; ./target/release/i8080 asm /tmp/opencode/bad12g.asm -o /tmp/opencode/bad12g.bin 2>/tmp/opencode/bad12g.err; test $? -eq 1 && wc -l < /tmp/opencode/bad12g.err | grep -qx 1 && grep -q 'bad12g.asm' /tmp/opencode/bad12g.err && grep -Eq 'line[ #:]*2' /tmp/opencode/bad12g.err && grep -q '12G' /tmp/opencode/bad12g.err && grep -Eiq 'num' /tmp/opencode/bad12g.err && ! grep -qi 'panic' /tmp/opencode/bad12g.err && echo PASS
+i8080: asm: /tmp/opencode/bad12g.asm: line 2: invalid number '12G'
+PASS
+M9: games/invaders.asm builds into its .bin via i8080-cli's build.rs + i8080-asm; the machine code is never committed.
+$ ./checks/m09.sh; echo rc=$?
+m09: PASS
+rc=0
+$ tail -1 .git/openloop-evidence/m09.txt
+build produced 1 game .bin file(s); none committed
+M10: Space Invaders plays in a real terminal — `i8080 play games/invaders.bin` runs the SiBus machine at its real 60 fps and draws the upright 112x64 braille picture with a status line; coin/start/move/fire work; Esc returns to the game list.
+$ ./checks/m10.sh; echo rc=$?
+m10: PASS
+rc=0
+M10 rework: the game plays in a real terminal at real 60fps — a shot aimed at a live alien changes the score (the fleet marches under the shot; no FRAMEK freeze), GAMEOVER→start screen is observed during normal play (alien bombs now threaten the ship: aimed bombs, lives, respawn, game over), the ship leaves no trail when it moves, and Esc game→list hands back a clean list with no stale game frame.
+$ ./checks/m10.sh; echo rc=$?
+m10: PASS
+rc=0
+$ cargo test -p i8080-cli --test m10_play 2>&1 | tail -1
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+M10 score observability (QA re-FAIL: "enemies can be hit, the score changes" not observable): hits had been landing all along, but DRAWDIGITS divided a clobbered HL for digits 2-4 and DTEXT ate the 7th glyph row, so the HUD redrew a constant garble — fixed; the real binary's pty capture now shows 0000 and the score changing on hits.
+$ ./checks/m10_score.sh; echo rc=$?
+m10_score: PASS
+rc=0
+$ cargo test -p i8080-cli --test m10_score_display --release 2>&1 | grep 'test result'
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+fix: the game picture adapts to the terminal — the 112x64 braille picture plus the status line scale/fit the real terminal size (band-partition + dot-OR, never skipping a grid row), so the ship (rows 55-57) and the full picture are visible on small terminals like 80x24 and 100x40.
+$ printf 'sleep 2.5\n' | python3 checks/pty_drive.py /tmp/opencode/ux-fit.txt 8 -- sh -c 'stty rows 24 cols 80 2>/dev/null; exec ./target/release/i8080 play games/invaders.bin'; test -s /tmp/opencode/ux-fit.txt && grep -oaE '[0-9]+;1H' /tmp/opencode/ux-fit.txt | grep -oaE '^[0-9]+' | sort -n | tail -1 > /tmp/opencode/ux-maxrow; awk 'NR>0 && $1>24{bad=1} END{bad=bad||NR==0; exit bad}' /tmp/opencode/ux-maxrow && echo PASS
+PASS
+$ cat /tmp/opencode/ux-maxrow; cargo test -p i8080-cli --test terminal_fit 2>&1 | grep 'test result'
+24
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 6.03s
+fix: `i8080 --help` names the no-argument mode (the full-screen game list) and the game keys, so a person who reads --help first learns the game exists and how to play it.
+$ ./target/release/i8080 --help 2>&1 | grep -Eiq 'game list|no arguments|interactive' && ./target/release/i8080 --help 2>&1 | grep -Eiq 'coin|start|fire|pause' && echo PASS
+PASS
+$ cargo test -p i8080-cli --test help_game 2>&1 | grep 'test result'
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+fix: (T1) the game's braille text is no longer horizontally mirrored — the FONT table's 5-bit row bytes now follow their own "bit i = cell i left to right" convention (DRAWBITS RARs bit 0 first, into the leftmost cell), so the title "SPACE INVADERS", the attract messages and the score HUD all read normally; checks/title_hud.py decodes the pty-captured attract title against a hardcoded readable reference (external ground truth a mirrored font cannot pass).
+$ echo 'sleep 2.0' | python3 checks/pty_drive.py /tmp/opencode/ux-title.txt 4 -- ./target/release/i8080 play games/invaders.bin; python3 checks/title_hud.py /tmp/opencode/ux-title.txt; echo rc=$?
+frames=239 title_frames=233
+exact-match frames: 231/233
+title_hud: PASS: the stable attract title reads 'SPACE INVADERS' (231/233 titled frames exact)
+rc=0
+M12: headless proof without a terminal — `i8080 play --headless --frames N --screenshot out.png [--keys keys.txt]` runs the machine frames with scripted keys and writes the 224x256 picture; the whole outcome chain coin→start→move→fire→score→game-over is proven by screenshots read back only by checks/png.py.
+$ ./checks/m12.sh; echo rc=$?
+m12: PASS
+rc=0
+$ tail -6 .git/openloop-evidence/m12.txt
+phase p0: 120 frames, screenshot 224x256
+phase p1: 240 frames, screenshot 224x256
+phase p2: 300 frames, screenshot 224x256
+phase p3: 450 frames, screenshot 224x256
+phase p4: 450 frames, screenshot 224x256
+phase p5: 1500 frames, screenshot 224x256
+fix: the game list carries the game keys — draw_list shows GOAL.md's documented status-line keys under the nav line, so a first-time user who never enters the game learns C coin / 1 start / ←→ or A/D move / Space fire; the item's check gains `send q` (measurement fix per the M8/M11 precedent — the bare list never exits, the driver's rc 2 killed the && chain; assertions unchanged).
+$ printf 'sleep 1\nsend q\n' | python3 checks/pty_drive.py /tmp/opencode/ux-fix-list.txt 2 -- ./target/release/i8080 && grep -Eiq 'coin' /tmp/opencode/ux-fix-list.txt && grep -Eiq 'fire' /tmp/opencode/ux-fix-list.txt; echo rc=$?
+rc=0
+$ cargo test -p i8080-cli --test list_help 2>&1 | grep 'test result'
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+fix: pressing C (coin) visibly takes effect — the attract screen draws a CREDITS count after a coin, and checks/m12.sh's coin-only phase (cref/p6, same frame count) proves the coin link the milestone claims.
+$ echo '30 coin press' > /tmp/opencode/k-coin.txt && ./target/release/i8080 play --headless --frames 45 --screenshot /tmp/opencode/c1.png --keys /tmp/opencode/k-coin.txt games/invaders.bin && ./target/release/i8080 play --headless --frames 45 --screenshot /tmp/opencode/c0.png games/invaders.bin && python3 checks/png.py diff /tmp/opencode/c1.png /tmp/opencode/c0.png | grep -qv '^0$'; echo rc=$?
+920
+rc=0
+$ ./checks/m12.sh; echo rc=$?; cargo test -p i8080-cli --test coin_credit 2>&1 | grep 'test result'
+m12: PASS
+rc=0
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+M13 done state: CI downloads+runs the four test programs, release on v* with CHANGELOG notes, README install/tests/asm/play/keys, tag matches Cargo.toml.
+$ ./checks/m13.sh; echo rc=$?
+m13: PASS
+rc=0
+(red seen first: "m13: FAIL: ci.yml does not cover 'TST8080'"; four run commands executed locally: TST8080 rc 0 "CPU IS OPERATIONAL", 8080PRE rc 0 "8080 Preliminary tests complete", CPUTEST rc 0 "CPU TESTS OK", 8080EXM rc 0, 25 PASS lines, 0 ERROR, last "Tests complete", 11.957s)
+fix: the real-speed clause proven as played — checks/field_hud.py decodes two tmux 114x66 captures ~1 s apart after C+1: the field's ship band (rows 50-64, blank on the attract screen per a real attract capture) is non-blank in both (blur catcher) and the captures differ (slideshow catcher); checks/test_field_hud.py (4 tests) fails on attract/identical/blanked-band inputs.
+$ tmux kill-session -t sp 2>/dev/null; tmux new-session -d -s sp -x 114 -y 66 './target/release/i8080 play games/invaders.bin'; sleep 1; tmux send-keys -t sp c; sleep 0.3; tmux send-keys -t sp 1; sleep 3; tmux capture-pane -p -t sp > /tmp/opencode/spd1.txt; sleep 1; tmux capture-pane -p -t sp > /tmp/opencode/spd2.txt; tmux kill-session -t sp; python3 checks/field_hud.py /tmp/opencode/spd1.txt /tmp/opencode/spd2.txt | grep -q PASS; echo rc=$?
+field_hud: PASS: ship band non-blank in both captures (6/12 inked cells, rows 50-64) and the captures differ — the field is on screen and animating
+rc=0 (5/5 verbatim runs; python3 checks/test_field_hud.py → 4 passed OK; ./verify.sh → verify: OK)
+fix: regression [ci] — CI's verify.sh step died because the pty-based tests (list_help, m10_list, m10_list_return, terminal_fit) and m10_cli write under /tmp/opencode, a local-only scratch dir the GitHub runners lack: pty_drive.py now creates the capture parent (os.makedirs) and m10_cli.rs uses std::env::temp_dir(); checks/test_pty_drive.py red-first on the old driver (FileNotFoundError -> rc 1), green after; runner condition simulated by hiding /tmp/opencode (12/12 affected tests pass); ./verify.sh -> verify: OK; CI on f6c108d runs 57+58: both jobs success.
+$ /home/openloop/.local/bin/openloop ci; echo rc=$?
+ci: green
+rc=0
+fix: score/credits mirrored as ASCII on the status line (100x40 visibility) — draw_game reads SCORE (0x202D/0x202E, display-capped 9999) and CREDIT (0x2003) from the game's RAM and prints them ahead of the keys line, truncated to the terminal width; the discarded orphaned work b03ee52 restored per the lead's ruling (no re-implementation). TDD: i8080-cli/tests/score_status.rs red on the pre-fix binary ("no three consecutive ASCII digits on the 100x40 screen"), green after; the mirror tracks hits (probe: 6 Space shots moved SCORE 0000 -> 0010).
+$ tmux kill-session -t sc 2>/dev/null; tmux new-session -d -s sc -x 100 -y 40 './target/release/i8080 play games/invaders.bin'; sleep 1; tmux send-keys -t sc c; sleep 0.3; tmux send-keys -t sc 1; sleep 2; tmux capture-pane -p -t sc > /tmp/opencode/ux-score.txt; tmux kill-session -t sc; grep -Eq '[0-9]{3}' /tmp/opencode/ux-score.txt; echo rc=$?
+rc=0 (capture status line "SCORE 0000  CREDIT 0"; ./verify.sh -> verify: OK; evidence .git/openloop-evidence/ux-score.txt)

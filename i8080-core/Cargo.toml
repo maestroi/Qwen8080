@@ -1,0 +1,7 @@
+[package]
+name = "i8080-core"
+version.workspace = true
+edition.workspace = true
+description = "Intel 8080 CPU and machine buses (CP/M BDOS, Space Invaders hardware). No I/O, no CLI."
+
+[dependencies]

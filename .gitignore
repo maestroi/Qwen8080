@@ -1,0 +1,22 @@
+# openloop: build output, caches and debug dumps never belong in git
+/target/
+**/*.rs.bk
+node_modules/
+__pycache__/
+*.pyc
+*.o
+*.so
+*.dylib
+*.dll
+*.exe
+*.rlib
+*.rmeta
+*.profraw
+*.dmp
+core
+.DS_Store
+/target
+/fixtures/
+# M9: game machine code is build output (i8080-cli build.rs -> OUT_DIR),
+# never committed; this guards a hand-run `i8080 asm` into games/ too.
+games/*.bin

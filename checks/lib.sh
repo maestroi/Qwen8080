@@ -1,0 +1,33 @@
+# Shared helpers for checks/mNN.sh (sourced, not run directly).
+# Each milestone script: sets MILE, fetches its fixtures, runs the real
+# product command, writes evidence to .git/openloop-evidence/mNN.*, and
+# prints "mNN: PASS" or "mNN: FAIL: why" (exit 0/1).
+
+REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
+FIXTURES=$REPO_DIR/fixtures
+EVIDENCE=$(git -C "$REPO_DIR" rev-parse --absolute-git-dir)/openloop-evidence
+mkdir -p "$FIXTURES" "$EVIDENCE"
+
+# fetch_fixture NAME URL — cached in the gitignored fixtures/ dir; echoes path.
+# URLs come from REFERENCES.md; fixtures are test data, never executables.
+fetch_fixture() {
+	dest=$FIXTURES/$1
+	if [ ! -s "$dest" ]; then
+		curl -fsSL --retry 2 --max-time 300 -o "$dest.part" "$2" \
+			&& mv "$dest.part" "$dest" \
+			|| { rm -f "$dest.part"; return 1; }
+	fi
+	printf '%s\n' "$dest"
+}
+
+# evidence_file NAME — path of this check's evidence file (overwritten each run).
+evidence_file() { printf '%s\n' "$EVIDENCE/$1"; }
+
+pass() { printf '%s: PASS\n' "$MILE"; exit 0; }
+fail() { printf '%s: FAIL: %s\n' "$MILE" "$1"; exit 1; }
+
+# run_cli ARGS... — the real product command (quiet so cargo noise cannot
+# pollute output-line-count checks); stdout+stderr captured by the caller.
+run_cli() {
+	( cd "$REPO_DIR" && exec cargo run -q -p i8080-cli --release -- "$@" )
+}

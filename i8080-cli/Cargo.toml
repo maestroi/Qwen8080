@@ -1,0 +1,17 @@
+[package]
+name = "i8080-cli"
+version.workspace = true
+edition.workspace = true
+description = "The i8080 binary: CP/M runner, assembler front end, Space Invaders game TUI."
+
+[[bin]]
+name = "i8080"
+path = "src/main.rs"
+
+[dependencies]
+i8080-core = { path = "../i8080-core" }
+i8080-asm = { path = "../i8080-asm" }
+crossterm = "0.29"
+
+[build-dependencies]
+i8080-asm = { path = "../i8080-asm" }
