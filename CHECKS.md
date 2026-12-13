@@ -2,7 +2,17 @@
 
 Ground-truth checks that pass right now. A later regression should flip one of these.
 
-Note (2026-12-13, CP/M goal phase): the (M1)–(M13) tags below name milestones of the ARCHIVED pre-CP/M plan (PLAN-archive.md); all of these checks now serve the new plan's M1 "old behaviour intact" clause — do not renumber them and do not refile them as new-plan milestones. The new plan's own gates are `checks/cpm01.sh`…`cpm09.sh` (not created yet — that is the plan's [checks] item); they, not these, gate new M2–M9.
+Note (2026-12-13, CP/M goal phase): the (M1)–(M13) tags below name milestones of the ARCHIVED pre-CP/M plan (PLAN-archive.md); all of these checks now serve the new plan's M1 "old behaviour intact" clause — do not renumber them and do not refile them as new-plan milestones. The new plan's own gates are `checks/cpm01.sh`…`cpm09.sh` (created 2026-12-13; lead run #14 re-ran all nine plus `./verify.sh` green once each at 3a0ade0); they, not these, gate new M2–M9.
+
+- **cpm01** (M1): `./checks/cpm01.sh` — exit 0, `cpm01: PASS`; old behaviour intact — the gate is green and the reference TST8080.COM still prints "CPU IS OPERATIONAL".
+- **cpm02** (M2): `./checks/cpm02.sh` — exit 0, `cpm02: PASS`; the assembler reads Digital Research source — TST8080.ASM byte-identical to TST8080.COM over the output length, and DUMP.ASM matches DUMP.COM's ruled-reachable ground truth (first 275 bytes, 343-byte output, DS region zeros).
+- **cpm03** (M3): `./checks/cpm03.sh` — exit 0, `cpm03: PASS`; `mkdisk` writes a bootable 256,256-byte image, rerun without `--force` is a one-line error rc 1, never overwrites.
+- **cpm04** (M4): `./checks/cpm04.sh` — exit 0, `cpm04: PASS`; boot shows the one-line sign-on then `A>`, `DIR` in CP/M's format, `TYPE` missing file → `NO FILE`, Ctrl-C warm boot, Ctrl-] leaves the terminal exactly as it was.
+- **cpm05** (M5): `./checks/cpm05.sh` — exit 0, `cpm05: PASS`; TST8080 from `A>` prints "CPU IS OPERATIONAL" and returns to `A>`; 8080EXM prints "PASS!" per group and ends "Tests complete".
+- **cpm06** (M6): `./checks/cpm06.sh` — exit 0, `cpm06: PASS`; `ASM DUMP`, `LOAD DUMP`, `DUMP DUMP.COM` at the prompt; the produced DUMP matches the shipped one per M2's ruled truth.
+- **cpm07** (M7): `./checks/cpm07.sh` — exit 0, `cpm07: PASS`; an ED write survives quit and reboot (`TYPE` shows the line), `disk get` gives the same text on the host, a killed emulator loses nothing already written.
+- **cpm08** (M8): `./checks/cpm08.sh` — exit 0, `cpm08: PASS`; `disk ls` on a fresh and a real 22srcimg image, put/get without booting, missing/invalid file one-line error rc 1, no panic.
+- **cpm09** (M9): `./checks/cpm09.sh` — exit 0, `cpm09: PASS`; CI on push/PR (build, tests, clippy, fmt, four CPU programs, headless boot proving M4–M7), a `v*` tag publishes the release with the CHANGELOG section and the tag matching Cargo.toml, README's CP/M section present.
 
 - **verify-gate** (M1): `./verify.sh && echo $?` — exit 0, output ends `verify: OK` then `0`; proves fmt/build/clippy/workspace tests all pass (M1 done, QA-passed; re-run after every increment).
 - **core-tests** (M2): `cargo test -p i8080-core` — exit 0; was WEAK at M1 (only 3 skeleton tests, nothing executed). M2 adds the real execution test below, so this now includes it.
