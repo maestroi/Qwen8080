@@ -264,12 +264,16 @@ sectran:	xchg		;HL=.trans (the DPH's table, DE)
 ;	and allocation vectors (RAM; BDOS fills them at disk reset)
 dirbf:	ds	128		;directory buffer (one record)
 dmav:	ds	2		;the dma address setdma last received
-chk00:	ds	4		;checksum vector, drive 0
+;	the check vectors are chksiz (16) bytes each — one checksum per
+;	directory record (CBIOS.ASM reserves ds 16): initialize's read$dir
+;	tails into `checksum` with C=true and stores .check(drec) for every
+;	record, so a 4-byte vector would spill into the allocation vector
+chk00:	ds	16		;checksum vector, drive 0
 all00:	ds	31		;allocation vector, drive 0
-chk01:	ds	4
+chk01:	ds	16
 all01:	ds	31
-chk02:	ds	4
+chk02:	ds	16
 all02:	ds	31
-chk03:	ds	4
+chk03:	ds	16
 all03:	ds	31
 	end

@@ -1,5 +1,7 @@
 //! M5: `i8080 disk put <img> <file>...` — store host files in a CP/M 2.2
-//! image so they run from the A> prompt (ACCEPTANCE.md M5). The layout is
+//! image so they run from the A> prompt (ACCEPTANCE.md M5); M6 adds
+//! `disk get <img> <file> [-o out]`, the inverse (the M6 gate pulls the
+//! produced DUMP.COM off the image with it). The layout is
 //! the one mkdisk.rs writes and every reference agrees on (DRI OS3BDOS
 //! entry constants, the real 22srcimg disks, checks/cpm03_image.py): the
 //! directory lives at track 2 stored skewed like all data, entry i at
@@ -44,20 +46,17 @@ fn entry_off(i: usize) -> usize {
 
 /// Split a host file name into the CP/M name (space-padded to 8) and type
 /// (space-padded to 3), uppercased — the way CP/M itself reads `NAME.EXT`.
-fn name_type(path: &Path) -> Result<([u8; 8], [u8; 3]), String> {
+fn name_type(op: &str, path: &Path) -> Result<([u8; 8], [u8; 3]), String> {
     let file = path
         .file_name()
         .and_then(|s| s.to_str())
-        .ok_or_else(|| format!("i8080: disk put: {}: not a file name", path.display()))?;
+        .ok_or_else(|| format!("i8080: {op}: {}: not a file name", path.display()))?;
     let (name, ext) = match file.split_once('.') {
         Some((n, e)) => (n, e),
         None => (file, ""),
     };
     if name.is_empty() {
-        return Err(format!(
-            "i8080: disk put: {}: empty file name",
-            path.display()
-        ));
+        return Err(format!("i8080: {op}: {}: empty file name", path.display()));
     }
     // zip stops at the shorter side: pad short names, truncate long ones.
     let mut nm = [b' '; 8];
@@ -101,7 +100,7 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
     for f in files {
         let data =
             std::fs::read(f).map_err(|e| format!("i8080: disk put: {}: {e}", f.display()))?;
-        let (name, ext) = name_type(f)?;
+        let (name, ext) = name_type("disk put", f)?;
         if data.len() > MAX_ONE_EXTENT {
             return Err(format!(
                 "i8080: disk put: {}: {} bytes — more than one extent ({}), not supported",
@@ -164,4 +163,54 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
         }
     }
     std::fs::write(image, img).map_err(|e| format!("i8080: disk put: {}: {e}", image.display()))
+}
+
+/// M6: extract the file `file` (`NAME[.TYPE]`, matched case-insensitively
+/// against the directory) from the image `image` back to the host. Without
+/// `out` the normalized `NAME.TYPE` is written in the current directory.
+/// The entry's record count and block map read the records back through the
+/// same skew put_files wrote them with; the output is record-aligned
+/// (rc*128 bytes — the last record carries CP/M's zero padding). Every
+/// failure is a single-line Err; the image is never modified.
+pub fn get_file(image: &Path, file: &Path, out: Option<&Path>) -> Result<(), String> {
+    let img =
+        std::fs::read(image).map_err(|e| format!("i8080: disk get: {}: {e}", image.display()))?;
+    if img.len() != IMAGE_SIZE {
+        return Err(format!(
+            "i8080: disk get: {}: {} bytes — not a {}-byte CP/M image (see i8080 mkdisk)",
+            image.display(),
+            img.len(),
+            IMAGE_SIZE
+        ));
+    }
+    let (name, ext) = name_type("disk get", file)?;
+    let i = (0..64)
+        .find(|i| {
+            let o = entry_off(*i);
+            img[o] != 0xE5 && img[o + 1..o + 9] == name[..] && img[o + 9..o + 12] == ext[..]
+        })
+        .ok_or_else(|| format!("i8080: disk get: {}: not in the image", file.display()))?;
+    let o = entry_off(i);
+    let rc = img[o + 15] as usize;
+    let map = &img[o + 16..o + 32];
+    let mut data = vec![0u8; rc * SECS];
+    for (j, byte) in data.iter_mut().enumerate() {
+        // Same arecord formula as put_files: block map[j/1024] holds the
+        // (j%1024)-th byte's record, at track 2+r/26 logical r%26.
+        let off = data_off(map[j / (8 * SECS)] as usize * 8 + (j % (8 * SECS)) / SECS) + j % SECS;
+        *byte = img[off];
+    }
+    let default = {
+        let n = std::str::from_utf8(&name).unwrap().trim_end().to_string();
+        let e = std::str::from_utf8(&ext).unwrap().trim_end();
+        if e.is_empty() {
+            n
+        } else {
+            format!("{n}.{e}")
+        }
+    };
+    let out = out
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| std::path::PathBuf::from(&default));
+    std::fs::write(&out, data).map_err(|e| format!("i8080: disk get: {}: {e}", out.display()))
 }

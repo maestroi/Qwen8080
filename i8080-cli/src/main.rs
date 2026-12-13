@@ -92,6 +92,7 @@ fn usage_text() -> String {
     s.push_str("  cpm <file.com>                run a CP/M program\n");
     s.push_str("  mkdisk [--force] <img>        write a CP/M 2.2 system disk image\n");
     s.push_str("  disk put <img> <file>...      store host files in a CP/M disk image\n");
+    s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image\n");
     s.push_str("  boot [--headless --keys keys.txt --until 'A>'] <img> [b.img]\n");
     s.push_str("             boot a CP/M 2.2 disk image and work at its A> prompt\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
@@ -131,18 +132,34 @@ fn run_mkdisk(path: &str, force: bool) -> ExitCode {
     }
 }
 
-/// `disk put <img> <file>...`: store host files in a CP/M image (M5). Every
-/// failure path is a single line on stderr and exit 1; success is silent.
+/// `disk put <img> <file>...` / `disk get <img> <file> [-o out]`: move files
+/// between the host and a CP/M image (M5/M6). Every failure path is a single
+/// line on stderr and exit 1; success is silent.
 fn run_disk(args: &[&str]) -> ExitCode {
-    let (img, files) = match args {
-        ["put", img, files @ ..] if !files.is_empty() => (*img, files),
-        _ => {
-            eprintln!("i8080: disk: expected 'put <img> <file>...' (see i8080 --help)");
-            return ExitCode::FAILURE;
+    match args {
+        ["put", img, files @ ..] if !files.is_empty() => {
+            let paths: Vec<&std::path::Path> = files.iter().map(std::path::Path::new).collect();
+            match i8080_cli::disk::put_files(std::path::Path::new(img), &paths) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(why) => {
+                    eprintln!("{why}");
+                    ExitCode::FAILURE
+                }
+            }
         }
-    };
-    let paths: Vec<&std::path::Path> = files.iter().map(std::path::Path::new).collect();
-    match i8080_cli::disk::put_files(std::path::Path::new(img), &paths) {
+        ["get", img, file, "-o", out] => run_disk_get(img, file, Some(out)),
+        ["get", img, file] => run_disk_get(img, file, None),
+        _ => {
+            eprintln!("i8080: disk: expected 'put <img> <file>...' or 'get <img> <file> [-o out]' (see i8080 --help)");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `disk get <img> <file> [-o out]`: extract one file from a CP/M image (M6).
+fn run_disk_get(img: &str, file: &str, out: Option<&str>) -> ExitCode {
+    let out = out.map(std::path::Path::new);
+    match i8080_cli::disk::get_file(std::path::Path::new(img), std::path::Path::new(file), out) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("{why}");
