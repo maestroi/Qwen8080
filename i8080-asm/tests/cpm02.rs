@@ -227,13 +227,17 @@ fn source_ends_at_first_ctrl_z() {
 
 #[test]
 fn dump_asm_matches_dump_com_prefix() {
-    // cpm2-plm.zip's DUMP.COM carries 237 bytes beyond what its DUMP.ASM
-    // can generate (the zip's pair is internally inconsistent: DUMP.COM
-    // encodes IBP=0213 itself, yet has content where DUMP.ASM's DS block
-    // must be zeros; cpm22-b.zip's DUMP.ASM is corrupt in the archive).
-    // The verified ground truth is the first 275 bytes — every instruction
-    // and both messages — which this asserts; the whole-file compare stays
-    // in checks/cpm02.sh (red until the fixture question is resolved).
+    // The zip's DUMP.COM is internally inconsistent: its bytes 276..512
+    // (file offset 0x113, starting with EA — an undefined 8080 opcode —
+    // and referencing TPA addresses outside the file) are content no
+    // assembly of DUMP.ASM can produce; that region is the source's
+    // IBP/OLDSP/DS 64, which DS must fill with zeros (PLAN M2 ruling,
+    // NOTES.md 2026-12-13). The reachable ground truth: the first 275
+    // bytes — every instruction + both messages, layout forced by
+    // DUMP.COM's own STA/LDA IBP=0213, SHLD OLDSP=0215 and LXI
+    // SP,STKTOP=0257 encodings — plus the source-determined length
+    // (275 + DS 68 = 343) and the DS region's zeros; checks/cpm02.sh
+    // asserts the same against the zip's own files.
     let (Some(asm), Some(com)) = (fixture("cpm2-plm/DUMP.ASM"), fixture("cpm2-plm/DUMP.COM"))
     else {
         eprintln!("fixtures not fetched — skipping");
@@ -253,6 +257,17 @@ fn dump_asm_matches_dump_com_prefix() {
         &bytes[..verified],
         &com[..verified],
         "bytes differ from DUMP.COM over the verified prefix"
+    );
+    assert_eq!(
+        bytes.len(),
+        343,
+        "output {} bytes, want 343 (code+messages 275 + DS 68, STKTOP=0257)",
+        bytes.len()
+    );
+    assert!(
+        bytes[verified..].iter().all(|&b| b == 0),
+        "DS region (bytes {}..) is not zeros",
+        verified
     );
 }
 

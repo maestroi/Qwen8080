@@ -1,4 +1,4 @@
-Item check: ls checks/cpm*.sh | wc -l | grep -qx 9 && ./checks/cpm01.sh
-Real output (2026-12-13): 9
-cpm01: PASS
-(item-check rc=0; cpm02–cpm09 each rc 1 with FAIL reasons — open milestones, the measurement)
+Item check: ./checks/cpm02.sh
+Real output (2026-12-13): cpm02: PASS
+(item-check rc=0; evidence .git/openloop-evidence/cpm02.txt: "dump: output 343 of 512 bytes; first 275 byte-identical to DUMP.COM, exact 343 length, DS zeros; ... reworked per PLAN M2 ruling")
+TST8080 half unchanged (1478 bytes identical over output length); DUMP half: 275-byte cmp vs the zip's DUMP.COM + exact 343 length + DS zeros per the PLAN M2 ruling (fixture pair internally inconsistent beyond byte 275 — NOTES.md); seen failing on four deliberately wrong fixture inputs (rc 1 each), restored -> PASS; ./verify.sh -> verify: OK
