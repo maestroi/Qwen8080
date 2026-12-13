@@ -1,0 +1,22 @@
+# DONE — evidence (planning session, HEAD 88a5d01, tree clean)
+
+All GOAL.md success criteria and ACCEPTANCE.md milestones M1–M13 verified met by
+real check runs in this session; no `- [ ]` or `- [!]` items remain in PLAN.md.
+
+- M1 gate: `./verify.sh` -> `verify: OK`, rc 0 (fmt, build, clippy, all workspace
+  tests green, incl. m6_counts: TST8080 651 instr/4924 cycles, 8080PRE
+  1061/7817; m6_daa: 8080EXM DAA-group CRC matches reference).
+- `checks/m01.sh` … `checks/m07.sh`, `checks/m09.sh` … `checks/m13.sh`: all
+  `rc=0` with `mNN: PASS` (CP/M test programs M3–M6 incl. 8080EXM release run;
+  assembler byte-match M7; game build M9; game play/status/Esc-quit M10/M11;
+  headless proof M12; CI/release/README M13 — .github/workflows/{ci,release}.yml
+  present, Cargo.toml version 0.1.0).
+- M8: `checks/m08.sh` rc 1 is the known-wrong script (PLAN.md exception: it
+  expects the error to name line 2, but the bad token `12G` sits on line 3 and
+  the product correctly reports line 3). The corrected check
+  `checks/m08-fixed.sh` -> `m08-fix: PASS: one-line error names file, line and
+  problem; exit 1`, rc 0.
+- Last open regression (title-hud): item check verbatim ->
+  `title_hud: PASS: the stable attract title reads 'SPACE INVADERS'
+  (231/233 titled frames exact)`, rc 0; matches `.git/openloop-evidence/title_hud.txt`
+  and the QA-PASS entries in NOTES.md.
