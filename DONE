@@ -1,0 +1,19 @@
+DONE — all ACCEPTANCE.md milestones and GOAL.md success criteria verified met.
+
+Planning session 2026-12-13: PLAN.md had no unchecked items and no `- [!]` blocked items (grep '- [!]' PLAN.md -> nothing), so no new `- [ ]` items were filed. Each milestone's check command was run once, on the committed HEAD state, and passed:
+
+- M1: `./verify.sh` -> `verify: OK`, rc 0 (fmt/build/clippy + full workspace test suite green).
+- M2: `sh checks/m02.sh` -> `m02: PASS`, rc 0 (BDOS fn9/fn2/fn0 exact-print test; `cargo test -p i8080-core` inside verify.sh: m2_bdos 3 passed).
+- M3: `sh checks/m03.sh` -> `m03: PASS`, rc 0 (TST8080.COM prints `CPU IS OPERATIONAL`, exit 0; missing-file one-line error exit 1). GOAL L12 counts proven by m6_counts (651 instr / 4924 cycles) inside verify.sh.
+- M4: `sh checks/m04.sh` -> `m04: PASS`, rc 0 (8080PRE prints `8080 Preliminary tests complete`; m6_counts: 1061 instr / 7817 cycles).
+- M5: `sh checks/m05.sh` -> `m05: PASS`, rc 0 (CPUTEST prints letters then `CPU TESTS OK`).
+- M6: `sh checks/m06.sh` -> `m06: PASS`, rc 0 (8080EXM: PASS! crc lines, 0 ERROR, `Tests complete`, release build).
+- M7: `sh checks/m07.sh` -> `m07: PASS`, rc 0 (zero-padded asm output == TST8080.COM byte for byte; 704 PRN lines match).
+- M8: `sh checks/m08-fixed.sh` -> `m08-fix: PASS: one-line error names file, line and problem; exit 1`, rc 0 (corrected inline check per the PLAN.md exception; checks/m08.sh stays red as a known-bad script).
+- M9: `sh checks/m09.sh` -> `m09: PASS`, rc 0 (games/invaders.asm builds via the project's own assembler; no .bin committed).
+- M10: `sh checks/m10.sh` -> `m10: PASS`, rc 0 (game plays under a pty at real speed: status line, coin/start, move, fire, score; m10_* tests green inside verify.sh, incl. title_hud and m10_score_display).
+- M11: `sh checks/m11.sh` -> `m11: PASS`, rc 0 (Esc -> list, q -> terminal exactly as found, stty before/after identical).
+- M12: `sh checks/m12.sh` -> `m12: PASS`, rc 0 (headless `play --headless --frames N --screenshot [--keys]`: coin -> start -> move -> fire -> score -> game-over chain proven from 224x256 PNGs read by checks/png.py; m12_headless 8 passed, coin_credit 2 passed inside verify.sh).
+- M13: `sh checks/m13.sh` -> `m13: PASS`, rc 0 (ci.yml builds/tests/clippy/fmt + downloads and runs the four test programs; release.yml on v* tags with CHANGELOG notes; README covers install/tests/asm/play/keys; git tag v0.1.0 matches Cargo.toml version).
+
+GOAL.md "Done means" (CI, release workflow, README) is covered by M13 above. Evidence files: .git/openloop-evidence/m01.txt ... m13.txt (written by the scripts above). No milestone failed; nothing left to file.
