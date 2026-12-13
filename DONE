@@ -1,0 +1,32 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met.
+Date: 2026-12-13. PLAN.md has no unchecked (`- [ ]`) or blocked (`- [!]`) items;
+last item (L47 [ux] re-check) closed and QA-passed per NOTES.md.
+
+Evidence (each check command run once this session, real output):
+
+- M1 gate: ./verify.sh -> "verify: OK", rc 0 (fmt/build/clippy/workspace tests all
+  green; includes m2_bdos, m6_counts, m10_*, m12_headless, score_status, title_hud).
+- M2: checks/m02.sh rc=0 (BDOS CALL 5 prints exact bytes).
+- M3: checks/m03.sh rc=0 — TST8080.COM prints "CPU IS OPERATIONAL", exit 0.
+- M4: checks/m04.sh rc=0 — 8080PRE.COM prints "8080 Preliminary tests complete".
+- M5: checks/m05.sh rc=0 — CPUTEST.COM prints "CPU TESTS OK".
+- M6: checks/m06.sh rc=0 ("m06: PASS") — 8080EXM.COM "PASS! crc is:" lines, no
+  ERROR, ends "Tests complete", in minutes (release).
+- M7: checks/m07.sh rc=0 — asm of TST8080.ASM equals TST8080.COM byte-for-byte
+  (zero-padded) + 704-line PRN spot-check.
+- M8: corrected inline check (CHECKS.md; checks/m08.sh is the documented known-bad
+  script) rc=0 — one-line stderr error naming file, real line, problem; rc 1;
+  no panic: "i8080: asm: /tmp/opencode/m8one.asm: line 1: invalid number '12G'".
+- M9: checks/m09.sh rc=0 — games/invaders.asm builds via the project's own
+  assembler; no .bin committed.
+- M10: checks/m10.sh rc=0 (real pty play: status line, redraws, clean exit);
+  checks/m10_score.sh rc=0 ("m10_score: PASS") — score HUD observably changes.
+- M11: checks/m11.sh rc=0 ("m11: PASS") — Esc/q quit restores stty byte-identically.
+- M12: checks/m12.sh rc=0 ("m12: PASS") — headless coin→start→move→fire→score→
+  game-over chain, screenshots read back by independent checks/png.py.
+- M13: checks/m13.sh rc=0 ("m13: PASS") — CI on push/PR runs the four test
+  programs, release workflow on v* tags with CHANGELOG notes, README coverage,
+  git tag v0.1.0 matches Cargo.toml version.
+
+GOAL "Done means" (CI, release workflow, README) covered by m13. Evidence files
+written by the scripts under .git/openloop-evidence/ (m02.txt … m13.txt, m12.png).
