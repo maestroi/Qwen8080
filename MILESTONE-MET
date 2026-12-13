@@ -1,3 +1,3 @@
-grep -q '^## ux/reports/cpu-tests.md' NOTES.md
--> check-rc=0 (heading at NOTES.md line 73; seen rc 1 before this append — heading lost when NOTES.md rotated into NOTES-archive.md)
-report is a fresh whole rework: m03–m06 PASS rc 0, four .COM verdicts re-run (TST8080/8080PRE/CPUTEST/8080EXM all rc 0, 8080EXM 25 PASS/0 ERROR/11.0s), all edges one-line rc 1
+check: awk '/^## ux\/reports\/cpu-tests\.md/{f=1;next} /^## /{f=0} f' NOTES.md | grep -qi '^### edges'
+output: rc=0 (before the rework the same command returned rc=1: the edges content existed but was headed "### Rung 1 (rework) — edges ...", not `### edges`)
+gate: ./verify.sh -> "verify: OK" rc 0

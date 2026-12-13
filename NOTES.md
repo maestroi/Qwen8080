@@ -94,24 +94,33 @@
 
 All four fixtures cmp byte-identical to the .git/openloop-ref reference copies (checked in this run).
 
-### Rung 1 (rework) — edges a person would try (all fresh at HEAD)
+### Edges — the whole edges area as one (rung 2, all fresh at HEAD)
 
-| command | exit code | output lines | verdict |
+Reworked as one dedicated subsection per the rung-2 item: eleven edges, every one a fresh run against a from-HEAD release rebuild (`cargo build --release -p i8080-cli`, recompiled this session), with command, rc, stdout/stderr line counts, wall times and verdicts recorded in `.git/openloop-evidence/ux-edges.txt`. Contract: exactly one stderr line + rc 1, never a panic; a valid .COM that prints nothing keeps the one-line note + rc 0 with empty stdout.
+
+| command | rc | stdout/stderr lines | verdict (fresh at HEAD) |
 |---|---|---|---|
-| cpm fixtures/NOSUCH.COM | 1 | 1 stderr | met — one line "cannot read: No such file or directory (os error 2)", no panic |
-| cpm fixtures (directory) | 1 | 1 stderr | met — one line "is a directory" (named before the extension test, per convention) |
-| cpm (no file) | 1 | 1 stderr | met — one line "missing file argument (see i8080 --help)" (old 4-line usage gap fixed) |
-| cpm /tmp/opencode/empty.com | 1 | 1 stderr | met — one line "file is empty" |
-| cpm /tmp/opencode/wrongfile.txt | 1 | 1 stderr | met — one line "not a .COM program (wrong file extension)" (old silent-rc-0 gap fixed) |
-| ./target/release/i8080 (no args, non-tty) | 1 | 9 stdout | usage block — bare launch is the TUI list on a real tty (M10/M11 proven elsewhere); non-tty falls back to usage |
-| ./target/release/i8080 --help | 0 | 9 stdout | met — help exits 0 now (old gap #1 fixed) |
+| cpm fixtures/NOSUCH.COM | 1 | 0/1 | met — one line "cannot read: No such file or directory (os error 2)" |
+| cpm fixtures (directory) | 1 | 0/1 | met — one line "is a directory" (named before the extension test, per convention) |
+| cpm /tmp/opencode/empty.com | 1 | 0/1 | met — one line "file is empty" |
+| cpm /tmp/opencode/wrongfile.txt | 1 | 0/1 | met — one line "not a .COM program (wrong file extension)" |
+| cpm /tmp/opencode/garbage.com (missing, .COM ext) | 1 | 0/1 | met — one line "cannot read: ..." |
+| cpm README.md | 1 | 0/1 | met — one line "not a .COM program (wrong file extension)" |
+| cpm (no file) | 1 | 0/1 | met — one line "missing file argument (see i8080 --help)" (old 4-line usage gap fixed) |
+| cpm /tmp/opencode/silent.com (C3 00 00) | 0 | 0/1 | met — one-line note "ran but produced no console output", stdout empty |
+| cpm fixtures/TST8080.COM (control) | 0 | 4/0 | met — banner + "CPU IS OPERATIONAL" |
+| ./target/release/i8080 (no args, non-tty) | 1 | 0/10 | usage block on stderr — bare launch is the TUI list on a real tty (M10/M11 proven elsewhere); non-tty falls back to usage |
+| ./target/release/i8080 --help | 0 | 10/0 | met — help exits 0 (old gap #1 fixed) |
+
+`grep -ci panic` over the whole evidence file: 0. Verdict: every edge met; no new gaps, nothing to file.
 
 ### Rung 1 (rework) — verdict and gaps
 
-M3–M6 met by real runs of the four programs; every edge above returns a one-line error + rc 1 with no panic. The archived report's ranked gaps (dishonest usage/--help rc 1, README without CPU-test instructions, silent rc 0 on wrong files, bare-cpm 4-line usage) are ALL fixed at this HEAD — my fresh runs reproduce none of them. No new gaps found at this rung; nothing to file.
+M3–M6 met by real runs of the four programs; every failure edge returns rc 1 with no panic — one-line errors except the non-tty bare-launch usage fallback (documented in its row); the two rc-0 rows are the contract's own note/control cases. The archived report's ranked gaps (dishonest usage/--help rc 1, README without CPU-test instructions, silent rc 0 on wrong files, bare-cpm 4-line usage) are ALL fixed at this HEAD — my fresh runs reproduce none of them.
 
-Evidence: .git/openloop-evidence/ux-reports-cpu-tests.txt (commands, rc, wall times, verdict lines). Item check: `grep -q '^## ux/reports/cpu-tests.md' NOTES.md` — seen failing before this append (heading lost in the NOTES.md→NOTES-archive.md rotation), rc 0 after.
+Evidence: .git/openloop-evidence/ux-reports-cpu-tests.txt (rung 1) and .git/openloop-evidence/ux-edges.txt (rung 2 edges: commands, rc, wall times, verdict lines). Item checks: `grep -q '^## ux/reports/cpu-tests.md' NOTES.md` (rung 1, seen failing before that append) and `awk '/^## ux\/reports\/cpu-tests\.md/{f=1;next} /^## /{f=0} f' NOTES.md | grep -qi '^### edges'` (rung 2 — seen failing before this rework: the edges subsection was headed "### Rung 1 (rework) — edges ...", not `### edges`); both rc 0 after.
 
 (Later rungs: append Edges / Judgment subsections here, below this line.)
 - Learned (this rework): the heading was never deleted by a product change — NOTES.md's rotation into NOTES-archive.md carried the old `## ux/reports/cpu-tests.md` section out, so the regression check failed on a docs move; per DIRECTION's report-target ruling the fix is a fresh headed section here, not a `ux/` file (write scope forbids it). All four archived gaps (dishonest usage, README silence, wrong-file rc 0, bare-cpm 4 lines) are fixed at HEAD — fresh edge runs reproduce none; dead end avoided: re-copying the archived report (stale M3-era verdicts) instead of re-running.
 - [qa] QA-PASS (regression [ux] first-rung CPU-test report rework, HEAD daac425): check `grep -q '^## ux/reports/cpu-tests.md' NOTES.md` rc 0 — heading at NOTES.md line 73, standalone top-level line; not weakened: the section holds a genuine reworked report whose every row I re-ran myself and all matched. | `./verify.sh` rc 0 "verify: OK"; no .rs newer than target/release/i8080; tree clean; commit touches only NOTES.md + MILESTONE-MET (lead record per DIRECTION). `./checks/m03.sh`..`m06.sh` all rc 0 "mXX: PASS"; my fresh runs: TST8080 "CPU IS OPERATIONAL" rc 0, 8080PRE "8080 Preliminary tests complete" rc 0, CPUTEST A–Z letters + BEGIN/END TIMING TEST + "CPU TESTS OK" rc 0, 8080EXM 25 "PASS! crc is:…" lines + "Tests complete" rc 0 — ACCEPTANCE M1, M3–M6 met by real output (fixtures cmp byte-identical to .git/openloop-ref). | Edges all real: missing file / directory / empty / wrong-extension each rc 1 one stderr line, bare non-tty rc 1 usage block, `--help` rc 0 (old gaps reproduce none); evidence file .git/openloop-evidence/ux-reports-cpu-tests.txt exists with matching records. Bookkeeping note (not a reject): report says bare non-tty "9 stdout" lines, `wc -l` counts 10 for the usage block. | Docs-only increment (no game/TUI/input/timing change), so no game scenarios re-run; features this milestone touches are the `i8080 cpm <file>` CLI and its error/--help paths, each exercised with real flags above. No project files touched besides this QA-PASS; scratch under /tmp/opencode; no tmux sessions left.
+- Learned (rung-2 edges rework): the check failed on a HEADING FORM, not missing work — the edges content existed but was headed "### Rung 1 (rework) — edges ...", so `grep -qi '^### edges'` never matched; per the rung-2 item the fix is reworking the whole edges area into one dedicated `### Edges` subsection with fresh runs, not renaming alone. Dead end avoided: reusing rung-1's table rows — two of its claims (bare non-tty "9 stdout" lines; edges-only scope) didn't survive a fresh run (usage block is 10 lines on STDERR; silent-.COM note and TST8080 control belong in the area too).
