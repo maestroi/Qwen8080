@@ -36,7 +36,6 @@ Order and conventions:
 
 ## 4. Deepen correctness and completeness (M12)
 
-- [x] [ux] re-check: after these fixes a first-time user learns the game keys from the list line, sees the coin take effect (credit visible after C; coin-only headless frame differs from no-key), and the game still plays end to end with a clean quit and status line (check: printf 'sleep 1\nsend q\n' | python3 checks/pty_drive.py /tmp/opencode/ux-rc-list.txt 2 -- ./target/release/i8080 && grep -Eiq 'coin' /tmp/opencode/ux-rc-list.txt && echo '30 coin press' > /tmp/opencode/k2.txt && ./target/release/i8080 play --headless --frames 45 --screenshot /tmp/opencode/rc-c1.png --keys /tmp/opencode/k2.txt games/invaders.bin && ./target/release/i8080 play --headless --frames 45 --screenshot /tmp/opencode/rc-c0.png games/invaders.bin && python3 checks/png.py diff /tmp/opencode/rc-c1.png /tmp/opencode/rc-c0.png | grep -qv '^0$' && printf 'sleep 2\nsend \\x1b\nsleep 1\nsend q\n' | python3 checks/pty_drive.py /tmp/opencode/ux-rc-play.txt 6 -- ./target/release/i8080 play games/invaders.bin && grep -q 'C coin' /tmp/opencode/ux-rc-play.txt)
 
 ## 5. Polish and exact conformance (M13)
 
