@@ -1,0 +1,19 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones M1–M13 verified met by real command output, re-run once in this planning session (no unchecked or blocked items in PLAN.md: `grep -nE '^[[:space:]]*- \[( |\!)\]' PLAN.md` → no matches).
+
+Evidence (this session, HEAD tree clean):
+
+- M1 gate: `./verify.sh` → `verify: OK`, rc 0 (fmt/build/clippy/test all green; includes the named tests: m6_counts 651 instr/4924 cycles + 1061/7817, m7_tst8080, m7_cli, title_hud, score_status, m10_*, m12_headless, coin_credit).
+- M2: `./checks/m02.sh` → `m02: PASS` rc 0 (BDOS CALL 5 execution test).
+- M3: `./checks/m03.sh` → `m03: PASS` rc 0 — TST8080.COM prints `CPU IS OPERATIONAL`, exit 0; missing-file one-line error rc 1.
+- M4: `./checks/m04.sh` → `m04: PASS` rc 0 — `8080 Preliminary tests complete`.
+- M5: `./checks/m05.sh` → `m05: PASS` rc 0 — letters run then `CPU TESTS OK`.
+- M6: `./checks/m06.sh` → `m06: PASS` rc 0 — 8080EXM `PASS! crc is:` lines, 0 ERROR, ends `Tests complete`, within budget.
+- M7: `./checks/m07.sh` → `m07: PASS` rc 0 — zero-padded asm output equals TST8080.COM byte-for-byte; 704-line PRN spot-check.
+- M8: `sh checks/m08-fixed.sh` → `m08-fix: PASS: one-line error names file, line and problem; exit 1` rc 0 (checks/m08.sh stays red as the known-bad script per PLAN.md convention; direct run: `./checks/m08-fixed.sh` is rc 126 only because the file is not executable — the `sh` invocation is the recorded form).
+- M9: `./checks/m09.sh` → `m09: PASS` rc 0 — games/invaders.asm builds to .bin via the project's assembler; no .bin committed.
+- M10: `./checks/m10.sh` → `m10: PASS` rc 0 (pty play: status line, redraws, no panic, exit 0); `./checks/m10_score.sh` → `m10_score: PASS` rc 0 (score HUD changes on hits); title check `python3 checks/pty_drive.py ... ; python3 checks/title_hud.py ...` PASS per .git/openloop-evidence/title_hud.txt and `cargo test -p i8080-cli --test title_hud` green inside verify.sh (the garbled `- [x]` regression lines in PLAN.md are the loop's known extraction artifact per DIRECTION's standing ruling — the scripts pass as written).
+- M11: `./checks/m11.sh` → `m11: PASS` rc 0 (Esc→list, q→quit, stty before/after identical, clean shell).
+- M12: `./checks/m12.sh` → `m12: PASS` rc 0 — headless coin→start→move→fire→score→game-over phases, PNGs read back by checks/png.py, all outcome diffs non-zero.
+- M13: `./checks/m13.sh` → `m13: PASS` rc 0 — ci.yml (build/tests/clippy/fmt + cpu-tests job downloading the four programs), release.yml (v* tags, x86_64, CHANGELOG notes, tag-matches-version guard), README (install/tests/asm/play/keys), tag v0.1.0 matches Cargo.toml.
+
+Fixtures present in gitignored fixtures/ (TST8080.COM/.ASM/.PRN, 8080PRE.COM, CPUTEST.COM, 8080EXM.COM); evidence in .git/openloop-evidence/. No emulator/source edits were made in this session (planning only); nothing left unchecked.
