@@ -129,8 +129,10 @@ fn run_mkdisk(path: &str, force: bool) -> ExitCode {
 
 /// `boot`: run the real CP/M 2.2 from a disk image (M4). Terminal session by
 /// default (Ctrl-] quits, the terminal is left exactly as it was); `--headless`
-/// prints the console output instead, with GOAL outcome 7's keys file and
-/// `--until` stop string. Every failure path is one line on stderr, exit 1.
+/// prints the console output instead, with GOAL outcome 7's keys file and the
+/// `--until` stop string — `--until` optional: without it the run plays the
+/// whole keys file and ends at the prompt (exit 0). Every failure path is one
+/// line on stderr, exit 1.
 fn run_boot(args: &[&str]) -> ExitCode {
     let mut headless = false;
     let mut keys: Option<&str> = None;
@@ -187,10 +189,6 @@ fn run_boot(args: &[&str]) -> ExitCode {
     // (GOAL outcome 3), ended CR LF like every CP/M output line.
     let signon = format!("64K CP/M 2.2 i8080 {}\r\n", env!("CARGO_PKG_VERSION"));
     if headless {
-        let Some(until) = until else {
-            eprintln!("i8080: boot: --headless needs --until 'A>' (see i8080 --help)");
-            return ExitCode::FAILURE;
-        };
         let keys = match keys {
             Some(k) => match i8080_cli::boot::parse_keys_file(std::path::Path::new(k)) {
                 Ok(k) => k,

@@ -374,9 +374,14 @@ pub fn parse_keys_file(path: &Path) -> Result<Vec<Key>, String> {
 /// event's delay inside the blocked CONIN), so the guest never sees a
 /// spurious 0. Console input ending before `until` is an error; so is the
 /// budget.
+///
+/// `until` None (the fixb contract): no stop string — play the whole keys
+/// file and end when the guest asks for console input with nothing left
+/// (`blocked`, which only happens once every key is consumed): the session
+/// is over at the prompt, exit 0.
 pub fn run_headless(
     m: &mut BootMachine,
-    until: &str,
+    until: Option<&str>,
     keys: &[Key],
     sink: &mut impl Write,
 ) -> Result<(), String> {
@@ -390,12 +395,19 @@ pub fn run_headless(
                 .map_err(|e| format!("i8080: boot: write error: {e}"))?;
             seen.push_str(&String::from_utf8_lossy(&out));
         }
-        if m.bus.keys_done() && seen.contains(until) {
-            return Ok(());
+        if m.bus.keys_done() {
+            match until {
+                Some(u) if seen.contains(u) => return Ok(()),
+                None if m.bus.blocked => return Ok(()),
+                _ => {}
+            }
         }
         if m.bus.blocked {
             m.bus.blocked = false;
-            return Err(format!("i8080: boot: did not reach '{until}'"));
+            return Err(match until {
+                Some(u) => format!("i8080: boot: did not reach '{u}'"),
+                None => "i8080: boot: console ended before the keys".to_string(),
+            });
         }
     }
 }

@@ -627,7 +627,8 @@ wrbuff:
 	;wrtype = 2 => start of new block
 	call writef ;current drive, track, sector, dma
 diocomp:	;check for disk errors
-	ora a! rz			;
+	ora a! rz
+	call set$end$dir ;dcnt = enddir: a failed read ends the directory scan, so one operation prints one error (DRI's persub "ignore and continue" re-read the failing record forever — a media-less drive flooded)
 	lxi	h,pererr			;
 	jmp goerr
 ;
