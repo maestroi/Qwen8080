@@ -1,0 +1,24 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones M1–M13 verified met.
+
+Evidence (single gate pass, this session, HEAD ecdda6d, tree clean; log /tmp/opencode/gate.log):
+- M1: ./verify.sh -> "verify: OK", rc 0 (m01.sh excluded as a duplicate of verify.sh, per DIRECTION standing ruling).
+- M2: checks/m02.sh -> "m02: PASS", rc 0.
+- M3: checks/m03.sh -> "m03: PASS", rc 0 (TST8080: CPU IS OPERATIONAL).
+- M4: checks/m04.sh -> "m04: PASS", rc 0 (8080PRE).
+- M5: checks/m05.sh -> "m05: PASS", rc 0 (CPUTEST).
+- M6: checks/m06.sh -> "m06: PASS", rc 0 (8080EXM, release build, minutes not hours).
+- M7: checks/m07.sh -> "m07: PASS", rc 0 (assembler bytes == TST8080.COM zero-padded).
+- M8: checks/m08.sh -> "m08: PASS", rc 0 (corrected one-line-error check folded into m08.sh).
+- M9: checks/m09.sh -> "m09: PASS", rc 0.
+- M10: checks/m10.sh -> "m10: PASS", rc 0, including the score-HUD burst:
+  "score_hud: PASS: the HUD shows 0000 and changes as the score changes" (m10_score.sh folded into m10.sh).
+- M11: checks/m11.sh -> "m11: PASS", rc 0.
+- M12: checks/m12.sh -> "m12: PASS", rc 0.
+- M13: checks/m13.sh -> "m13: PASS", rc 0 (CI, release workflow, README).
+
+Exactly 13 checks/m*.sh scripts (m01–m13); the full gate ran once each and every script returned rc 0.
+title-hud (M10/T1) stays parked per DIRECTION: no .rs is newer than the release binary
+(target/release/i8080, Dec 13 07:47) and no title path changed since its last green re-verification
+(231/233 titled frames exact, "title_hud: PASS"); the garbled `- [x]` title-hud refile lines in
+PLAN.md are the known loop extraction artifact, left unedited per the standing no-refile ruling.
+PLAN.md holds 0 unchecked items; nothing to refile, nothing to change.
