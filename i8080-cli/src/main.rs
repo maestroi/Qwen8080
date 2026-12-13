@@ -25,6 +25,7 @@ use crossterm::{
     },
 };
 use i8080_cli::{fit_grid, render_grid, Machine, GRID_COLS, GRID_ROWS};
+use i8080_core::Bus;
 use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
@@ -455,7 +456,7 @@ fn play_screen(out: &mut std::io::Stdout, rom: &[u8]) -> std::io::Result<()> {
         if !paused {
             machine.frame();
         }
-        draw_game(out, &machine, paused)?;
+        draw_game(out, &mut machine, paused)?;
         let elapsed = tick.elapsed();
         if elapsed < frame_time {
             std::thread::sleep(frame_time - elapsed);
@@ -472,7 +473,11 @@ fn play_screen(out: &mut std::io::Stdout, rom: &[u8]) -> std::io::Result<()> {
 /// the terminal, centred"). A terminal that reports no size (a bare 0x0 pty,
 /// which is what the m10 checks drive against) keeps the fixed 112x65 grid —
 /// there is nothing to fit to.
-fn draw_game(out: &mut std::io::Stdout, machine: &Machine, paused: bool) -> std::io::Result<()> {
+fn draw_game(
+    out: &mut std::io::Stdout,
+    machine: &mut Machine,
+    paused: bool,
+) -> std::io::Result<()> {
     let grid = render_grid(&machine.bus);
     let (cols, rows) = match terminal_size() {
         Ok((c, r)) if c > 0 && r > 0 => (c, r),
@@ -489,12 +494,27 @@ fn draw_game(out: &mut std::io::Stdout, machine: &Machine, paused: bool) -> std:
     }
     if rows >= 1 {
         buf.extend_from_slice(format!("\x1b[{};1H", rows).as_bytes());
-        let mut status = String::from(STATUS);
+        // Mirror the machine's score and credits as ASCII ahead of the keys:
+        // the picture's own HUD is braille-drawn and scales down with the
+        // fit, so on a small terminal (100x40) no digit is otherwise readable
+        // — a person could not tell whether hits land. Addresses are the game
+        // source's EQU table (SCORE 202DH 16-bit, display capped at 9999;
+        // CREDIT 2003H, a single digit); the status line is truncated to the
+        // terminal width so it never wraps past the last column.
+        let score = (machine.bus.read(0x202D) as u16) | ((machine.bus.read(0x202E) as u16) << 8);
+        let credits = machine.bus.read(0x2003);
+        let mut status = format!(
+            "SCORE {:04}  CREDIT {}  {}",
+            score.min(9999),
+            credits,
+            STATUS
+        );
         if paused {
             status.push_str("  PAUSED");
         }
-        buf.extend_from_slice(status.as_bytes());
-        let pad = (cols as usize).saturating_sub(status.chars().count());
+        let visible: String = status.chars().take(cols as usize).collect();
+        buf.extend_from_slice(visible.as_bytes());
+        let pad = (cols as usize).saturating_sub(visible.chars().count());
         buf.extend(std::iter::repeat_n(b' ', pad));
     }
     out.write_all(&buf)?;
