@@ -1,0 +1,21 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones M1–M13 verified met on the current HEAD.
+
+Evidence: full gate run once, 2026-12-13 (planner session), working tree as committed, release binary fresh (no .rs newer than target/release/i8080):
+
+- ./verify.sh -> rc 0, "verify: OK" (M1; fmt/build/clippy/workspace tests)
+- sh checks/m02.sh -> rc 0, "m02: PASS" (M2: embedded 8080 code prints via BDOS CALL 5)
+- sh checks/m03.sh -> rc 0, "m03: PASS" (M3: TST8080.COM prints "CPU IS OPERATIONAL")
+- sh checks/m04.sh -> rc 0, "m04: PASS" (M4: 8080PRE.COM "8080 Preliminary tests complete")
+- sh checks/m05.sh -> rc 0, "m05: PASS" (M5: CPUTEST.COM "CPU TESTS OK")
+- sh checks/m06.sh -> rc 0, "m06: PASS" (M6: 8080EXM.COM PASS! crc lines, "Tests complete", GOAL.md instruction/cycle counts)
+- sh checks/m07.sh -> rc 0, "m07: PASS" (M7: asm TST8080.ASM == TST8080.COM zero-padded; 704 PRN lines match)
+- sh checks/m08-fixed.sh -> rc 0, "m08-fix: PASS: one-line error names file, line and problem; exit 1" (M8 via the standing corrected-inline-check exception; checks/m08.sh stays known-bad per DIRECTION)
+- sh checks/m09.sh -> rc 0, "m09: PASS" (M9: games/invaders.asm builds via the project's assembler; no .bin committed)
+- sh checks/m10.sh -> rc 0, "m10: PASS" (M10: game plays in a real terminal — title, status line, coin/start/move/fire, score, game over)
+- sh checks/m11.sh -> rc 0, "m11: PASS" (M11: Esc->list, q quits, terminal restored byte-identical)
+- sh checks/m12.sh -> rc 0, "m12: PASS" (M12: headless --frames/--screenshot/--keys proof chain coin->start->move->fire->score->game-over)
+- sh checks/m13.sh -> rc 0, "m13: PASS" (M13: CI downloads+runs the four test programs, release workflow, README, tag v0.1.0 matches Cargo.toml)
+- title-hud: echo 'sleep 2.0' | python3 checks/pty_drive.py ... play games/invaders.bin; python3 checks/title_hud.py ... -> frames=239 title_frames=233, exact 231/233, "title_hud: PASS: the stable attract title reads 'SPACE INVADERS' (231/233 titled frames exact)", rc 0 (the 2 non-exact frames are the known mid-draw transitions)
+- m01 skipped per its standing ruling (it re-runs verify.sh, already green above).
+
+PLAN.md carries 0 unchecked/- [!] items; no increment was warranted. Per the standing DIRECTION ruling the garbled `- [x]` regression lines in PLAN.md are the loop's title-hud extraction artifact, judged script-vs-product, and left unedited.
