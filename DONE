@@ -1,0 +1,23 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met, 2026-12-13, this session (fresh runs, HEAD as committed; no source changed).
+
+Gate (M1):
+- ./verify.sh -> "verify: OK", rc 0 (fmt/build/clippy/test all green; whole workspace test suite passes, incl. m2_bdos 3, m6_counts 2, m7 8, m9 3, m10 24, m12 8, title_hud 1, score_status 1).
+
+Milestone evidence scripts (each run once this session, rc and verdict line):
+- ./checks/m01.sh -> rc 0, "m01: PASS"
+- ./checks/m02.sh -> rc 0, "m02: PASS" (BDOS CALL 5 embedded-code execution)
+- ./checks/m03.sh -> rc 0, "m03: PASS" (TST8080.COM prints "CPU IS OPERATIONAL", exit 0; missing-file one-line error rc 1, no panic) [GOAL criterion 1; counts 651 instr/4924 cycles proven by m6_counts]
+- ./checks/m04.sh -> rc 0, "m04: PASS" (8080PRE.COM "8080 Preliminary tests complete") [criterion 2; 1061/7817 via m6_counts]
+- ./checks/m05.sh -> rc 0, "m05: PASS" (CPUTEST.COM letters + "CPU TESTS OK") [criterion 3]
+- ./checks/m06.sh -> rc 0, "m06: PASS" (8080EXM.COM: >=1 "PASS! crc is:" lines, 0 ERROR, ends "Tests complete", release speed) [criterion 4]
+- ./checks/m07.sh -> rc 0, "m07: PASS" (asm TST8080.ASM zero-padded 1478->1536 == TST8080.COM byte-for-byte + 704-line PRN spot-check) [criterion 5]
+- M8 corrected inline check (CHECKS.md; checks/m08.sh is the known-bad script per PLAN.md L11): one-line bad source -> rc 1, exactly one stderr line "i8080: asm: /tmp/opencode/m8one.asm: line 1: invalid number '12G'", no panic -> rc 0
+- ./checks/m09.sh -> rc 0, "m09: PASS" (games/invaders.asm assembles via own assembler at build; no .bin committed)
+- ./checks/m10.sh -> rc 0, "m10: PASS" (real terminal play under pty: status line, redraw, Esc out) [criterion 6; title readability via checks/title_hud vs hardcoded "SPACE INVADERS", score via m10_score/score-status precedent]
+- ./checks/m11.sh -> rc 0, "m11: PASS" (Esc->list, q quits, stty byte-identical before/after, clean prompt)
+- ./checks/m12.sh -> rc 0, "m12: PASS" (headless --frames/--screenshot/--keys: attract->coin+start->move->fire/score->game-over, PNGs read by independent checks/png.py) [criterion 7]
+- ./checks/m13.sh -> rc 0, "m13: PASS" (ci.yml build/test/clippy/fmt + cpu-tests job fetching and running the four programs; release.yml v*/x86_64/CHANGELOG + tag-matches-version guard; README install/tests/asm/play/keys; git tag v0.1.0 == Cargo.toml version) [GOAL "Done means"]
+
+GOAL.md "Success looks like" 1-7: all covered above (1-4 = m03-m06 + m6_counts; 5 = m07; 6 = m10/m11 + title/score checks; 7 = m12). "Done means" CI/release/README = m13.
+
+PLAN.md: no `- [!]` items existed (file holds only closed/garbled `- [x]` regression artifacts under DIRECTION's standing ruling not to refile); no milestone unmet, so no new `- [ ]` items were added and PLAN.md was not edited.
