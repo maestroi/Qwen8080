@@ -1,0 +1,13 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met on HEAD 56729bb (tree clean; release binary fresh: no .rs newer than target/release/i8080). 2026-12-13 planner run: each gate command run exactly once, real output below. PLAN.md has 0 `- [ ]` and 0 `- [!]` items; the garbled repeated `- [x]` title-hud regression lines are the known extraction artifact per DIRECTION's standing ruling (do not refile; checked lines off-limits), left unedited.
+
+Evidence (this run):
+
+1. ./verify.sh -> "verify: OK", rc 0 (M1). Includes cargo fmt --check, build, clippy -D warnings, and the full workspace test suite — all green, including the named tests: m2_bdos (3 passed), m6_counts (tst8080 651 instr/4924 cycles; 8080pre 1061/7817 — GOAL criteria 1–2 counts), m3_cpm, m7_cli/m7_tst8080 (asm matches TST8080.COM + PRN — criterion 5), title_hud (1 passed), score_status, terminal_fit, m10_*, m12_headless (8 passed), silent_run_note, bare_cpm, etc.
+
+2. Milestone evidence scripts, each run once, rc 0:
+   m02: PASS | m03: PASS (TST8080 -> CPU IS OPERATIONAL) | m04: PASS (8080PRE -> 8080 Preliminary tests complete) | m05: PASS (CPUTEST -> CPU TESTS OK) | m06: PASS (8080EXM -> PASS lines + Tests complete) | m07: PASS (assembler byte-compare + PRN) | m08 via sh checks/m08-fixed.sh: PASS (one-line error names file, line, problem; exit 1) | m09: PASS (game .bin built by own assembler, none committed) | m10: PASS | m10_score: PASS | m11: PASS | m12: PASS (headless --frames/--screenshot/--keys chain) | m13: PASS (CI, release workflow, README; tag matches Cargo.toml).
+   m01 skipped per its standing ruling (it re-runs verify.sh; duplicate evidence).
+
+3. Title-hud check (regression item's check, verbatim form): drive rc 2 (known never-exits artifact, as in evidence); parser: frames=239 title_frames=233, exact 231/233, "title_hud: PASS: the stable attract title reads 'SPACE INVADERS'", parser rc 0.
+
+GOAL "Success looks like" 1–7 all covered by the above (m03–m06 for the four test programs, m07 for the assembler, m10/m10_score/title-hud for the game, m12 for headless). MILESTONE-MET records the same milestones closed with earlier evidence; this run corroborates them on the current HEAD. No new increment is warranted (DIRECTION Focus: hold the green gate; regression defense only after a change).
