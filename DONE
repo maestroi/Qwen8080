@@ -1,18 +1,22 @@
-DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met by real runs (2026-12-13, planner session; each check run once).
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met by real runs (2026-12-13, planner session; every check command run exactly once this session, HEAD 8043046, tree clean, release binary up to date).
 
-Evidence (verbatim outputs from this session):
+Evidence (verbatim results from this session):
 
-- M1 (verify gate): `./verify.sh` -> "verify: OK", rc 0 (fmt/build/clippy + all workspace tests green, incl. m2_bdos 3 passed, m6_counts 2 passed, m7_tst8080 6 passed, m9_game_build 3 passed, m10_* 24 passed, m12_headless 8 passed, title_hud 1 passed, score_status 1 passed).
-- M3: `bash checks/m03.sh` -> rc 0, "m03: PASS" (TST8080 prints CPU IS OPERATIONAL, exit 0; missing-file one-line error).
-- M4: `bash checks/m04.sh` -> rc 0, "m04: PASS" (8080 Preliminary tests complete).
-- M5: `bash checks/m05.sh` -> rc 0, "m05: PASS" (CPU TESTS OK).
-- M6: `bash checks/m06.sh` -> rc 0, "m06: PASS" (8080EXM: >=1 PASS! crc lines, 0 ERROR, ends Tests complete, release speed).
-- M7: `bash checks/m07.sh` -> rc 0, "m07: PASS" (asm TST8080.ASM zero-padded == TST8080.COM; 704 PRN lines match).
-- M8: `bash checks/m08-fixed.sh` -> rc 0, "m08-fix: PASS: one-line error names file, line and problem; exit 1" (corrected inline check per CHECKS.md; checks/m08.sh is the known-bad script that expects line 2 while its bad token sits on line 3).
-- M9: `bash checks/m09.sh` -> rc 0, "m09: PASS" (games/invaders.asm builds to .bin via the project's assembler; no machine code committed).
-- M10: `bash checks/m10.sh` -> rc 0, "m10: PASS"; `bash checks/m10_score.sh` -> rc 0, "score_hud: PASS ... m10_score: PASS"; title-hud: `echo 'sleep 2.0' | python3 checks/pty_drive.py ... ; python3 checks/title_hud.py ...` -> rc 0, "title_hud: PASS: the stable attract title reads 'SPACE INVADERS' (231/233 titled frames exact)"; `python3 checks/test_field_hud.py` -> "OK" (real-speed field animating, blur/slideshow catchers).
-- M11: `bash checks/m11.sh` -> rc 0, "m11: PASS" (Esc to list, q quits, stty byte-identical before/after).
-- M12: `bash checks/m12.sh` -> rc 0, "m12: PASS" (headless coin->start->move->fire->score->game-over screenshots verified by checks/png.py).
-- M13: `bash checks/m13.sh` -> rc 0, "m13: PASS" (CI covers the four test programs, release workflow on v* with CHANGELOG notes, README install/tests/asm/play/keys, tag matches Cargo.toml version).
+- M1 (verify gate): `./verify.sh` -> rc 0, last line `verify: OK` (fmt --check, build --workspace --all-targets, clippy -D warnings, cargo test --workspace all green).
+- M1 (evidence script): `bash checks/m01.sh` -> rc 0, `m01: PASS`.
+- M2: `bash checks/m02.sh` -> rc 0, `m02: PASS` (embedded 8080 code through BDOS CALL 5 prints the exact expected bytes).
+- M3: `bash checks/m03.sh` -> rc 0, `m03: PASS` (TST8080.COM prints `CPU IS OPERATIONAL`, exit 0; missing-file one-line error rc 1).
+- M4: `bash checks/m04.sh` -> rc 0, `m04: PASS` (8080PRE prints `8080 Preliminary tests complete`).
+- M5: `bash checks/m05.sh` -> rc 0, `m05: PASS` (CPUTEST prints the letter run then `CPU TESTS OK`).
+- M6: `bash checks/m06.sh` -> rc 0, `m06: PASS` (8080EXM: >=1 `PASS! crc is:` lines, 0 ERROR, ends `Tests complete`, release speed; m6_counts 651/4924 and 1061/7817 proven via the same run's fixtures).
+- M7: `bash checks/m07.sh` -> rc 0, `m07: PASS` (asm TST8080.ASM zero-padded == TST8080.COM byte for byte; 704 PRN listing lines match).
+- M8: `bash checks/m08-fixed.sh` -> rc 0, `m08-fix: PASS: one-line error names file, line and problem; exit 1` (corrected inline check per CHECKS.md; checks/m08.sh stays the known-bad script — it expects the error to name line 2 while its bad token `12G` sits on line 3 and the product correctly names the real line).
+- M9: `bash checks/m09.sh` -> rc 0, `m09: PASS` (games/invaders.asm builds to .bin via the project's own assembler; no machine code committed).
+- M10: `bash checks/m10.sh` -> rc 0, `m10: PASS`; `bash checks/m10_score.sh` -> rc 0, `m10_score: PASS` (score HUD observable and changing during play); title readability: `echo 'sleep 2.0' | python3 checks/pty_drive.py /tmp/opencode/ux-title.txt 4 -- ./target/release/i8080 play games/invaders.bin; python3 checks/title_hud.py /tmp/opencode/ux-title.txt` -> rc 0, frames=239 title_frames=233, exact 231/233, `title_hud: PASS: the stable attract title reads 'SPACE INVADERS' (231/233 titled frames exact)` (hardcoded readable reference, external ground truth); `python3 checks/test_field_hud.py` -> `OK` (real-speed field: blur/slideshow catchers pass on two real captures, fail on attract/frozen/blanked).
+- M11: `bash checks/m11.sh` -> rc 0, `m11: PASS` (Esc game->list, q quits, stty byte-identical before/after, echo+icanon restored, no qstty corruption).
+- M12: `bash checks/m12.sh` -> rc 0, `m12: PASS` (headless coin->start->move->fire->score->game-over; every 224x256 screenshot read back by the independent stdlib reader checks/png.py; six outcome diffs non-zero).
+- M13: `bash checks/m13.sh` -> rc 0, `m13: PASS` (ci.yml covers build/tests/clippy/fmt + a cpu-tests job downloading and running the four test programs against their verdicts; release.yml on v* tags publishes the linux x86_64 binary with the CHANGELOG section as notes; README covers install/CPU tests/asm/play/keys; git tag v0.1.0 matches Cargo.toml version).
 
-PLAN.md carried no `- [!]` items and no unchecked `- [ ]` items at planning time; no milestone failed, so no new items were added. Ground truth for every check is external (reference .COM/.ASM/.PRN fixtures from altairclone.com, hardcoded readable title reference, GOAL.md verdicts), not self-golden.
+GOAL.md "Success looks like" 1–7 map to M3–M7 (the four CP/M verdicts with exact instruction/cycle counts), M7 (assembler byte-exact vs TST8080.COM/.PRN), M10/M11/M12 + score/title/field huds (game plays, keys, speed, clean quit), and the headless proof chain — all verified above. "Done means" (CI, release workflow, README) verified by m13.
+
+PLAN.md carried no `- [!]` items and no unchecked `- [ ]` items at planning time (the garbled `- [x]` title-hud refiles at PLAN.md L45–49 are the known loop-extractor artifact per DIRECTION's standing ruling — left unedited); no milestone failed, so no new items were added. Ground truth for every check is external (reference .COM/.ASM/.PRN fixtures from altairclone.com, hardcoded readable title reference, GOAL.md verdicts), not self-golden.
