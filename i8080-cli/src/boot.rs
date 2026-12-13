@@ -118,11 +118,11 @@ pub struct BootBus {
     keys: Vec<Key>,
     ki: usize,
     pub blocked: bool,
-    /// Set when a CONIN hit the open bus (nothing buffered, no keys left).
-    /// The run loop rolls that instruction back: the open bus is not a
-    /// character, and consuming it as one (0FFh masked to rubout) would
-    /// delete and re-echo the last typed character mid-line.
-    pub open_bus: bool,
+    /// CONsecutive console-idle reads: how many CONIN calls in a row hit the
+    /// open bus (nothing buffered, no keys left). `blocked` is raised only at
+    /// two, so a mid-line flush (the guest still has a buffered character and
+    /// the console just went quiet) is not mistaken for an idle prompt.
+    consec_idle: u32,
     pub quit: bool,
 }
 
@@ -147,7 +147,7 @@ impl BootBus {
             keys: Vec::new(),
             ki: 0,
             blocked: false,
-            open_bus: false,
+            consec_idle: 0,
             quit: false,
         })
     }
@@ -176,6 +176,7 @@ impl BootBus {
 
     pub fn push_input(&mut self, bytes: &[u8]) {
         self.input.extend(bytes.iter().copied());
+        self.consec_idle = 0;
     }
 
     /// Install the headless keys schedule (empty for a tty session).
@@ -233,19 +234,21 @@ impl Bus for BootBus {
                     self.input.extend(bytes.iter().copied());
                 }
                 match self.input.pop_front() {
-                    Some(c) => c,
+                    Some(c) => {
+                        self.consec_idle = 0;
+                        c
+                    }
                     None => {
                         // Nothing buffered: answer the open bus (0FFh), NOT
-                        // 00h — BDOS fn 10 calls conin without a status
-                        // poll, and a 00h would be echoed (`^@`) and stored
-                        // into the command buffer. The open bus is not a
-                        // character either: `BootMachine::step` rolls the
-                        // CONIN instruction back, so the guest blocks until
-                        // a real key arrives (hardware blocks; 0FFh masked
-                        // to rubout would eat and re-echo a half-typed
-                        // line's last character).
-                        self.blocked = true;
-                        self.open_bus = true;
+                        // 00h. The open bus is not a character: BDOS treats it
+                        // as console-idle — fn 10's readn0 ends an open line
+                        // (a bare command character then needs no <cr>), fn 1's
+                        // conech waits for a real one. `blocked` is raised only
+                        // at two consecutive idles, so a mid-line flush (the
+                        // guest still has a buffered character) is not mistaken
+                        // for an idle prompt the run loop should wait on.
+                        self.consec_idle += 1;
+                        self.blocked = self.consec_idle >= 2;
                         0xFF
                     }
                 }
@@ -325,18 +328,7 @@ impl BootMachine {
 
     /// One instruction; Err when the budget is exhausted.
     pub fn step(&mut self) -> Result<(), String> {
-        let pc = self.cpu.pc();
-        let a = self.cpu.a();
         self.cpu.step(&mut self.bus);
-        if self.bus.open_bus {
-            // The instruction's IN hit the open bus with nothing buffered:
-            // roll it back so the guest re-executes it once a real key
-            // arrives. `in` writes A only — no flags, no memory — so A and
-            // PC are the whole instruction state.
-            self.bus.open_bus = false;
-            self.cpu.set_pc(pc);
-            self.cpu.set_a(a);
-        }
         self.steps += 1;
         if self.steps >= BUDGET {
             return Err("i8080: boot: instruction budget exhausted".into());

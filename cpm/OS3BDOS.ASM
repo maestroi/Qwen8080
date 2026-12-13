@@ -166,7 +166,9 @@ conin:
 ;
 conech:
 	;read character with echo
-	call conin! call echoc! rc ;echo character?
+conwt:
+	call conin! cpi 0ffh! jz conwt ;open bus is not a character: wait
+	call echoc! rc ;echo character?
         ;character must be echoed before return
 	push psw! mov c,a! call tabout! pop psw
 	ret ;with character in A
@@ -303,6 +305,7 @@ read:	;read to info address (max length, current length, buffer)
 		push b! push h ;blen, cmax, HL saved
 		readn0:
 			call conin ;next char in A
+			cpi 0ffh! jz readidle ;open bus (console idle)?
 			ani 7fh ;mask parity bit
 			pop h! pop b ;reactivate counters
 			cpi cr! jz readen ;end of line?
@@ -423,6 +426,13 @@ read:	;read to info address (max length, current length, buffer)
 			;consumers like ED see their <ENDFILE> terminator), then readen
 			inx h! mov m,a! inr b
 			jmp readen
+		readidle:
+			;console went idle (open bus) with the line open: end the line
+			;if characters are buffered — a bare command character (ED's E)
+			;then needs no <cr> — else keep waiting for a character
+			pop h! pop b ;reactivate counters
+			mov a,b! ora a! jz readnx ;nothing buffered: keep waiting
+			jmp readen ;buffered: console idle ends the line
 func1:
 	;return console character with echo
 	call conech
@@ -2082,14 +2092,16 @@ func36:	equ	setrandom			;
 	;set random record
 	;ret ;jmp goback
 func37:
-;
-	lhld	info
-	mov	a,l! cma! mov e,a! mov a,h! cma
-	lhld dlog! ana h! mov d,a! mov a,l! ana e
-	mov e,a! lhld rodsk! xchg! shld dlog
-	mov a,l! ana e! mov l,a
-	mov a,h! ana d! mov h,a
-	shld rodsk! ret
+	;DRV_RESET (cpm-bdos.html fn 37): DE = bitmap of drives to reset;
+	;resetting clears a drive's software read-only status. bdose zeroes
+	;aret on every entry, so the bare ret returns A=0 (OK), as fn 38/39's
+	;func$ret equate does. (The old block computed dlog & ~info and
+	;corrupted dlog — not the documented function; 16 bytes vs 33.)
+	lhld	rodsk
+	mov	a,e! cma! ana l! mov l,a
+	mov	a,d! cma! ana h! mov h,a
+	shld	rodsk
+	ret
 ;
 ;
 goback:

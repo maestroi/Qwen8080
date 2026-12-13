@@ -187,9 +187,9 @@ gocpm:	mvi	a,0c3h		;c3 is a jmp instruction
 ;	port map is ARCHITECTURE.md's only cross-module surface here)
 const:	in	pcst		;0ffh if a character is ready
 	ret
-conin:	in	pcin		;console character in
-	ani	7fh		;strip parity bit
-	ret
+conin:	in	pcin		;console character in (0ffh = open bus,
+	ret			;nothing buffered — BDOS readn0/conech
+			;treat it as console-idle, not a character)
 conout:	mov	a,c		;get to accumulator
 	out	pcout		;console character out
 	ret
