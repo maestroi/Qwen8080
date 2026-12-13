@@ -1,0 +1,38 @@
+# DONE — goal met: real CP/M 2.2 boots and is used in the i8080 terminal
+
+All PLAN.md items are `- [x]`; no `- [!]` items and no unchecked increments remain.
+Evidence below is from commands run by me this session (2026-12-13) at HEAD, each run once.
+
+## Gates run
+
+- `./verify.sh` → `verify: OK`, rc 0 (fmt/build/test/clippy; the four CPU test programs
+  still pass under `i8080 cpm` — GOAL outcome 1, ACCEPTANCE M1).
+- `./checks/cpm01.sh` → `cpm01: PASS` rc 0 (M1: old behaviour intact, TST8080 "CPU IS OPERATIONAL").
+- `./checks/cpm02.sh` → `cpm02: PASS` rc 0 (M2: assembler reads Digital Research source —
+  TST8080.ASM identical to TST8080.COM over its output length; DUMP.ASM matches DUMP.COM prefix).
+- `./checks/cpm03.sh` → `cpm03: PASS` rc 0 (M3: `mkdisk` makes a 256,256-byte image; rerun
+  without `--force` is a one-line error, exit 1).
+- `./checks/cpm04.sh` → `cpm04: PASS` rc 0 (M4: `boot` sign-on "64K CP/M 2.2" + `A>`,
+  `DIR` in `A: PIP      COM :` format, `TYPE` missing → `NO FILE`, Ctrl-C warm boot, Ctrl-] exit).
+- `./checks/cpm05.sh` → `cpm05: PASS` rc 0 (M5: TST8080 and 8080EXM run from `A>` —
+  "CPU IS OPERATIONAL" / "PASS!" per group, "Tests complete").
+- `./checks/cpm06.sh` → `cpm06: PASS` rc 0 (M6: `ASM DUMP`, `LOAD DUMP`, `DUMP DUMP.COM` hex;
+  produced DUMP matches shipped DUMP.COM prefix).
+- `./checks/cpm07.sh` → `cpm07: PASS` rc 0 (M7: ED write survives reboot — `TYPE NOTE.TXT`
+  shows the line; `disk get` gives the same text on host).
+- `./checks/cpm08.sh` → `cpm08: PASS` rc 0 (M8: `disk ls/put/get` on real images incl.
+  22srcimg images; missing file = one-line error, exit 1).
+- `./checks/cpm09.sh` → `cpm09: PASS` rc 0 (M9 / GOAL "Done means": CI boots a fresh image
+  headless to `A>` and proves outcomes 3–6; release workflow tag==Cargo.toml with CHANGELOG
+  notes; README CP/M section).
+- `./checks/tryit.sh` → `tryit: PASS` rc 0 (TRY-IT.md guide contract: build+fetch, numbered
+  steps with exact commands and real quoted outputs covering all seven GOAL outcomes, Ctrl-] quit).
+
+GOAL outcome 7 (headless proof of every outcome without a terminal) is what the cpmNN checks
+themselves use (`boot --headless --keys ... --until 'A>'`).
+
+M10 (release play) is a `[ux]` item with no shell check — the play is the check — and is
+marked `[x]` in PLAN.md with its blind-play report in NOTES.md
+(`ux/reports/cpm-disk.md`, release-play verdicts: play met, gaps ranked and none blocking).
+
+Logs: /tmp/opencode/fin/cpm0*.log, /tmp/opencode/fin/tryit.log (each "PASS", rc 0).
