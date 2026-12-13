@@ -1,4 +1,6 @@
-$ ./checks/tryit.sh
-tryit: PASS   (rc 0; negative probes rc 1: "step 4 quotes no real output", "guide does not end with the Ctrl-] quit", "outcome 5 is not covered by any step heading", "step numbering broken: step 10 follows step 8")
+$ tmux DIR/STAT/TST8080/TYPE NOTE.TXT consecutively (PLAN §0 item check, verbatim)
+CHECK_RC=0  — pane: `A>DIR` → `A: PIP      COM : …`, `A>STAT` → `A: R/W, Space: 198k`, `A>TST8080` → `CPU IS OPERATIONAL`, `A>TYPE NOTE.TXT` → `NOTE LINE`; one prompt per command, no duplicate bare `A>`
+$ cargo test -p i8080-cli --test t2_terminal
+test result: ok. 4 passed; 0 failed   (seen red pre-fix: 4 failed — phantom idle re-prompt, 232–443 per phase)
 $ ./verify.sh
-verify: OK   (rc 0)
+verify: OK

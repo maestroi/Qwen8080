@@ -434,7 +434,8 @@ read:	;read to info address (max length, current length, buffer)
 			;while the user is editing (Backspace seen — boot.rs rolls the
 			;CONIN back), so an edited line survives until Enter.
 			pop h! pop b ;reactivate counters
-			mov a,b! cpi 02h! jnc readnx ;blen >= 2 or 0: keep waiting
+			mov a,b! cpi 01h! jnz readnx ;blen != 1: keep waiting (0: no
+				;phantom line; >= 2: wait for their <cr>)
 			jmp readen ;blen == 1: console idle ends the line
 func1:
 	;return console character with echo

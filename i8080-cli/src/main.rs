@@ -94,7 +94,7 @@ fn usage_text() -> String {
     s.push_str("  disk put <img> <file>...      store host files in a CP/M disk image\n");
     s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image\n");
     s.push_str("  disk ls <img>                list the files of a CP/M disk image\n");
-    s.push_str("  boot [--headless --keys keys.txt --until 'A>'] <img> [b.img]\n");
+    s.push_str("  boot [--headless --keys keys.txt --until 'A>'] [--trace-keys] <img> [b.img]\n");
     s.push_str("             boot a CP/M 2.2 disk image and work at its A> prompt\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
     s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
@@ -204,12 +204,17 @@ fn run_boot(args: &[&str]) -> ExitCode {
     let mut headless = false;
     let mut keys: Option<&str> = None;
     let mut until: Option<&str> = None;
+    let mut trace_keys = false;
     let mut pos: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < args.len() {
         match args[i] {
             "--headless" => {
                 headless = true;
+                i += 1;
+            }
+            "--trace-keys" => {
+                trace_keys = true;
                 i += 1;
             }
             "--keys" | "--until" => {
@@ -272,6 +277,13 @@ fn run_boot(args: &[&str]) -> ExitCode {
             eprintln!("i8080: boot: write error");
             return ExitCode::FAILURE;
         }
+        if trace_keys {
+            // The ticket's trace flag: every incoming keyboard byte (here:
+            // each keys-file event) logged in hex on stderr, never stdout.
+            for (_, bytes) in &keys {
+                eprintln!("i8080: key: {}", hex_bytes(bytes));
+            }
+        }
         match i8080_cli::boot::run_headless(&mut machine, until, &keys, &mut sink) {
             Ok(()) => ExitCode::SUCCESS,
             Err(why) => {
@@ -286,14 +298,27 @@ fn run_boot(args: &[&str]) -> ExitCode {
             );
             return ExitCode::FAILURE;
         }
-        boot_tty(&mut machine, &signon)
+        boot_tty(&mut machine, &signon, trace_keys)
     }
+}
+
+/// The trace flag's hex rendering: space-separated lowercase byte pairs.
+fn hex_bytes(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The terminal session (M4): raw mode, no alternate screen — this is a
 /// console, not a game. Ctrl-] quits from anywhere and the terminal is left
 /// exactly as it was: cursor visible, echo on, prompt on a clean line.
-fn boot_tty(machine: &mut i8080_cli::boot::BootMachine, signon: &str) -> ExitCode {
+fn boot_tty(
+    machine: &mut i8080_cli::boot::BootMachine,
+    signon: &str,
+    trace_keys: bool,
+) -> ExitCode {
     let mut out = std::io::stdout();
     if enable_raw_mode().is_err() {
         eprintln!("i8080: boot: cannot initialize the terminal");
@@ -317,6 +342,9 @@ fn boot_tty(machine: &mut i8080_cli::boot::BootMachine, signon: &str) -> ExitCod
                     break;
                 }
                 if let Some(bytes) = boot_key(&k) {
+                    if trace_keys {
+                        eprintln!("i8080: key: {}", hex_bytes(&bytes));
+                    }
                     machine.bus.push_input(&bytes);
                     machine.note_activity();
                 }
@@ -344,6 +372,9 @@ fn boot_tty(machine: &mut i8080_cli::boot::BootMachine, signon: &str) -> ExitCod
                 Some(k) if is_quit_key(&k) => machine.bus.quit = true,
                 Some(k) => {
                     if let Some(bytes) = boot_key(&k) {
+                        if trace_keys {
+                            eprintln!("i8080: key: {}", hex_bytes(&bytes));
+                        }
                         machine.bus.push_input(&bytes);
                         machine.note_activity();
                     }
