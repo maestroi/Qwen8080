@@ -81,8 +81,7 @@ fn get_extracts_a_put_file_byte_identically() {
     let f = dir.join("PROG.COM");
     // Multi-block (2048 bytes = 2 blocks) with a non-contiguous pattern, so
     // the block map and the arecord skew are both exercised. The output is
-    // record-aligned (rc*128 bytes, the directory stores no finer length);
-    // an exact-multiple file round-trips byte-identically.
+    // the file's exact bytes (put pins len mod 128 in entry byte 13).
     let data: Vec<u8> = (0..2048u32).map(|i| (i * 7 % 251) as u8).collect();
     std::fs::write(&f, &data).unwrap();
     let (rc, _o, err) = put(&img, &[f.as_path()], &dir);
@@ -99,9 +98,10 @@ fn get_extracts_a_put_file_byte_identically() {
 }
 
 #[test]
-fn get_is_record_aligned_with_zero_padding_past_the_file() {
-    // The directory stores a record count, no finer length: get returns
-    // rc*128 bytes — the file's bytes, then zero padding to the record edge.
+fn get_returns_the_files_exact_bytes_without_padding() {
+    // M8 fix item: put stores the file's exact length (entry bytes 13-14),
+    // so get gives the file back byte-exact — a host text file round-trips
+    // with a clean diff, no zero padding past the file.
     let (dir, img) = make_image("padding");
     let f = dir.join("SMALL.COM");
     let data: Vec<u8> = (0..2000u32).map(|i| (i % 251) as u8).collect();
@@ -112,9 +112,13 @@ fn get_is_record_aligned_with_zero_padding_past_the_file() {
     let (rc, _o, err) = get(&img, "SMALL.COM", &out, &dir);
     assert_eq!(rc, 0, "disk get exited {rc}: {err}");
     let got = std::fs::read(&out).unwrap();
-    assert_eq!(got.len(), 2048, "want 16 records (2048), got {}", got.len());
-    assert_eq!(&got[..2000], &data[..], "the file's bytes changed");
-    assert!(got[2000..].iter().all(|b| *b == 0), "padding not zeros");
+    assert_eq!(
+        got.len(),
+        2000,
+        "get padded past the file: {} bytes, want 2000",
+        got.len()
+    );
+    assert_eq!(&got[..], &data[..], "the file's bytes changed");
 }
 
 #[test]

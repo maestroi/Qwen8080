@@ -156,6 +156,13 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
         img[o + 1..o + 9].copy_from_slice(&name);
         img[o + 9..o + 12].copy_from_slice(&ext);
         img[o + 12..o + 16].copy_from_slice(&[0, 0, 0, rc as u8]);
+        // The file's length mod 128 in the entry's byte 13 (the ubytes field
+        // BDOS's search skips): together with the record count it pins the
+        // exact length — r == 0 means len = rc*128, else len = (rc-1)*128+r —
+        // so get gives the file back byte-exact instead of padded. Bytes 14-15
+        // stay real CP/M's (modnum 0, reccnt): BDOS's search compares byte 14
+        // against the FCB's, so it must stay 0.
+        img[o + 13] = (data.len() & 0x7F) as u8;
         img[o + 16..o + 32].copy_from_slice(&map);
         for (j, &b) in data.iter().enumerate() {
             // Block map[j/1024] holds the (j%1024)-th byte's record:
@@ -213,8 +220,10 @@ pub fn list_files(image: &Path) -> Result<Vec<String>, String> {
 /// against the directory) from the image `image` back to the host. Without
 /// `out` the normalized `NAME.TYPE` is written in the current directory.
 /// The entry's record count and block map read the records back through the
-/// same skew put_files wrote them with; the output is record-aligned
-/// (rc*128 bytes — the last record carries CP/M's zero padding). Every
+/// same skew put_files wrote them with; the output is the file's exact bytes
+/// when the entry pins the length (byte 13 = len mod 128 + the record count,
+/// put_files), else record-aligned rc*128 (a real-CP/M entry, the last
+/// record zero-padded, the way real PIP copies). Every
 /// failure is a single-line Err; the image is never modified.
 pub fn get_file(image: &Path, file: &Path, out: Option<&Path>) -> Result<(), String> {
     let img =
@@ -237,7 +246,19 @@ pub fn get_file(image: &Path, file: &Path, out: Option<&Path>) -> Result<(), Str
     let o = entry_off(i);
     let rc = img[o + 15] as usize;
     let map = &img[o + 16..o + 32];
-    let mut data = vec![0u8; rc * SECS];
+    // put_files stores len mod 128 in byte 13; with the record count it pins
+    // the exact length (r == 0: len = rc*128, else len = (rc-1)*128+r). An
+    // entry without it (real CP/M — BDOS fnew zeroes byte 13) stays
+    // record-aligned rc*128, the way real PIP copies.
+    let r = img[o + 13] as usize;
+    let total = if rc == 0 {
+        0
+    } else if r == 0 {
+        rc * SECS
+    } else {
+        (rc - 1) * SECS + r
+    };
+    let mut data = vec![0u8; total];
     for (j, byte) in data.iter_mut().enumerate() {
         // Same arecord formula as put_files: block map[j/1024] holds the
         // (j%1024)-th byte's record, at track 2+r/26 logical r%26.

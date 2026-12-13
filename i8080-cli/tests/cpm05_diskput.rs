@@ -103,11 +103,14 @@ fn assert_entry_and_data(img: &[u8], e: &[u8], name: &str, ext: &str, data: &[u8
     assert_eq!(e[0], 0, "{name}: disk/user byte {}, want 0", e[0]);
     assert_eq!(&e[1..9], &want_name[..], "{name}: name field");
     assert_eq!(&e[9..12], &want_ext, "{name}: extension");
+    // put pins the file's length mod 128 in byte 13 (the ubytes field BDOS's
+    // search skips); bytes 14-15 stay real CP/M's (modnum 0, reccnt).
     assert_eq!(
         &e[12..16],
-        &[0, 0, 0, rc][..],
-        "{name}: EX/ubytes/modnum/reccnt {:?}, want [0 0 0 {rc}]",
-        &e[12..16]
+        &[0, (data.len() & 0x7F) as u8, 0, rc][..],
+        "{name}: EX/len%128/modnum/reccnt {:?}, want [0 {} 0 {rc}]",
+        &e[12..16],
+        data.len() & 0x7F
     );
     let mut map = [0u8; 16];
     map.copy_from_slice(&e[16..32]);
