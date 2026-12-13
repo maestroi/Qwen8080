@@ -12,6 +12,11 @@ log=$(evidence_file cpm07.txt)
 
 bin=$(ensure_release) || fail "release build failed"
 line='written under ED, survives reboot'
+# The reference ED (the shipped DRI ED.COM) stores text uppercased — its own
+# listing echoes the typed lowercase line, but TYPE and `disk get` show the
+# stored bytes uppercase (NOTES.md 2026-12-13, M7 repair). Expect the exact
+# reference rendering, not a case-insensitive match.
+shown='WRITTEN UNDER ED, SURVIVES REBOOT'
 
 img=$REPO_DIR/fixtures/cpm07.img
 rm -f "$img"
@@ -28,18 +33,18 @@ printf '%s\n' "$out" >>"$log"
 
 # Boot again: TYPE shows the line.
 printf '100 TYPE NOTE.TXT\n100 \n' >"$keys"
-out=$(timeout 300 "$bin" boot --headless --keys "$keys" --until "$line" "$img" 2>>"$log")
+out=$(timeout 300 "$bin" boot --headless --keys "$keys" --until "$shown" "$img" 2>>"$log")
 rc=$?
 printf '%s\n' "$out" >>"$log"
 [ "$rc" -eq 0 ] || fail "second boot exited $rc"
-printf '%s\n' "$out" | grep -q "$line" || fail "TYPE NOTE.TXT did not show the line after reboot"
+printf '%s\n' "$out" | grep -q "$shown" || fail "TYPE NOTE.TXT did not show the line after reboot"
 
 # The host side: disk get gives the same text.
 got=$REPO_DIR/fixtures/cpm07-note.txt
 rm -f "$got"
 ( cd "$REPO_DIR" && "$bin" disk get "$img" NOTE.TXT -o "$got" ) >>"$log" 2>&1 \
 	|| fail "disk get NOTE.TXT failed"
-grep -q "$line" "$got" || fail "disk get NOTE.TXT does not contain the line"
+grep -q "$shown" "$got" || fail "disk get NOTE.TXT does not contain the line"
 
 # A killed emulator loses nothing already written: fresh image, ED writes a
 # line and saves (E), then the process is SIGKILLed before any quit key;
@@ -54,10 +59,10 @@ sleep 15
 kill -9 "$kid" 2>/dev/null
 wait "$kid" 2>/dev/null
 printf '100 TYPE KILL.TXT\n100 \n' >"$keys"
-out=$(timeout 300 "$bin" boot --headless --keys "$keys" --until 'killed session line' "$img2" 2>>"$log")
+out=$(timeout 300 "$bin" boot --headless --keys "$keys" --until 'KILLED SESSION LINE' "$img2" 2>>"$log")
 rc=$?
 printf '%s\n' "$out" >>"$log"
 [ "$rc" -eq 0 ] || fail "post-kill boot exited $rc"
-printf '%s\n' "$out" | grep -q 'killed session line' \
+printf '%s\n' "$out" | grep -q 'KILLED SESSION LINE' \
 	|| fail "a line saved before SIGKILL did not survive"
 pass
