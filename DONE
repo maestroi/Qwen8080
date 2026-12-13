@@ -1,0 +1,20 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met (2026-12-13, planning session; each check run once).
+
+Evidence (real runs this session):
+- ./verify.sh -> "verify: OK", rc 0 (M1 gate; fmt/build/clippy clean, all workspace tests pass, incl. m2_bdos, m6_counts [651 instr/4924 cycles; 1061/7817], m7_cli, m9_game_build, m10_machine/play/render/score_display/cli/list, m12_headless, title_hud, score_status).
+- checks/m01.sh -> m01: PASS (rc 0)
+- checks/m02.sh -> m02: PASS (rc 0)
+- checks/m03.sh -> m03: PASS (rc 0; TST8080 "CPU IS OPERATIONAL")
+- checks/m04.sh -> m04: PASS (rc 0; 8080PRE "8080 Preliminary tests complete")
+- checks/m05.sh -> m05: PASS (rc 0; CPUTEST "CPU TESTS OK")
+- checks/m06.sh -> m06: PASS (rc 0; 8080EXM PASS!/crc lines, no ERROR, "Tests complete")
+- checks/m07.sh -> m07: PASS (rc 0; TST8080.ASM -> zero-padded bytes == TST8080.COM, PRN lines match)
+- M8 corrected inline check (checks/m08.sh stays red as the known-bad script per CHECKS.md): bad source -> one-line error "i8080: asm: /tmp/opencode/m8one.asm: line 1: invalid number '12G'", rc 1, no panic; checks/m08-fixed.sh -> m08-fix: PASS (rc 0)
+- checks/m09.sh -> m09: PASS (rc 0; games/invaders.asm builds to .bin via the project's assembler, no .bin committed)
+- checks/m10.sh -> m10: PASS (rc 0; real-terminal play, status line, fleet/ship, Esc to list)
+- checks/m10_score.sh -> m10_score: PASS (rc 0; score HUD observable and changing on hits)
+- checks/m11.sh -> m11: PASS (rc 0; Esc to list, q quits, stty before/after identical)
+- checks/m12.sh -> m12: PASS (rc 0; headless coin->start->move->fire->score->game-over, PNGs read back by checks/png.py)
+- checks/m13.sh -> m13: PASS (rc 0; CI covers the four test programs, release workflow on v* with CHANGELOG notes, README install/tests/asm/play/keys, tag v0.1.0 matches Cargo.toml)
+
+GOAL.md criteria mapping: 1-4 -> M3-M6 checks; 5 -> M7; 6 -> M10/M10-score/M11; 7 -> M12; "Done means" (CI/release/README) -> M13. No - [!] items existed in PLAN.md; no unmet milestones, so no new - [ ] items were filed.
