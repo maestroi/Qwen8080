@@ -8,6 +8,26 @@ The release workflow (`.github/workflows/release.yml`) uses the `## [x.y.z]`
 section matching the pushed `v*` tag as the GitHub Release notes; the tag must
 match the version in `Cargo.toml`.
 
+## [0.2.0] - 2026-12-13
+
+### Added
+
+- CI proves the CP/M product end to end: on every push and pull request a
+  fresh image is made with `mkdisk`, booted headless to `A>` and the GOAL
+  outcomes are proven — sign-on, `DIR` and `NO FILE` (outcome 3), TST8080 run
+  from the prompt (outcome 4), CP/M's own `ASM`/`LOAD` tools assembling and
+  running a source (outcome 5), an `ED` write that survives reboot and comes
+  back through `disk get` (outcome 6) — next to the four downloaded CPU test
+  programs.
+- README "Work with CP/M" section: make a disk (`mkdisk`), boot
+  (`i8080 boot cpm.img`), the key map (Ctrl-C warm boot, Backspace, Ctrl-]
+  quit) and moving files in and out (`disk put`/`disk get`/`disk ls`).
+
+### Changed
+
+- Version moves to 0.2.0; the release is tagged `v0.2.0` (the tag must match
+  Cargo.toml, and the GitHub Release notes are this section).
+
 ## [0.1.0] - 2026-12-12
 
 ### Added
