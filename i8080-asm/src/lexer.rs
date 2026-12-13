@@ -1,10 +1,15 @@
-//! Source-line lexer: comment stripping, label / mnemonic / operand
-//! split. The syntax is the one TST8080.ASM uses (GOAL.md): labels with
-//! or without a colon (`CPU:` and `WELCOM DB ...`), `;` comments, Intel
-//! mnemonics, and the directives ORG / EQU / DB / DW / DS / END.
+//! Source-line lexer: comment stripping, `!` statement splitting and the
+//! label / mnemonic / operand split. The syntax is Digital Research's
+//! (M2): labels with or without a colon (`CPU:` and `WELCOM DB ...`), a
+//! label alone on a line followed only by a comment, `;` comments, `!`
+//! statement separators (`PUSH H! PUSH D! PUSH B`), Intel mnemonics and
+//! the directives ORG / EQU / DB / DW / DS / END / IF / ELSE / ENDIF /
+//! TITLE. Everything except DB/DW string text is case-insensitive.
 
 /// The directives this assembler understands.
-pub const DIRECTIVES: [&str; 6] = ["ORG", "EQU", "DB", "DW", "DS", "END"];
+pub const DIRECTIVES: [&str; 10] = [
+    "ORG", "EQU", "DB", "DW", "DS", "END", "IF", "ELSE", "ENDIF", "TITLE",
+];
 
 /// One parsed source line: 1-based number, optional label, mnemonic and
 /// trimmed operand strings.
@@ -88,9 +93,48 @@ pub fn is_mnemonic(word: &str) -> bool {
         && crate::opcode::size(&word.to_ascii_uppercase()).is_some()
 }
 
-/// Parse one source line. Returns None for blank / comment-only lines.
-pub fn parse_line(num: usize, raw: &str) -> Result<Option<Line>, String> {
-    let stripped = strip_comment(raw).trim();
+/// Parse every statement on one source line: strip the `;` comment,
+/// split on `!` statement separators (outside strings and parentheses),
+/// then parse each segment. A `!` inside a comment or a DB string is
+/// text, not a separator.
+pub fn parse_statements(num: usize, raw: &str) -> Result<Vec<Line>, String> {
+    let stripped = strip_comment(raw);
+    let mut out = Vec::new();
+    for segment in split_bang(stripped) {
+        if let Some(line) = parse_stmt(num, segment.trim())? {
+            out.push(line);
+        }
+    }
+    Ok(out)
+}
+
+/// Split `s` on `!` characters outside single quotes and parentheses.
+fn split_bang(s: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let mut paren = 0usize;
+    let mut in_string = false;
+    for (i, c) in s.char_indices() {
+        match c {
+            '\'' => in_string = !in_string,
+            '(' if !in_string => paren += 1,
+            ')' if !in_string => paren = paren.saturating_sub(1),
+            '!' if !in_string && paren == 0 => {
+                out.push(&s[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&s[start..]);
+    out
+}
+
+/// Parse one comment-free, `!`-free statement segment. Returns None for
+/// blank segments. A segment that is only a label (with or without a
+/// colon) defines the label and emits nothing — DUMP.ASM's `OPENOK:` +
+/// comment lines.
+fn parse_stmt(num: usize, stripped: &str) -> Result<Option<Line>, String> {
     if stripped.is_empty() {
         return Ok(None);
     }
@@ -106,12 +150,16 @@ pub fn parse_line(num: usize, raw: &str) -> Result<Option<Line>, String> {
     let mut label: Option<String> = None;
     let (mn, ops_src) = if let Some(stripped_label) = first.strip_suffix(':') {
         // `CPU: LXI SP,STACK` — the mnemonic is the next token.
-        label = Some(stripped_label.to_string());
+        label = Some(stripped_label.to_ascii_uppercase());
         let rest_end = rest.find(|c: char| c.is_whitespace()).unwrap_or(rest.len());
         let (mn_tok, ops) = rest.split_at(rest_end);
         (mn_tok, ops)
     } else if is_directive(first) || is_mnemonic(first) {
         (first, rest)
+    } else if rest.is_empty() {
+        // A bare label alone on the line: `STKTOP`.
+        label = Some(first.to_ascii_uppercase());
+        ("", "")
     } else {
         // A label without a colon: `WELCOM DB ...`, `TEMP2 DS 1`,
         // `STACK EQU ...`. The next token must be a directive or a
@@ -121,12 +169,18 @@ pub fn parse_line(num: usize, raw: &str) -> Result<Option<Line>, String> {
         if !is_directive(second) && !is_mnemonic(second) {
             return Err(format!("expected a mnemonic or directive after '{first}'"));
         }
-        label = Some(first.to_string());
+        label = Some(first.to_ascii_uppercase());
         (second, rest2)
     };
 
     if mn.is_empty() {
-        return Err("line has a label but no mnemonic or directive".into());
+        // Label-only line: the label is defined, nothing is emitted.
+        return Ok(Some(Line {
+            num,
+            label,
+            mn: String::new(),
+            ops: Vec::new(),
+        }));
     }
     let ops = split_ops(ops_src);
     Ok(Some(Line {
