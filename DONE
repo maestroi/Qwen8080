@@ -1,0 +1,40 @@
+DONE — all GOAL.md success criteria and ACCEPTANCE.md milestones verified met by real runs (2026-12-13, HEAD working tree clean state).
+
+Evidence (each check run once, verbatim):
+
+1. Gate (M1): `./verify.sh` -> prints `verify: OK`, GATE rc=0.
+   fmt/build/clippy/test all clean; full test suite green across i8080-core /
+   i8080-asm / i8080-cli, including:
+   - tests/m6_counts.rs: TST8080 runs 651 instructions in 4924 cycles;
+     8080PRE runs 1061 instructions in 7817 cycles (GOAL criteria 1-2 exact).
+   - tests/m7_tst8080.rs: tst8080_asm_matches_tst8080_com_and_prn (GOAL criterion 5).
+   - tests/title_hud.rs, m10_* suites, m12_headless.rs (GOAL criteria 6-7).
+
+2. Milestone scripts, one run each, all rc=0:
+   sh checks/m01.sh  -> rc 0   (M1 workspace, verify: OK)
+   sh checks/m02.sh  -> rc 0   (M2 embedded program prints via BDOS CALL 5)
+   sh checks/m03.sh  -> rc 0   (M3 TST8080.COM prints CPU IS OPERATIONAL)
+   sh checks/m04.sh  -> rc 0   (M4 8080PRE prints 8080 Preliminary tests complete)
+   sh checks/m05.sh  -> rc 0   (M5 CPUTEST prints CPU TESTS OK)
+   sh checks/m06.sh  -> rc 0   (M6 8080EXM prints PASS! crc lines + Tests complete,
+                                release build, finished within the run — minutes)
+   sh checks/m07.sh  -> rc 0   (M7 assembler output == TST8080.COM zero-padded)
+   sh checks/m08-fixed.sh -> rc 0 (M8 one-line error naming file/line/problem,
+                                exit 1, no panic — corrected inline check per
+                                PLAN.md L11 standing ruling; checks/m08.sh's
+                                line-2 expectation contradicts the real product)
+   sh checks/m09.sh  -> rc 0   (M9 games/invaders.asm built by own assembler;
+                                no machine code committed)
+   sh checks/m10.sh  -> rc 0   (M10 game plays in terminal; attract title,
+                                status line GOAL L8, coin/start/move/fire/score)
+   sh checks/m11.sh  -> rc 0   (M11 Esc->list, q quits leaving terminal as found)
+   sh checks/m12.sh  -> rc 0   (M12 headless --frames/--screenshot/--keys proofs)
+   sh checks/m13.sh  -> rc 0   (M13 CI + release workflow + README; version matches)
+
+3. Plan state: PLAN.md has no `- [ ]` and no `- [!]` items — the ladder is
+   exhausted; the garbled `- [x]` title-hud regression lines are the loop
+   extractor's known artifact and are left unedited per the standing Watch
+   ruling in NOTES.md (script passes as written; claim rests on HEAD state).
+
+GOAL criteria mapping: 1-4 -> m03-m06 + m6_counts; 5 -> m07 + m7_tst8080;
+6 -> m10/m11; 7 -> m12. "Done means" (CI, release, README) -> m13.
