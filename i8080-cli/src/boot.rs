@@ -117,11 +117,18 @@ pub struct BootBus {
     /// the guest a spurious 0.
     keys: Vec<Key>,
     ki: usize,
+    /// The user is editing the console line (a Backspace / Ctrl-H was passed
+    /// since the last line-ending key): the session withholds console idle
+    /// (CONIN rolls back) so the edited line survives until Enter.
+    pub editing: bool,
+    /// This step's IN served the open bus (nothing buffered) — set by
+    /// in_port, read by BootMachine::step for the editing rollback.
+    idle_hit: bool,
     pub blocked: bool,
     /// CONsecutive console-idle reads: how many CONIN calls in a row hit the
     /// open bus (nothing buffered, no keys left). `blocked` is raised only at
-    /// two, so a mid-line flush (the guest still has a buffered character and
-    /// the console just went quiet) is not mistaken for an idle prompt.
+    /// two, so a bare-key flush (the guest ends a one-character line on the
+    /// first idle) is not mistaken for an idle prompt the run loop waits on.
     consec_idle: u32,
     pub quit: bool,
 }
@@ -146,6 +153,8 @@ impl BootBus {
             out: Vec::new(),
             keys: Vec::new(),
             ki: 0,
+            editing: false,
+            idle_hit: false,
             blocked: false,
             consec_idle: 0,
             quit: false,
@@ -177,6 +186,19 @@ impl BootBus {
     pub fn push_input(&mut self, bytes: &[u8]) {
         self.input.extend(bytes.iter().copied());
         self.consec_idle = 0;
+        // A Backspace (Ctrl-H) marks the session as editing (the guest must
+        // not see console idle until the line is done); a line-ending key
+        // (<cr>, <lf>, ^Z, Ctrl-C warm boot) clears it.
+        if bytes.contains(&0x08) {
+            self.editing = true;
+        }
+        if bytes.contains(&0x0D)
+            || bytes.contains(&0x0A)
+            || bytes.contains(&0x1A)
+            || bytes.contains(&0x03)
+        {
+            self.editing = false;
+        }
     }
 
     /// Install the headless keys schedule (empty for a tty session).
@@ -241,12 +263,14 @@ impl Bus for BootBus {
                     None => {
                         // Nothing buffered: answer the open bus (0FFh), NOT
                         // 00h. The open bus is not a character: BDOS treats it
-                        // as console-idle — fn 10's readn0 ends an open line
-                        // (a bare command character then needs no <cr>), fn 1's
-                        // conech waits for a real one. `blocked` is raised only
-                        // at two consecutive idles, so a mid-line flush (the
-                        // guest still has a buffered character) is not mistaken
-                        // for an idle prompt the run loop should wait on.
+                        // as console-idle — fn 10's readn0 ends a one-character
+                        // open line (a bare command character then needs no
+                        // <cr>), fn 1's conech waits for a real one. `blocked`
+                        // is raised only at two consecutive idles, so a bare-key
+                        // flush is not mistaken for an idle prompt the run loop
+                        // should wait on. While the session is editing, step()
+                        // rolls this CONIN back — the open bus is never seen.
+                        self.idle_hit = true;
                         self.consec_idle += 1;
                         self.blocked = self.consec_idle >= 2;
                         0xFF
@@ -326,9 +350,17 @@ impl BootMachine {
         })
     }
 
-    /// One instruction; Err when the budget is exhausted.
+    /// One instruction; Err when the budget is exhausted. While the session
+    /// is editing (a Backspace was passed), a CONIN that hit the open bus is
+    /// rolled back: the guest blocks and re-executes it when a real key
+    /// arrives, so console idle never ends an edited line.
     pub fn step(&mut self) -> Result<(), String> {
+        let pc0 = self.cpu.pc();
+        self.bus.idle_hit = false;
         self.cpu.step(&mut self.bus);
+        if self.bus.editing && self.bus.idle_hit {
+            self.cpu.set_pc(pc0);
+        }
         self.steps += 1;
         if self.steps >= BUDGET {
             return Err("i8080: boot: instruction budget exhausted".into());

@@ -53,15 +53,16 @@ pub fn list_files(image: &Path) -> Result<Vec<String>, String>; /* list the imag
 // i8080-cli lib (src/boot.rs — CP/M goal phase M4)
 pub struct BootMachine { pub cpu: Cpu, pub bus: BootBus; /* + instruction budget */ }
 impl BootMachine { pub fn new(image: &Path, second: Option<&Path>) -> Result<BootMachine, String>; /* opens the image(s), cold-boot loads the 50 system sectors skewed into E400h, JMP FA00h at 0 */
-    pub fn step(&mut self) -> Result<(), String>; /* one instruction; Err at the budget */ pub fn note_activity(&mut self); /* tty session: input resets the budget */ }
-pub struct BootBus { /* 64K memory, the disk image(s) behind the port protocol, console queue, headless keys schedule */ pub blocked: bool, pub quit: bool } /* impl Bus */
+    pub fn step(&mut self) -> Result<(), String>; /* one instruction; Err at the budget; while `bus.editing`, a CONIN that hit the open bus rolls back (the guest blocks and re-executes it — console idle never ends an edited line) */ pub fn note_activity(&mut self); /* tty session: input resets the budget */ }
+pub struct BootBus { /* 64K memory, the disk image(s) behind the port protocol, console queue, headless keys schedule */ pub blocked: bool, pub quit: bool, pub editing: bool } /* impl Bus; `editing`: a Backspace (08h) was pushed since the last line-ending key (<cr>/<lf>/^Z/^C) — push_input tracks it */ /* the open bus ends a fn-10 line of exactly ONE buffered char (the bare-command crutch, ED's E); two or more wait for their <cr>, as real CP/M does */
 pub type Key = (u64, Vec<u8>); /* GOAL outcome 7: delay-ms + bytes */
 pub fn parse_keys_file(path: &Path) -> Result<Vec<Key>, String>; /* one event per line: '<delay> <text>', empty text = Enter, ^C/^Z/^] = control keys */
 pub fn run_headless(m: &mut BootMachine, until: Option<&str>, keys: &[Key], sink: &mut impl Write) -> Result<(), String>; /* step, print every console byte to sink; Some(until): stop when it appears in the output produced AFTER the keys are exhausted (the last Enter is consumed when the command line ends — matching an earlier prompt would end the session before the command runs), Err when the console blocks or the budget ends; None (fixb): play the whole keys file and end Ok when the guest blocks on console input with nothing left */
 /* the guest BIOS (cpm/BIOS.ASM's pc* equates) reaches the host through these ports only —
    the whole cross-module surface: in 1 console char (0FFh open bus when none is buffered —
-   CONIN masks it to rubout, which BDOS drops on an empty buffer, so the guest never sees a
-   spurious character), in 3 console status (0FFh ready, 0 none — ready only for already-fed
+   BDOS readn0 checks it before the parity mask and ends a one-character line (the bare-
+   command crutch); the session withholds it entirely while `editing` — step rolls the
+   CONIN back), in 3 console status (0FFh ready, 0 none — ready only for already-fed
    input, so a scheduled-but-unfed key never shows up in CP/M's break poll),
    in 8 disk data byte, in 9 disk status (0 ok); out 1 console char, out 4 drive, out 5 track,
    out 6 sector (1-based), out 7 command (0 read, 1 write), out 8 disk data byte. The emulator
