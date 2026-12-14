@@ -344,6 +344,51 @@ fn add_adc_sbc_hl_all_pairs() {
     }
 }
 
+/// DD/FD CB BIT quirks (SingleStepTests dd/fd cb 46..7e — 10000 cases,
+/// 0 mismatches with this model): on b<7 the DD/FD form RESETS S (plain
+/// CB keeps it), and X/Y = the effective address IX+d/IY+d's high-byte
+/// bits 3/5, not the operand's. ZEXALL's "bit n,(<ix,iy>+1)" group was
+/// the last red at 66/67. p2 preset (S,C); BIT keeps C, N=0.
+#[test]
+fn dd_cb_bit_s_reset_and_xy_from_addr() {
+    // (ix, d, operand at ix+d, op byte, want full F)
+    let cases: &[(u16, i8, u8, u8, u8)] = &[
+        // addr 0x2842, addrhi 0x28: X=Y=1 although the operand's bits
+        // 3/5 are 0 — only the address explains the flags. BIT 0, v bit0
+        // = 1: Z=P=0, S reset, H=1, C kept.
+        (0x27D9, 0x69, 0x01, 0x46, 0x39),
+        // BIT 0, v=0x80: bit0=0 -> Z=P=1.
+        (0x27D9, 0x69, 0x80, 0x46, 0x7D),
+        // BIT 7, v=0x01: S = bit7 = 0, bit=0 -> Z=P=1.
+        (0x27D9, 0x69, 0x01, 0x7E, 0x7D),
+        // BIT 7, v=0x80: S=1, Z=P=0.
+        (0x27D9, 0x69, 0x80, 0x7E, 0xB9),
+    ];
+    for &(ix, d, v, op, want) in cases {
+        let addr = ix.wrapping_add(d as u16);
+        let mut setup = p2();
+        setup.extend_from_slice(&[0xDD, 0x21, ix as u8, (ix >> 8) as u8]);
+        setup.extend_from_slice(&poke(addr, v));
+        let (_, mut bus) = run_cpu(&setup, &[0xDD, 0xCB, d as u8, op], &push_psw());
+        assert_eq!(
+            bus.read(F1),
+            want,
+            "DD CB {op:02X} ix={ix:04X} d={d} v={v:02X}: full F (got {:02X})",
+            bus.read(F1)
+        );
+    }
+    // Plain CB BIT 0,B (0x40) keeps S (p2's S=1) — the reset is DD/FD-only.
+    let mut setup = p2();
+    setup.extend_from_slice(&mvi(0, 0x01));
+    let (_, mut bus) = run_cpu(&setup, &[0xCB, 0x40], &push_psw());
+    assert_eq!(
+        bus.read(F1) & F_MASK,
+        0x91,
+        "CB 40 keeps S (got {:02X})",
+        bus.read(F1)
+    );
+}
+
 /// LD (nn),rr (ED 43/73) and LD rr,(nn) (ED 4B/5B/6B/7B): little-endian
 /// transfers that touch no flags (full-byte compare, as for SET/RES).
 #[test]

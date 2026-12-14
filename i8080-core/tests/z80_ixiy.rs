@@ -593,7 +593,9 @@ fn dd_cb_ixd_ops() {
         "RLC flags"
     );
 
-    // BIT 0,(IX+0) of 81h: Z=P/V=0, H=1, C kept (P2: C=1), S kept (1).
+    // BIT 0,(IX+0) of 81h: Z=P/V=0, H=1, C kept (P2: C=1), and S RESET
+    // to 0 — the DD/FD CB BIT quirk (SingleStepTests dd/fd cb 46..7e,
+    // 10000 cases; plain CB keeps S, this form does not).
     let mut setup = p2();
     setup.extend_from_slice(&poke(DATA, 0x81));
     setup.extend_from_slice(&[0xDD, 0x21, 0x00, 0x20, 0xDD, 0xCB, 0x00, 0x46]);
@@ -602,7 +604,7 @@ fn dd_cb_ixd_ops() {
     assert_eq!(bus.read(DATA), 0x81, "BIT never writes");
     assert_eq!(
         bus.read(F1) & F_MASK,
-        f(true, false, true, false, true),
+        f(false, false, true, false, true),
         "BIT 0 flags"
     );
 

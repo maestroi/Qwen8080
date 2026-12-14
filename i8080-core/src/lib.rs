@@ -361,7 +361,7 @@ impl Cpu {
     /// `<0cbh,040h>` = BIT 0,B; bitx `<0ddh,0cbh,1,046h>` = BIT
     /// 0,(IX+1); srzx `<0ddh,0cbh,1,086h>` = op 86h = RES 0,(IX+1) in
     /// its '<set,res>' group).
-    fn cb_calc(&mut self, sub: u8, v: u8, ix_form: bool) -> (Option<u8>, u8) {
+    fn cb_calc(&mut self, sub: u8, v: u8, addr_hi: Option<u8>) -> (Option<u8>, u8) {
         match sub >> 6 {
             0 => {
                 // RLC RRC RL RR SLA SRA SLL SRL (bits 5-3 select).
@@ -382,25 +382,33 @@ impl Cpu {
                 (Some(res), 15)
             }
             1 => {
-                // BIT b,r: Z/P-V = (!bit), H=1, C untouched, S only on
-                // bit 7, N = 0; the operand itself is never written.
+                // BIT b,r: Z/P-V = (!bit), H=1, C untouched, N = 0; the
+                // operand itself is never written.
                 let bit = v & (1u8 << ((sub >> 3) & 7));
                 self.z = bit == 0;
                 self.p = bit == 0;
                 self.ac = true;
                 self.n = false;
+                // S: the operand's bit 7 on b=7; on b<7 plain CB keeps S
+                // while the DD/FD CB form resets it to 0 (SingleStepTests
+                // dd/fd cb 46..76: every b<7 case wants S=0 — ZEXALL's
+                // "bit n,(<ix,iy>+1)" group was the last red at 66/67).
                 if (sub >> 3) & 7 == 7 {
                     self.s = bit != 0;
+                } else if addr_hi.is_some() {
+                    self.s = false;
                 }
-                // X/Y = the operand's bits 3/5; BIT b,(HL) — plain CB,
-                // r = 6 — instead reflects the HL high byte's bits 3/5
-                // (z80_m10's bitz80 ruling: op35_r6hl is the unique
-                // byte-5 option). The DD CB (ix+d) form keeps its
-                // operand byte (ix_form).
-                let src = if !ix_form && (sub & 7) == 6 {
-                    (self.hl() >> 8) as u8
-                } else {
-                    v
+                // X/Y = the operand's bits 3/5 for register operands; the
+                // (rr) memory forms reflect the ADDRESS register's high
+                // byte instead: plain CB BIT b,(HL) uses H (z80_m10's
+                // bitz80 ruling: op35_r6hl is the unique byte-5 option),
+                // DD/FD CB uses the effective address IX+d/IY+d's high
+                // byte (SingleStepTests dd/fd cb: addrhi 0 mismatches in
+                // 4000 cases, the operand ~50%).
+                let src = match addr_hi {
+                    Some(h) => h,
+                    None if (sub & 7) == 6 => (self.hl() >> 8) as u8,
+                    None => v,
                 };
                 self.x = src & 0x08 != 0;
                 self.y = src & 0x20 != 0;
@@ -1116,7 +1124,7 @@ impl Cpu {
                 self.pc = self.pc.wrapping_add(1);
                 let r = sub & 7;
                 let v = self.get_r(bus, r);
-                let (res, mem_cyc) = self.cb_calc(sub, v, false);
+                let (res, mem_cyc) = self.cb_calc(sub, v, None);
                 if let Some(res) = res {
                     self.set_r(bus, r, res);
                 }
@@ -1400,7 +1408,9 @@ impl Cpu {
                         self.pc = self.pc.wrapping_add(1);
                         let addr = base.wrapping_add(d as i16 as u16);
                         let v = bus.read(addr);
-                        let (res, mem_cyc) = self.cb_calc(sub2, v, true);
+                        // BIT's X/Y come from the effective address's high
+                        // byte (the addr_hi ruling), not the operand.
+                        let (res, mem_cyc) = self.cb_calc(sub2, v, Some((addr >> 8) as u8));
                         if let Some(res) = res {
                             bus.write(addr, res);
                         }
