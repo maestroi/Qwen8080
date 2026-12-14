@@ -45,4 +45,6 @@ session works on its item until that check passes and may take several sessions.
 
 ## 6. Release play (last item, after the last ACCEPTANCE milestone)
 
+- [ ] M16 Cut the release — the last unmet clause of GOAL's "Done means": the `v0.3.0` GitHub Release is published (linux x86_64 asset `i8080-linux-x86_64`, notes = the `## [0.3.0]` CHANGELOG section, tag == Cargo.toml version enforced by release.yml); the previous goal's precedent is the real `v0.2.0` tag on origin/main, so land open PR #5 first where merge is permitted, then push the `v0.3.0` tag on main; every other rung is measured green (2026-12-14 lead run: `./verify.sh` + `./checks/z01.sh`…`z08.sh` all PASS, each once). (check: gh release view v0.3.0 --json tagName,assets --jq '"\(.tagName) \([.assets[].name] | join(","))"' | grep -q 'v0.3.0.*i8080-linux-x86_64')
+
 - [x] M15 [ux] Release play: a fresh tester, blind to the author's notes, installs the product the way the README says and uses it like a first-time person — puts ZEXDOC.COM and ZEXALL.COM on a disk with `i8080 disk put`, boots `i8080 boot --cpu z80 cpm.img`, runs both at `A>`, quits with Ctrl-] — and judges whether it is what such a person expects (no check: the play is the check)
