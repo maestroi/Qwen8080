@@ -27,7 +27,7 @@ session works on its item until that check passes and may take several sessions.
 
 - [x] M6 IX/IY, relative jumps and the alternate register set execute: DD/FD-prefixed instructions with displacements on IX and IY, JR/JR Z/JR NZ/JR C/JR NC, DJNZ, EXX, EX AF,AF', 16-bit PUSH/POP of IX/IY and LD SP,IX, asserted in the new i8080-core/tests/z80_ixiy.rs. (check: cargo test -p i8080-core --test z80_ixiy)
 
-- [ ] M7 Z80 flag semantics and the undocumented duplicates: flag bit 1 N set by subtraction (and used by DAA after a subtraction as well as an addition), P/V as overflow after arithmetic vs parity after logic, bits 3 and 5 copying result bits (Young's paper), and the opcodes that are 8080 duplicates (08, 10, 18, 20, 28, 30, 38, CB, DD, ED, FD) executing as Z80 instructions — asserted in the new i8080-core/tests/z80_undoc.rs; in 8080 mode nothing changes. (check: cargo test -p i8080-core --test z80_undoc)
+- [x] M7 Z80 flag semantics and the undocumented duplicates: flag bit 1 N set by subtraction (and used by DAA after a subtraction as well as an addition), P/V as overflow after arithmetic vs parity after logic, bits 3 and 5 copying result bits (Young's paper), and the opcodes that are 8080 duplicates (08, 10, 18, 20, 28, 30, 38, CB, DD, ED, FD) executing as Z80 instructions — asserted in the new i8080-core/tests/z80_undoc.rs; in 8080 mode nothing changes. (check: cargo test -p i8080-core --test z80_undoc)
 
 - [ ] M8 ZEXDOC passes end to end (ACCEPTANCE M3): `i8080 cpm --cpu z80 ZEXDOC.COM` prints the banner `Z80 instruction exerciser`, then all 67 group-name lines dot-padded ending `  OK`, then `Tests complete`; no line shows `ERROR **** crc expected:`. (check: ./checks/z03.sh)
 
