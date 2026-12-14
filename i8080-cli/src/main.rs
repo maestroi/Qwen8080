@@ -78,9 +78,9 @@ fn main() -> ExitCode {
         // `disk put <img> <file>...`: store host files in a CP/M image (M5),
         // so they run from the A> prompt.
         ["disk", rest @ ..] => run_disk(rest),
-        // `boot [--headless --keys keys.txt --until 'A>'] <img> [b.img]`:
-        // boot the real CP/M 2.2 (M4) — a terminal session, or the headless
-        // proof that prints the console output.
+        // `boot [--cpu 8080|z80] [--headless --keys keys.txt --until 'A>']
+        // <img> [b.img]`: boot the real CP/M 2.2 (M4) — a terminal session,
+        // or the headless proof that prints the console output.
         ["boot", rest @ ..] => run_boot(rest),
         // Bare `cpm` is the edges rung's missing-argument case: exactly one
         // line on stderr, exit 1 — not the 4-line usage block (usage stays
@@ -106,7 +106,7 @@ fn usage_text() -> String {
     s.push_str("  disk put <img> <file>...      store host files in a CP/M disk image\n");
     s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image\n");
     s.push_str("  disk ls <img>                list the files of a CP/M disk image\n");
-    s.push_str("  boot [--headless --keys keys.txt --until 'A>'] [--trace-keys] <img> [b.img]\n");
+    s.push_str("  boot [--cpu 8080|z80] [--headless --keys keys.txt --until 'A>'] [--trace-keys] <img> [b.img]\n");
     s.push_str("             boot a CP/M 2.2 disk image and work at its A> prompt\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
     s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
@@ -217,6 +217,10 @@ fn run_boot(args: &[&str]) -> ExitCode {
     let mut keys: Option<&str> = None;
     let mut until: Option<&str> = None;
     let mut trace_keys = false;
+    // M11: `boot --cpu 8080|z80` — the same contract as `cpm --cpu` (an
+    // unknown value is a one-line error naming both values, exit 1, before
+    // the image checks).
+    let mut kind = i8080_core::CpuKind::I8080;
     let mut pos: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -228,6 +232,21 @@ fn run_boot(args: &[&str]) -> ExitCode {
             "--trace-keys" => {
                 trace_keys = true;
                 i += 1;
+            }
+            "--cpu" => {
+                if i + 1 >= args.len() {
+                    eprintln!("i8080: boot: --cpu needs a value (see i8080 --help)");
+                    return ExitCode::FAILURE;
+                }
+                match args[i + 1] {
+                    "8080" => kind = i8080_core::CpuKind::I8080,
+                    "z80" => kind = i8080_core::CpuKind::Z80,
+                    other => {
+                        eprintln!("i8080: boot: --cpu wants 8080 or z80, got '{other}'");
+                        return ExitCode::FAILURE;
+                    }
+                }
+                i += 2;
             }
             "--keys" | "--until" => {
                 let flag = args[i];
@@ -259,9 +278,10 @@ fn run_boot(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut machine = match i8080_cli::boot::BootMachine::new(
+    let mut machine = match i8080_cli::boot::BootMachine::new_with_kind(
         std::path::Path::new(image),
         second.map(std::path::Path::new),
+        kind,
     ) {
         Ok(m) => m,
         Err(why) => {

@@ -388,12 +388,23 @@ pub struct BootMachine {
 }
 
 impl BootMachine {
-    /// Open the image(s), cold-boot the system.
+    /// Open the image(s), cold-boot the system on the 8080 core.
     pub fn new(image: &Path, second: Option<&Path>) -> Result<BootMachine, String> {
+        Self::new_with_kind(image, second, i8080_core::CpuKind::I8080)
+    }
+
+    /// The same cold boot on the selected core (M11: `boot --cpu z80` — the
+    /// Z80 core runs the 8080 system unchanged; the flag selects `CpuKind`
+    /// exactly as `cpm --cpu` does).
+    pub fn new_with_kind(
+        image: &Path,
+        second: Option<&Path>,
+        kind: i8080_core::CpuKind,
+    ) -> Result<BootMachine, String> {
         let mut bus = BootBus::new(image, second)?;
         bus.cold_boot()?;
         Ok(BootMachine {
-            cpu: i8080_core::Cpu::new(),
+            cpu: i8080_core::Cpu::with_kind(kind),
             bus,
             steps: 0,
         })
