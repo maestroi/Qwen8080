@@ -25,7 +25,7 @@ session works on its item until that check passes and may take several sessions.
 
 - [x] M4 The CB prefix group executes: every RLC/RRC/RL/RR/SLA/SRA/SLL/SRL/SET/RES/BIT on every register with its flag effects, asserted register-and-flag by register in the new i8080-core/tests/z80_cb.rs. (check: cargo test -p i8080-core --test z80_cb)
 
-- [ ] M5 The ED prefix groups execute: 8-bit (NEG, RETN, RETI, RLD, RRD, LD I/A, LD A/I, …), 16-bit (ADC HL, SBC HL, ADD HL, rr, SBC HL, rr, LD (nn), HL, …) and the block/I-O group (LDI/LDDR/LDD/LDIR, CPI/CPIR/CPD/CPDR, INI/INIR/INDR/IND, OUTI/OTIR/OUTD/OTDR, …) with their flag effects, asserted in the new i8080-core/tests/z80_ed.rs. (check: cargo test -p i8080-core --test z80_ed)
+- [x] M5 The ED prefix groups execute: 8-bit (NEG, RETN, RETI, RLD, RRD, LD I/A, LD A/I, …), 16-bit (ADC HL, SBC HL, ADD HL, rr, SBC HL, rr, LD (nn), HL, …) and the block/I-O group (LDI/LDDR/LDD/LDIR, CPI/CPIR/CPD/CPDR, INI/INIR/INDR/IND, OUTI/OTIR/OUTD/OTDR, …) with their flag effects, asserted in the new i8080-core/tests/z80_ed.rs. (check: cargo test -p i8080-core --test z80_ed)
 
 - [ ] M6 IX/IY, relative jumps and the alternate register set execute: DD/FD-prefixed instructions with displacements on IX and IY, JR/JR Z/JR NZ/JR C/JR NC, DJNZ, EXX, EX AF,AF', 16-bit PUSH/POP of IX/IY and LD SP,IX, asserted in the new i8080-core/tests/z80_ixiy.rs. (check: cargo test -p i8080-core --test z80_ixiy)
 
