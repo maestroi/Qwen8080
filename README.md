@@ -48,6 +48,53 @@ The workspace has no external crate dependencies, so both builds work offline
 ./verify.sh                      # the repo gate: fmt check, build, clippy, tests
 ```
 
+## Work with CP/M
+
+Make a bootable disk image — 256,256 bytes, the IBM 3740 8" format, with the
+CP/M 2.2 system on its tracks and the Digital Research tools (PIP, ED, ASM,
+LOAD, STAT, DDT, DUMP, SUBMIT, XSUB) as files. An existing file is never
+overwritten without `--force`:
+
+```sh
+./target/release/i8080 mkdisk cpm.img
+```
+
+Boot it: a one-line sign-on (`64K CP/M 2.2` + the emulator's version), then
+the `A>` prompt. A second image becomes drive B: (`i8080 boot cpm.img b.img`):
+
+```sh
+./target/release/i8080 boot cpm.img
+```
+
+At `A>` type CP/M commands exactly as on the real system: `DIR`,
+`TYPE DUMP.ASM`, `STAT`, `B:`, `ED HELLO.ASM`, `ASM HELLO`, `LOAD HELLO`,
+`HELLO`.
+
+Key map:
+
+| Key | Action |
+| --- | --- |
+| `Ctrl-C` | warm boot — reloads CP/M and returns to `A>`, as on the real system |
+| `Backspace` | erases visibly (passed to CP/M as Ctrl-H) |
+| `Ctrl-]` | quits the emulator from anywhere; the terminal is left exactly as it was (cursor visible, echo on, prompt on a clean line) |
+
+Enter is CR; arrow keys are not part of CP/M and are ignored. Upper and lower
+case are typed as is (the CCP upper-cases commands itself). Everything written
+inside CP/M (ED, PIP, ASM's output) is in the image file right after the
+program finishes, and is still there after the next `i8080 boot cpm.img` — a
+killed emulator loses nothing already written.
+
+Moving files in and out without booting:
+
+```sh
+./target/release/i8080 disk ls cpm.img              # list the image's files
+./target/release/i8080 disk put cpm.img HELLO.ASM  # host -> image
+./target/release/i8080 disk get cpm.img HELLO.ASM  # image -> host (-o out)
+```
+
+A missing or invalid file gives a one-line error and exit code 1, never a
+panic.
+
 ## Run the CPU tests
 
 The CPU tests are CP/M `.COM` programs run inside the emulator (never on the

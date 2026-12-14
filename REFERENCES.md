@@ -11,4 +11,8 @@
 - https://seasip.info/Cpm/bdos.html `cpm-bdos.html` CP/M BDOS calls: CALL 5, C = function, 0 exit, 2 print char in E, 9 print $-terminated string at DE.
 - https://bitsavers.mirrorservice.org/components/intel/8085/9800301C_8080_8085_Assembly_Language_Programming_Manual_Nov78.pdf `intel-8080-8085-asm-manual.pdf` Intel's manual: every instruction, flags, cycle counts, assembler syntax.
 - https://sebhc.github.io/sebhc/project8080/pgs/8080a.html `8080a-table.html` per-opcode table: encoding, cycles, flags affected.
-- https://computerarcheology.com/Arcade/SpaceInvaders/Hardware.html `invaders-hardware.html` the machine: memory map, video layout and raster diagram (bit order), interrupts, input ports, shift register.
+- http://www.cpm.z80.de/download/cpm2-plm.zip `cpm2-plm.zip` Digital Research's original CP/M 2.2 source: OS2CCP.ASM (CCP), OS3BDOS.ASM (BDOS), CBIOS.ASM (skeletal BIOS: jump table, 8" disk tables, 64K addresses), DUMP.ASM + DUMP.COM (assembler ground truth). Plain http: the site's https certificate has expired.
+- http://www.cpm.z80.de/download/cpm22-b.zip `cpm22-b.zip` CP/M 2.2 distribution disk files: PIP, ED, ASM, LOAD, STAT, DDT, DUMP, SUBMIT, XSUB (.COM), the tools put on every new disk.
+- http://www.cpm.z80.de/download/22srcimg.zip `22srcimg.zip` two real 256,256-byte 8" IBM 3740 disk images (CP/M 2.2 sources as files): test data for the disk tool and drive B:.
+- http://www.cpm.z80.de/license.html `cpm-license.html` the 2022 DRDOS, Inc. grant: use, distribute, modify CP/M and its derivatives.
+- http://www.cpm.z80.de/manuals/cpm22-m.pdf `cpm22-manual.pdf` the CP/M 2.2 manual: User's Guide (CCP commands, PIP, ED, ASM, LOAD, STAT, DDT), Interface Guide (BDOS calls), Alteration Guide (BIOS jump table, disk parameter tables, cold/warm boot).

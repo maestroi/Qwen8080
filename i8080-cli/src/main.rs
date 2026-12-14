@@ -54,6 +54,22 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         ["cpm", path] => run_cpm_file(path),
+        // `mkdisk [--force] <img>`: write the CP/M 2.2 system disk image.
+        // Without --force an existing image is a one-line error, exit 1 —
+        // the image is never overwritten by accident.
+        ["mkdisk", "--force", path] => run_mkdisk(path, true),
+        ["mkdisk", path] => run_mkdisk(path, false),
+        ["mkdisk"] => {
+            eprintln!("i8080: mkdisk: missing image argument (see i8080 --help)");
+            ExitCode::FAILURE
+        }
+        // `disk put <img> <file>...`: store host files in a CP/M image (M5),
+        // so they run from the A> prompt.
+        ["disk", rest @ ..] => run_disk(rest),
+        // `boot [--headless --keys keys.txt --until 'A>'] <img> [b.img]`:
+        // boot the real CP/M 2.2 (M4) — a terminal session, or the headless
+        // proof that prints the console output.
+        ["boot", rest @ ..] => run_boot(rest),
         // Bare `cpm` is the edges rung's missing-argument case: exactly one
         // line on stderr, exit 1 — not the 4-line usage block (usage stays
         // available via --help and bare i8080).
@@ -74,6 +90,12 @@ fn usage_text() -> String {
     let mut s = String::new();
     s.push_str("usage: i8080 <command>\n");
     s.push_str("  cpm <file.com>                run a CP/M program\n");
+    s.push_str("  mkdisk [--force] <img>        write a CP/M 2.2 system disk image\n");
+    s.push_str("  disk put <img> <file>...      store host files in a CP/M disk image\n");
+    s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image\n");
+    s.push_str("  disk ls <img>                list the files of a CP/M disk image\n");
+    s.push_str("  boot [--headless --keys keys.txt --until 'A>'] [--trace-keys] <img> [b.img]\n");
+    s.push_str("             boot a CP/M 2.2 disk image and work at its A> prompt\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
     s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
     s.push_str("             --headless --frames N --screenshot out.png [--keys keys.txt]:\n");
@@ -97,6 +119,328 @@ fn usage_text() -> String {
 fn usage() -> ExitCode {
     eprint!("{}", usage_text());
     ExitCode::FAILURE
+}
+
+/// `mkdisk [--force] <img>`: write the system disk image. Every failure
+/// path is a single line on stderr and exit 1; success is silent.
+fn run_mkdisk(path: &str, force: bool) -> ExitCode {
+    match i8080_cli::mkdisk::mkdisk_file(std::path::Path::new(path), force) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `disk put <img> <file>...` / `disk get <img> <file> [-o out]` /
+/// `disk ls <img>`: move and list files between the host and a CP/M image
+/// (M5/M6/M8). Every failure path is a single line on stderr and exit 1;
+/// success is silent (ls prints its list on stdout).
+fn run_disk(args: &[&str]) -> ExitCode {
+    match args {
+        ["put", img, files @ ..] if !files.is_empty() => {
+            let paths: Vec<&std::path::Path> = files.iter().map(std::path::Path::new).collect();
+            match i8080_cli::disk::put_files(std::path::Path::new(img), &paths) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(why) => {
+                    eprintln!("{why}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        ["get", img, file, "-o", out] => run_disk_get(img, file, Some(out)),
+        ["get", img, file] => run_disk_get(img, file, None),
+        // `disk ls <img>`: list the image's files without booting (M8).
+        ["ls", img] => run_disk_ls(img),
+        _ => {
+            eprintln!("i8080: disk: expected 'ls <img>', 'put <img> <file>...' or 'get <img> <file> [-o out]' (see i8080 --help)");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `disk ls <img>`: list the files of a CP/M image, one NAME.TYPE per line
+/// (M8). Every failure path is a single line on stderr and exit 1.
+fn run_disk_ls(img: &str) -> ExitCode {
+    match i8080_cli::disk::list_files(std::path::Path::new(img)) {
+        Ok(files) => {
+            let stdout = std::io::stdout();
+            let mut out = stdout.lock();
+            for f in &files {
+                if writeln!(out, "{f}").is_err() {
+                    eprintln!("i8080: disk ls: write error");
+                    return ExitCode::FAILURE;
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `disk get <img> <file> [-o out]`: extract one file from a CP/M image (M6).
+fn run_disk_get(img: &str, file: &str, out: Option<&str>) -> ExitCode {
+    let out = out.map(std::path::Path::new);
+    match i8080_cli::disk::get_file(std::path::Path::new(img), std::path::Path::new(file), out) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `boot`: run the real CP/M 2.2 from a disk image (M4). Terminal session by
+/// default (Ctrl-] quits, the terminal is left exactly as it was); `--headless`
+/// prints the console output instead, with GOAL outcome 7's keys file and the
+/// `--until` stop string — `--until` optional: without it the run plays the
+/// whole keys file and ends at the prompt (exit 0). Every failure path is one
+/// line on stderr, exit 1.
+fn run_boot(args: &[&str]) -> ExitCode {
+    let mut headless = false;
+    let mut keys: Option<&str> = None;
+    let mut until: Option<&str> = None;
+    let mut trace_keys = false;
+    let mut pos: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "--headless" => {
+                headless = true;
+                i += 1;
+            }
+            "--trace-keys" => {
+                trace_keys = true;
+                i += 1;
+            }
+            "--keys" | "--until" => {
+                let flag = args[i];
+                if i + 1 >= args.len() {
+                    eprintln!("i8080: boot: {flag} needs a value (see i8080 --help)");
+                    return ExitCode::FAILURE;
+                }
+                match flag {
+                    "--keys" => keys = Some(args[i + 1]),
+                    _ => until = Some(args[i + 1]),
+                }
+                i += 2;
+            }
+            other => {
+                pos.push(other);
+                i += 1;
+            }
+        }
+    }
+    let (image, second) = match pos.as_slice() {
+        [a] => (*a, None),
+        [a, b] => (*a, Some(*b)),
+        [] => {
+            eprintln!("i8080: boot: missing image argument (see i8080 --help)");
+            return ExitCode::FAILURE;
+        }
+        _ => {
+            eprintln!("i8080: boot: expected one or two images (see i8080 --help)");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut machine = match i8080_cli::boot::BootMachine::new(
+        std::path::Path::new(image),
+        second.map(std::path::Path::new),
+    ) {
+        Ok(m) => m,
+        Err(why) => {
+            eprintln!("{why}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // The sign-on: one line, `64K CP/M 2.2` plus the emulator's version
+    // (GOAL outcome 3), ended CR LF like every CP/M output line.
+    let signon = format!("64K CP/M 2.2 i8080 {}\r\n", env!("CARGO_PKG_VERSION"));
+    if headless {
+        let keys = match keys {
+            Some(k) => match i8080_cli::boot::parse_keys_file(std::path::Path::new(k)) {
+                Ok(k) => k,
+                Err(why) => {
+                    eprintln!("{why}");
+                    return ExitCode::FAILURE;
+                }
+            },
+            None => Vec::new(),
+        };
+        let stdout = std::io::stdout();
+        let mut sink = stdout.lock();
+        if sink.write_all(signon.as_bytes()).is_err() {
+            eprintln!("i8080: boot: write error");
+            return ExitCode::FAILURE;
+        }
+        if trace_keys {
+            // The ticket's trace flag: every incoming keyboard byte (here:
+            // each keys-file event) logged in hex on stderr, never stdout.
+            for (_, bytes) in &keys {
+                eprintln!("i8080: key: {}", hex_bytes(bytes));
+            }
+        }
+        match i8080_cli::boot::run_headless(&mut machine, until, &keys, &mut sink) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(why) => {
+                eprintln!("{why}");
+                ExitCode::FAILURE
+            }
+        }
+    } else {
+        if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            eprintln!(
+                "i8080: boot: {image}: booting needs a terminal (see i8080 --help for --headless)"
+            );
+            return ExitCode::FAILURE;
+        }
+        boot_tty(&mut machine, &signon, trace_keys)
+    }
+}
+
+/// The trace flag's hex rendering: space-separated lowercase byte pairs.
+fn hex_bytes(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The terminal session (M4): raw mode, no alternate screen — this is a
+/// console, not a game. Ctrl-] quits from anywhere and the terminal is left
+/// exactly as it was: cursor visible, echo on, prompt on a clean line.
+fn boot_tty(
+    machine: &mut i8080_cli::boot::BootMachine,
+    signon: &str,
+    trace_keys: bool,
+) -> ExitCode {
+    let mut out = std::io::stdout();
+    if enable_raw_mode().is_err() {
+        eprintln!("i8080: boot: cannot initialize the terminal");
+        return ExitCode::FAILURE;
+    }
+    if out
+        .write_all(signon.as_bytes())
+        .and_then(|()| out.flush())
+        .is_err()
+    {
+        let _ = disable_raw_mode();
+        eprintln!("i8080: boot: terminal write error");
+        return ExitCode::FAILURE;
+    }
+    let mut ok = true;
+    loop {
+        while event::poll(Duration::ZERO).unwrap_or(false) {
+            if let Ok(Event::Key(k)) = event::read() {
+                if is_quit_key(&k) {
+                    machine.bus.quit = true;
+                    break;
+                }
+                if let Some(bytes) = boot_key(&k) {
+                    if trace_keys {
+                        eprintln!("i8080: key: {}", hex_bytes(&bytes));
+                    }
+                    machine.bus.push_input(&bytes);
+                    machine.note_activity();
+                }
+            }
+        }
+        if machine.bus.quit || machine.step().is_err() {
+            break;
+        }
+        let data = machine.bus.take_output();
+        if !data.is_empty() && out.write_all(&data).and_then(|()| out.flush()).is_err() {
+            ok = false;
+            break;
+        }
+        if machine.bus.blocked {
+            machine.bus.blocked = false;
+            // Block on the next key: the guest is waiting at its prompt.
+            let key = loop {
+                match event::read() {
+                    Ok(Event::Key(k)) => break Some(k),
+                    Ok(_) => continue,
+                    Err(_) => break None,
+                }
+            };
+            match key {
+                Some(k) if is_quit_key(&k) => machine.bus.quit = true,
+                Some(k) => {
+                    if let Some(bytes) = boot_key(&k) {
+                        if trace_keys {
+                            eprintln!("i8080: key: {}", hex_bytes(&bytes));
+                        }
+                        machine.bus.push_input(&bytes);
+                        machine.note_activity();
+                    }
+                }
+                None => {
+                    ok = false;
+                    break;
+                }
+            }
+        }
+    }
+    // Leave the terminal exactly as it was found: a clean line, the cursor
+    // visible, echo back on (raw mode restores the saved termios).
+    let _ = out.write_all(b"\r\n");
+    let _ = out.flush();
+    let _ = execute!(out, cursor::Show);
+    let _ = disable_raw_mode();
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("i8080: boot: terminal write error");
+        ExitCode::FAILURE
+    }
+}
+
+/// Ctrl-] — the emulator's quit key (CP/M itself uses every other control
+/// key, GOAL). crossterm 0.29 reports the byte 0x1D as Char('5') with the
+/// control modifier (its 0x1C..=0x1F -> '4'..='7' mapping); accept the
+/// literal Char(']') form too.
+fn is_quit_key(k: &KeyEvent) -> bool {
+    if !k
+        .modifiers
+        .contains(crossterm::event::KeyModifiers::CONTROL)
+    {
+        return false;
+    }
+    matches!(k.code, KeyCode::Char(']') | KeyCode::Char('5'))
+}
+
+/// A terminal key to the bytes CP/M sees: Enter is CR, Backspace (the host
+/// sends DEL in raw mode) is Ctrl-H so it erases visibly, control letters
+/// pass through masked, printable text as typed (GOAL conventions). Anything
+/// else (arrows, function keys) is ignored; Ctrl-] never reaches here.
+fn boot_key(k: &KeyEvent) -> Option<Vec<u8>> {
+    if !is_press(k) {
+        return None;
+    }
+    if is_quit_key(k) {
+        return None;
+    }
+    match k.code {
+        KeyCode::Enter => Some(vec![0x0D]),
+        KeyCode::Backspace => Some(vec![0x08]),
+        KeyCode::Char(c) => {
+            if k.modifiers
+                .contains(crossterm::event::KeyModifiers::CONTROL)
+            {
+                Some(vec![(c as u32 & 0x1F) as u8])
+            } else {
+                let mut b = [0u8; 4];
+                Some(c.encode_utf8(&mut b).as_bytes().to_vec())
+            }
+        }
+        KeyCode::Esc => Some(vec![0x1B]),
+        _ => None,
+    }
 }
 
 /// `cpm <file.com>`: run one CP/M program. Every failure path is a single

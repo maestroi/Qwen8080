@@ -86,3 +86,71 @@ jobs:
           run CPUTEST.COM 'CPU TESTS OK'
           run 8080EXM.COM 'Tests complete'
           ! grep -q 'ERROR' 8080EXM.COM.log
+
+  cpm-boot:
+    name: boot a fresh image headless and prove the outcomes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-ci-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-ci-cargo-
+
+      - name: Build release binary
+        run: cargo build --release --locked -p i8080-cli
+
+      - name: Fresh image with TST8080 on it
+        run: |
+          set -e
+          mkdir -p fixtures
+          curl -fsSL --retry 2 --max-time 300 -o fixtures/TST8080.COM \
+            https://altairclone.com/downloads/cpu_tests/TST8080.COM
+          ./target/release/i8080 mkdisk fixtures/cpm-boot.img
+          ./target/release/i8080 disk put fixtures/cpm-boot.img fixtures/TST8080.COM
+
+      - name: Outcome 3+4 - sign-on, DIR, NO FILE, TST8080 from the prompt
+        run: |
+          set -e
+          printf '100 DIR\n100 \n100 TYPE NOFILE\n100 \n100 TST8080\n100 \n' > fixtures/boot34.keys
+          timeout 300 ./target/release/i8080 boot --headless --keys fixtures/boot34.keys fixtures/cpm-boot.img > boot34.log 2>&1
+          grep -q '64K CP/M 2.2' boot34.log
+          grep -q 'A>' boot34.log
+          grep -q 'A: PIP' boot34.log
+          grep -q 'NO FILE' boot34.log
+          grep -q 'CPU IS OPERATIONAL' boot34.log
+          echo "outcomes 3+4: OK"
+
+      - name: "Outcome 5 - CP/M's own tools (ASM a source, LOAD it, run it)"
+        run: |
+          set -e
+          printf '\tORG 0100H\r\n\tMVI C,02\r\n\tMVI E,4FH\r\n\tCALL 0005H\r\n\tMVI C,02\r\n\tMVI E,4BH\r\n\tCALL 0005H\r\n\tRET\r\n\tEND\r\n' > fixtures/HELLO.ASM
+          ./target/release/i8080 disk put fixtures/cpm-boot.img fixtures/HELLO.ASM
+          printf '100 ASM HELLO\n100 \n100 LOAD HELLO\n100 \n100 HELLO\n100 \n' > fixtures/boot5.keys
+          timeout 300 ./target/release/i8080 boot --headless --keys fixtures/boot5.keys fixtures/cpm-boot.img > boot5.log 2>&1
+          grep -q 'END OF ASSEMBLY' boot5.log
+          grep -q '^OK' boot5.log
+          echo "outcome 5: OK"
+
+      - name: Outcome 6 - an ED write survives reboot and disk get
+        run: |
+          set -e
+          printf '100 ED NOTE.TXT\n100 \n100 I\n100 \n100 written under ED\n100 \n100 ^Z\n100 \n100 E\n100 \n100 ^]\n' > fixtures/boot6.keys
+          timeout 300 ./target/release/i8080 boot --headless --keys fixtures/boot6.keys fixtures/cpm-boot.img > boot6.log 2>&1
+          printf '100 TYPE NOTE.TXT\n100 \n' > fixtures/boot6b.keys
+          timeout 300 ./target/release/i8080 boot --headless --keys fixtures/boot6b.keys --until 'WRITTEN UNDER ED' fixtures/cpm-boot.img > boot6b.log 2>&1
+          grep -q 'WRITTEN UNDER ED' boot6b.log
+          ./target/release/i8080 disk get fixtures/cpm-boot.img NOTE.TXT -o fixtures/boot6-note.txt
+          grep -q 'WRITTEN UNDER ED' fixtures/boot6-note.txt
+          echo "outcome 6: OK"

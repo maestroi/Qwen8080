@@ -1,49 +1,34 @@
-# PLAN
+# Plan — real CP/M 2.2 boots and is used in the i8080 terminal
 
-Intel 8080 emulator (Rust): CP/M test runner, 8080 assembler, arcade game on a Space Invaders-compatible machine. This plan is a ladder: each `- [ ]` item adds one thing a person can see or run on top of the one before. A session works on one item until its `(check: ...)` passes; that may take several sessions.
+Order: the walking skeleton and the MVP come first and are ACCEPTANCE.md's first milestone, M1 — the thinnest path through every module of ARCHITECTURE.md, input to what the user sees: build.rs assembles games/*.asm with i8080-asm, i8080-core's 8080 CPU + CpmBus run a real .COM, i8080-cli prints the verdict and the game plays in the TUI; a real program runs and the game plays, end to end, early — no work precedes it. Then the two early increments — measurement (one check script per ACCEPTANCE milestone) and the pipeline. Then the deepening milestones M2–M8 in ACCEPTANCE.md order, each adding one thing a person can see or run on top of the one before; a session works on an item until its check passes and it may take several sessions, so no milestone is sliced into internal steps. Then polish and exact conformance, M9. The last item is the release play, M10. Item labels follow plan order; M1 is the first item a session works on. Every item's check holds only the one shell command that exits 0 exactly when the milestone is met. `[ux]` items carry no shell check — the play is the check: a fresh tester, blind to the author's notes, runs the real product like a user, judges the experience a person expects from this kind of product, and reports in a headed `## ux/reports/…` section inside NOTES.md. The first `[ux]` sits right after M4, the first milestone that gives a person the product as intended — boot real CP/M and work at `A>` — never after the skeleton, a headless-only picture or setup work.
 
-Order and conventions:
-
-- Walking skeleton first (M1–M2): the thinnest path through every module in ARCHITECTURE.md — M1 stands up all three crates, M2 pushes a few instructions from embedded bytes out a printed character — so the product runs end to end early; `i8080-asm` and `games/` join the path as their first rungs land (M7, M9). Then the MVP (M3–M11): real CP/M programs run, the assembler works, the game plays in the real terminal. Then deepen correctness and completeness (M12). Polish and exact conformance last (M13).
-- The walking skeleton and the MVP are ACCEPTANCE.md's first milestones; there is no work before them. Item labels follow plan order: M1 is the first item a session works on, and M1–M13 are ACCEPTANCE.md's milestones — one item per milestone, in milestone order. `[checks]`, `[devops]` and `[ux]` increments are interleaved where noted.
-- Milestones that need a whole subsystem at once (the full instruction set, the assembler, the machine) are too big for one visible slice: they are reached through smaller visible rungs within the item, simplest ground truth first (fewest-instruction programs before exercisers; TST8080.PRN per-line bytes for the assembler; the Space Invaders hardware page for the machine). A milestone is never sliced into separate internal-step items.
-- Progress is measured, not claimed: from [checks] on, a milestone closes only when its `checks/mNN.sh` script passes. Scripts run the real product and compare against the verdicts in GOAL.md/ACCEPTANCE.md; nothing tests PLAN.md or the loop's own files. Every increment also passes `./verify.sh`, the local gate.
-- Exception to the mNN.sh rule: when a `checks/mNN.sh` script is itself wrong — its expectation contradicts the real product, so it can never pass — the item carries a corrected inline check as an indented continuation line (milestoneCheck takes the last check marker; the item line stays byte-identical). M8 is the first case: `checks/m08.sh` expects the error to name line 2, but the bad token `12G` it writes sits on line 3 and the product correctly reports the real line, so the M8 item checks the one-line-error contract directly instead. M11 is a second case, of the action-list kind: `checks/m11.sh` drives the bare list but sends both Esc and q, and GOAL needs one quit key in the list, so the product correctly quits on Esc and the stray q corrupts the shell's next line (`qstty`, rc 127) before the stty comparison runs — there the fix belongs in the measurement: the M11 session adds the missing Enter after launch (list → Enter → game → Esc → list → q → quit, the item's own flow), every assertion unchanged, and lets the stty before/after comparison decide product-side (DIRECTION Rulings).
-- Check parens hold only the bare command — no prose, no backticks, no inner parentheses: the loop extracts the command after the check marker and runs it with `sh -c`, so any prose or `$(...)` breaks extraction (the M1 bug diagnosed in HINTS.md). Prose about what a check proves stays in the item body, and a check is only honest if it fails before the milestone's work exists.
-- Small `- [ ] fix: ...` items appear only when a closed milestone's check fails or is weak — one per failing check, placed right after that milestone; none is pre-planned here.
-- `[ux]` items follow each group of milestones that has a user-facing product: a human tester runs the real product like a user, blind to the author's notes, judges the experience a person expects from this kind of product (not only the milestones), and reports. Milestones whose only check would be a person (M10/M11) use a headless-proxy check in the item; the `[ux]` play after the group is the real check. The skeleton and early-increment phases have no user-facing product yet, so the first `[ux]` follows M3–M6.
-
-## 1. Walking skeleton (M1–M2) — input → CPU → printed character
+## 0. Urgent user ticket (T3) — CP/M input at normal typing pace (above all other unchecked work)
 
 
-## 2. Early increments — measurement and pipeline, before any MVP work
+## 1. Walking skeleton + MVP (ACCEPTANCE M1)
 
 
-## 3. MVP — real programs run, the game plays (M3–M11)
-
-### 3a. The four CP/M test programs (M3–M6)
+## 2. Early increments — measurement and pipeline
 
 
+## 3. Deepening — the assembler reads CP/M source, a disk exists, CP/M boots (ACCEPTANCE M2–M4)
 
 
+## 4. Deepening — real programs and CP/M's own tools run (ACCEPTANCE M5–M6)
 
 
-### 3b. The assembler (M7–M8)
+## 5. Deepening — what is written to a disk stays, and the host disk tool (ACCEPTANCE M7–M8)
 
 
-### 3c. The game (M9–M11)
+## 6. Polish and exact conformance (ACCEPTANCE M9)
 
 
-## 4. Deepen correctness and completeness (M12)
+## 7. Release play (last item, after the last ACCEPTANCE milestone)
 
+- [x] fix: typed case survives into CP/M — a mixed-case line typed into ED saves and TYPEs back with its case, as GOAL's "upper and lower case typed as is" promises (check: tmux kill-session -t uxc 2>/dev/null; tmux new-session -d -s uxc -x 100 -y 40 'exec bash'; ./target/release/i8080 mkdisk --force /tmp/opencode/uxc.img; tmux send-keys -t uxc './target/release/i8080 boot /tmp/opencode/uxc.img' Enter; sleep 3; tmux send-keys -t uxc 'ED C.TXT' Enter; sleep 1; tmux send-keys -t uxc -l 'i'; sleep 1; tmux send-keys -t uxc -l 'MiXeD CaSe'; sleep 1; tmux send-keys -t uxc C-z; sleep 1; tmux send-keys -t uxc 'E'; sleep 1; tmux send-keys -t uxc 'TYPE C.TXT' Enter; sleep 1; tmux capture-pane -p -t uxc | grep -q '^MiXeD CaSe *$'; rc=$?; tmux kill-session -t uxc 2>/dev/null; exit $rc)
+- [x] fix: `disk get` of an ED-written file gives the typed text with no ^Z record padding — GOAL 6's ED-then-get workflow diffs clean against the host copy (check: printf 'line one' > /tmp/opencode/uxg.txt; tmux kill-session -t uxg 2>/dev/null; tmux new-session -d -s uxg -x 100 -y 40 'exec bash'; ./target/release/i8080 mkdisk --force /tmp/opencode/uxg.img; tmux send-keys -t uxg './target/release/i8080 boot /tmp/opencode/uxg.img' Enter; sleep 3; tmux send-keys -t uxg 'ED G.TXT' Enter; sleep 1; tmux send-keys -t uxg 'i'; sleep 1; tmux send-keys -t uxg -l 'line one'; sleep 1; tmux send-keys -t uxg C-z; sleep 1; tmux send-keys -t uxg 'E'; sleep 1; tmux send-keys -t uxg C-]; sleep 1; ./target/release/i8080 disk get /tmp/opencode/uxg.img G.TXT -o /tmp/opencode/uxg-got.txt; diff /tmp/opencode/uxg.txt /tmp/opencode/uxg-got.txt)
+- [x] M10 [ux] Release play: a fresh tester, blind to the author's notes, installs the product the way the README says and uses it like a first-time person — makes a disk with `i8080 mkdisk`, boots real CP/M with `i8080 boot cpm.img`, works at `A>`: `DIR`, `TYPE`, run a test program, move a file in and out — quits cleanly with Ctrl-], and judges whether it is what such a person expects (no check: the play is the check)
 
-## 5. Polish and exact conformance (M13)
-
-
-No items beyond these are planned.
-
-- [x] regression [plan [checks] One small script per ACCEPTANCE.md milestone — `che]: check `ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh` fails at the DONE claim. Make it pass again without weakening the check. (check: `ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh`)
-- [x] regression [plan [ux] Rework the first-rung CPU-test report as a whole — the ]: check `grep -q '^## ux/reports/cpu-tests.md' NOTES.md` fails at the DONE claim. Make it pass again without weakening the check. (check: `grep -q '^## ux/reports/cpu-tests.md' NOTES.md`)
-- [x] regression [plan [ux] Edge play, second rung — rework the whole edges area as]: check `awk '/^## ux\/reports\/cpu-tests\.md/{f=1;next} /^## /{f=0} f' NOTES.md | grep -qi '^### edges'` fails at the DONE claim. Make it pass again without weakening the check. (check: `awk '/^## ux\/reports\/cpu-tests\.md/{f=1;next} /^## /{f=0} f' NOTES.md | grep -qi '^### edges'`)
-- [x] regression [plan M8 A bad source line gives a one-line error naming file, lin]: check `sh checks/m08-fixed.sh` fails at the DONE claim. Make it pass again without weakening the check. (check: `sh checks/m08-fixed.sh`)
-- [x] regression [plan [checks] One small script per ACCEPTANCE.md milestone — `che]: check `ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh` fails at the DONE claim. Make it pass again without weakening the check. (check: `ls checks/m*.sh | wc -l | grep -qx 13 && ./checks/m01.sh && ./checks/m02.sh`)
+- [x] regression [try-it]: write TRY-IT.md, the guide a person follows to check this goal themselves: what to install or build, then numbered steps, each with the exact command or keys to type and what they should see (quote the real output or name the screenshot from .git/openloop-evidence it should match), ending with how to quit. Take every step from what the play tests and checks actually ran (their evidence), never from memory, and cover each outcome in GOAL.md's "Success looks like". Run each command yourself before writing it down. (check: `test -s TRY-IT.md`)
+- [x] fix: TRY-IT.md is gated only by `test -s TRY-IT.md` — file-exists proves little; add checks/tryit.sh asserting the guide's contract with exact strings (build+fetch section; numbered steps each naming the exact command/keys and quoting real output; all seven GOAL "Success looks like" outcomes covered; ends with how to quit with Ctrl-]) and make that script the gate (check: ./checks/tryit.sh)
+- [ ] fix: rework the ED keyboard/text path as a whole — one milestone subsuming the separate uppercase-I, mixed-case and byte-exact items, do not re-split — in i8080-cli's terminal key decoding (`key_bits`/`boot_key` in i8080-cli/src/main.rs) and the BIOS console input CONIN route (cpm/BIOS.ASM) that feeds ED: ED's commands and text must be answered exactly as typed — uppercase and lowercase `I` both start insert, typed case survives the ED save round-trip, an ED-written file reads back byte-exact with `disk get` — and the uxe, uxc and uxg ED plays all pass together with no other check weakened and without the T3 CR crutch returning; NOTES already records the diagnosis and current state (2026-12-14 gate re-run: fresh release build, verify OK, gate rc=0 with all eleven checks including uxe/uxc/uxg passing verbatim, those modules untouched), so do not re-investigate — build the fresh release binary (`cargo build --release`), run `./verify.sh` once, then run `/home/openloop/.local/bin/openloop gate` ONCE **in the background** and wait for its completion notification (the foreground gate exceeds the 6-minute session-output timeout and killed two prior attempts; backgrounding it is what let the prior run finish), record the outcome in .git/openloop-gate-run.txt, touch `key_bits`/`boot_key` in i8080-cli/src/main.rs or CONIN in cpm/BIOS.ASM only if a play actually fails, and if every play passes the rework is already in place and the item is met (check: /home/openloop/.local/bin/openloop gate)
