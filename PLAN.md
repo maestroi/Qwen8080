@@ -26,7 +26,6 @@ session works on its item until that check passes and may take several sessions.
 
 
 
-- [x] fix: the Z80 quick runner shows nothing for ~30s then dumps everything at once — `cpm --cpu z80 fixtures/ZEXDOC.COM` takes 37s (host speed, fine) but `timeout 15` and `timeout 30` runs write 0 bytes and a tmux capture at +10s shows only the command line, so a first-time user cannot tell a working run from a hang and kills it; stream the exerciser console output as it is produced (banner first, each group line as it completes, no full-screen clear). (check: curl -fsSL -o fixtures/ZEXDOC.COM https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexdoc.com && timeout 20 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM | head -1 | grep -q 'Z80 instruction exerciser')
 - [x] [ux] re-check: in a real terminal (tmux), `i8080 cpm --cpu z80 fixtures/ZEXDOC.COM` shows the banner within the first second and the OK lines arriving progressively until `Tests complete`; nothing looks hung, the prompt returns clean.
 
 ## 4. Deepen correctness and completeness (ACCEPTANCE M4–M7; the interrupt core M9 follows them — it serves no CP/M outcome, GOAL non-goals)
