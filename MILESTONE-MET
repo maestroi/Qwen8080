@@ -1,3 +1,5 @@
-M1 check (PLAN.md, run verbatim after `cargo build -q -p i8080-cli --release`):
-`cargo build -q -p i8080-cli --release && mkdir -p fixtures && (test -f fixtures/TST8080.COM || curl -fsSL https://altairclone.com/downloads/cpu_tests/TST8080.COM -o fixtures/TST8080.COM) && ./target/release/i8080 --help | grep -q -- '--cpu' && ./target/release/i8080 --help | grep -Eq '8080.*z80' && { ./target/release/i8080 cpm --cpu ppc README.md >/tmp/z01err.txt 2>&1; test $? -eq 1; } && wc -l </tmp/z01err.txt | grep -qx 1 && grep -Eq '8080.*z80' /tmp/z01err.txt && ./target/release/i8080 cpm --cpu z80 fixtures/TST8080.COM | tail -n 1 | grep -q 'CPU IS OPERATIONAL'`
-Real output: the pipeline exits 0 (its last grep consumes the streams); with a trailing `&& echo CHECK-OK` it printed `CHECK-OK`. Supporting real runs: `./target/release/i8080 cpm fixtures/TST8080.COM | tail -n 1` -> `CPU IS OPERATIONAL` (default 8080 untouched); `./verify.sh` -> `verify: OK`.
+Command: `ls checks/z0*.sh | wc -l | grep -qx 8 && ./checks/z01.sh`
+Output: `8` accepted by `grep -qx 8`; then `z01: PASS` (rc 0).
+Real runs this increment: `./checks/z02.sh` → `z02: PASS` rc 0; `./checks/z06.sh` → `z06: PASS` rc 0;
+`./checks/z03.sh`/`z04.sh` → `FAIL: 0 '  OK' lines, want 67` rc 1; `./checks/z05.sh` → `FAIL: boot never reached A>` rc 1;
+`./checks/z07.sh` → `FAIL: ZEXDOC: headless run exited 1` rc 1; `./checks/z08.sh` → `FAIL: ci.yml does not download ZEXDOC.COM` rc 1; `./verify.sh` → `verify: OK` rc 0.
