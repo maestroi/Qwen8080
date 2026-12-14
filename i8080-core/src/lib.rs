@@ -402,9 +402,9 @@ impl Cpu {
         cyc
     }
 
-    /// The Z80 opcodes the 8080 decode gets wrong or misses (M3): the two
-    /// register swaps, the relative-jump family and the ED instructions the
-    /// mini program needs. `None` = not handled here; the 8080 decode runs
+    /// The Z80 opcodes the 8080 decode gets wrong or misses (M3/M4): the
+    /// two register swaps, the relative-jump family, the ED instructions the
+    /// mini program needs and the whole CB prefix group. `None` = not handled here; the 8080 decode runs
     /// (pc untouched, so an unknown `ED` still consumes its opcode first,
     /// as the 8080 illegal-opcode path does). T-cycle values are
     /// placeholders from the common Z80 timing tables — nothing asserts
@@ -519,6 +519,60 @@ impl Cpu {
                     _ => None, // other ED groups: M5, 8080 path for now
                 }
             }
+            0xCB => {
+                // CB prefix group (M4): the eight shifts/rotates, SET/RES
+                // and BIT on all eight registers. Documented flag table
+                // (Zilog UM0080, scoped to ZEXDOC's masks — .git/
+                // openloop-ref/zexdoc.z80 rotz80 D7h / bitz80 53h): the
+                // shift family sets S/Z/P-V from the result (P-V = parity
+                // of the result), H=0, C = the bit shifted out; SET/RES
+                // leave every flag alone; BIT sets Z=(!bit), P-V=Z, H=1,
+                // never C, and S only on bit 7. T-cycles from the common
+                // table (placeholders until M6).
+                let sub = bus.read(self.pc);
+                self.pc = self.pc.wrapping_add(1);
+                let r = sub & 7;
+                let v = self.get_r(bus, r);
+                match sub & 0xC0 {
+                    0x00 => {
+                        // RLC RRC RL RR SLA SRA SLL SRL (bits 5-3 select).
+                        let (res, cout) = match (sub >> 3) & 7 {
+                            0 => (v.rotate_left(1), v >> 7),
+                            1 => (v.rotate_right(1), v & 1),
+                            2 => ((v << 1) | self.cy as u8, v >> 7),
+                            3 => ((v >> 1) | ((self.cy as u8) << 7), v & 1),
+                            4 => (v << 1, v >> 7),
+                            5 => ((v >> 1) | (v & 0x80), v & 1),
+                            6 => ((v << 1) | 1, v >> 7), // SLL (undocumented SHL)
+                            _ => (v >> 1, v & 1),
+                        };
+                        self.set_r(bus, r, res);
+                        self.ac = false;
+                        self.cy = cout != 0;
+                        self.flags_szp(res);
+                        Some(if r == 6 { 15 } else { 8 })
+                    }
+                    0x40 | 0x80 => {
+                        // SET/RES b,r: no flag effect at all.
+                        let mask = 1u8 << ((sub >> 3) & 7);
+                        let res = if sub & 0x40 != 0 { v | mask } else { v & !mask };
+                        self.set_r(bus, r, res);
+                        Some(if r == 6 { 15 } else { 8 })
+                    }
+                    _ => {
+                        // BIT b,r: Z/P-V = (!bit), H=1, C untouched, S only
+                        // on bit 7; the register itself is never written.
+                        let bit = v & (1u8 << ((sub >> 3) & 7));
+                        self.z = bit == 0;
+                        self.p = bit == 0;
+                        self.ac = true;
+                        if (sub >> 3) & 7 == 7 {
+                            self.s = bit != 0;
+                        }
+                        Some(if r == 6 { 12 } else { 8 })
+                    }
+                }
+            }
             _ => None,
         }
     }
@@ -530,7 +584,7 @@ impl Cpu {
         // (`EX AF,AF'`, `EXX`, `DJNZ`, the JR family, the ED instructions
         // the mini program needs) intercept before the 8080 decode; pc
         // already points past the opcode, as in the 8080 match below.
-        // Everything else — including the CB/ED groups M4/M5 fill in —
+        // Everything else — including the ED groups M5 fills in —
         // falls through to the 8080 instruction set unchanged.
         if self.kind == CpuKind::Z80 {
             if let Some(cyc) = self.z80_step(bus, op) {
