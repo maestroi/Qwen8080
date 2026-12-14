@@ -34,7 +34,8 @@ pub enum CpuKind {
     Z80,
 }
 
-/// Intel 8080 CPU state: pc, sp, the accumulator/BCDEHL, and the flags.
+/// CPU state: pc, sp, the accumulator/BCDEHL, and the flags — plus the Z80
+/// alternate register set (M3) the 8080 path never touches.
 #[derive(Default)]
 pub struct Cpu {
     /// Which CPU this is (see [`CpuKind`]); the `--cpu` flag selects it.
@@ -56,6 +57,17 @@ pub struct Cpu {
     ac: bool,
     p: bool,
     cy: bool,
+    // Z80 register set (M3): the alternate accumulator plus its flag byte
+    // snapshot and the alternate BC/DE/HL, swapped by `EX AF,AF'` / `EXX`.
+    // The 8080 path never touches them; `reset` clears them like the rest.
+    a2: u8,
+    f2: u8,
+    b2: u8,
+    c2: u8,
+    d2: u8,
+    e2: u8,
+    h2: u8,
+    l2: u8,
     /// Set by HLT; `run_cpm` stops the program when it is true.
     halted: bool,
     /// Interrupt-enable flip-flop (DI/EI); power-on is disabled.
@@ -390,9 +402,141 @@ impl Cpu {
         cyc
     }
 
+    /// The Z80 opcodes the 8080 decode gets wrong or misses (M3): the two
+    /// register swaps, the relative-jump family and the ED instructions the
+    /// mini program needs. `None` = not handled here; the 8080 decode runs
+    /// (pc untouched, so an unknown `ED` still consumes its opcode first,
+    /// as the 8080 illegal-opcode path does). T-cycle values are
+    /// placeholders from the common Z80 timing tables — nothing asserts
+    /// Z80 cycles until M6 pins them against a reference.
+    fn z80_step<B: Bus>(&mut self, bus: &mut B, op: u8) -> Option<u8> {
+        match op {
+            0x08 => {
+                // EX AF,AF': swap A and the whole flag byte (the 8080's
+                // 08 is a no-op; the Z80 repurposes the slot).
+                let (a, f) = (self.a, self.psw());
+                (self.a, self.a2) = (self.a2, a);
+                self.set_psw(self.f2);
+                self.f2 = f;
+                Some(4)
+            }
+            0x10 => {
+                // DJNZ e: B <- B-1, jump to pc+e while B != 0.
+                let e = bus.read(self.pc) as i8;
+                self.pc = self.pc.wrapping_add(1);
+                self.b = self.b.wrapping_sub(1);
+                if self.b != 0 {
+                    self.pc = (self.pc as i16).wrapping_add(i16::from(e)) as u16;
+                    Some(8)
+                } else {
+                    Some(5)
+                }
+            }
+            0x18 | 0x20 | 0x28 | 0x30 | 0x38 => {
+                // JR e / JR NZ / JR Z / JR NC / JR C (the 8080's 30/38
+                // RIM/SIM slots become conditional jumps on the Z80).
+                let e = bus.read(self.pc) as i8;
+                self.pc = self.pc.wrapping_add(1);
+                let taken = match op {
+                    0x18 => true,
+                    0x20 => !self.z,
+                    0x28 => self.z,
+                    0x30 => !self.cy,
+                    _ => self.cy,
+                };
+                if taken {
+                    self.pc = (self.pc as i16).wrapping_add(i16::from(e)) as u16;
+                }
+                Some(if taken { 12 } else { 7 })
+            }
+            0xD9 => {
+                // EXX: swap BC/DE/HL with the alternate set (the 8080's
+                // D9 is a no-op; C9 stays RET on both).
+                let (b, c, d, e, h, l) = (self.b, self.c, self.d, self.e, self.h, self.l);
+                (self.b, self.b2) = (self.b2, b);
+                (self.c, self.c2) = (self.c2, c);
+                (self.d, self.d2) = (self.d2, d);
+                (self.e, self.e2) = (self.e2, e);
+                (self.h, self.h2) = (self.h2, h);
+                (self.l, self.l2) = (self.l2, l);
+                Some(4)
+            }
+            0xED => {
+                // ED prefix: only the three the mini program needs so far
+                // (LDIR/RLD/NEG); the rest land in M5 and fall through.
+                let sub = bus.read(self.pc);
+                match sub {
+                    0xB0 => {
+                        // LDIR: (DE) <- (HL), DE/HL/BC step, while BC != 0
+                        // (BC=0 copies 65536 bytes, as on hardware).
+                        self.pc = self.pc.wrapping_add(1);
+                        let count = {
+                            let bc = ((self.b as u16) << 8) | self.c as u16;
+                            if bc == 0 {
+                                65_536u32
+                            } else {
+                                u32::from(bc)
+                            }
+                        };
+                        for _ in 0..count {
+                            let v = bus.read(self.hl());
+                            let de = ((self.d as u16) << 8) | self.e as u16;
+                            bus.write(de, v);
+                            self.set_rp(2, self.hl().wrapping_add(1));
+                            self.set_rp(1, de.wrapping_add(1));
+                            let bc = ((self.b as u16) << 8) | self.c as u16;
+                            self.set_rp(0, bc.wrapping_sub(1));
+                        }
+                        let cyc = 5 + 16 * count;
+                        Some(u8::try_from(cyc).unwrap_or(u8::MAX))
+                    }
+                    0x67 => {
+                        // RLD: (HL) nibbles rotate left, A's low nibble in:
+                        // A[3:0] <- (HL)[7:4], (HL)[7:4] <- (HL)[3:0],
+                        // (HL)[3:0] <- A[3:0]. H resets, C untouched; the
+                        // S/Z/P-V effects pin down in M5 against ZEXDOC.
+                        self.pc = self.pc.wrapping_add(1);
+                        let m = bus.read(self.hl());
+                        let low = self.a & 0x0F;
+                        self.a = (self.a & 0xF0) | (m >> 4);
+                        bus.write(self.hl(), ((m & 0x0F) << 4) | low);
+                        self.ac = false;
+                        Some(8)
+                    }
+                    0x44 => {
+                        // NEG: A <- -A; S/Z/P-V from the result, H=1 unless
+                        // the low nibble was 0, C=1 unless A was 0 (N=1 is
+                        // the flag byte's hardwired bit 1 in this model).
+                        self.pc = self.pc.wrapping_add(1);
+                        let a = self.a;
+                        let r = 0u8.wrapping_sub(a);
+                        self.a = r;
+                        self.ac = a & 0x0F != 0;
+                        self.cy = a != 0;
+                        self.flags_szp(r);
+                        Some(11)
+                    }
+                    _ => None, // other ED groups: M5, 8080 path for now
+                }
+            }
+            _ => None,
+        }
+    }
+
     fn execute<B: Bus>(&mut self, bus: &mut B) -> u8 {
         let op = bus.read(self.pc);
         self.pc = self.pc.wrapping_add(1);
+        // Z80 layer (M3): opcodes that mean something else on the Z80
+        // (`EX AF,AF'`, `EXX`, `DJNZ`, the JR family, the ED instructions
+        // the mini program needs) intercept before the 8080 decode; pc
+        // already points past the opcode, as in the 8080 match below.
+        // Everything else — including the CB/ED groups M4/M5 fill in —
+        // falls through to the 8080 instruction set unchanged.
+        if self.kind == CpuKind::Z80 {
+            if let Some(cyc) = self.z80_step(bus, op) {
+                return cyc;
+            }
+        }
         match op {
             // ---- data transfer ----
             0x00 => 4, // NOP

@@ -1,5 +1,5 @@
-Command: `ls checks/z0*.sh | wc -l | grep -qx 8 && ./checks/z01.sh`
-Output: `8` accepted by `grep -qx 8`; then `z01: PASS` (rc 0).
-Real runs this increment: `./checks/z02.sh` → `z02: PASS` rc 0; `./checks/z06.sh` → `z06: PASS` rc 0;
-`./checks/z03.sh`/`z04.sh` → `FAIL: 0 '  OK' lines, want 67` rc 1; `./checks/z05.sh` → `FAIL: boot never reached A>` rc 1;
-`./checks/z07.sh` → `FAIL: ZEXDOC: headless run exited 1` rc 1; `./checks/z08.sh` → `FAIL: ci.yml does not download ZEXDOC.COM` rc 1; `./verify.sh` → `verify: OK` rc 0.
+M3 — the smallest Z80 program runs
+$ cargo test -p i8080-core --test z80_mini
+test z80_mini_prints_exact_expected_text ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
