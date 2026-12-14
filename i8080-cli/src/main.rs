@@ -53,7 +53,19 @@ fn main() -> ExitCode {
             println!("i8080 {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        ["cpm", path] => run_cpm_file(path),
+        ["cpm", path] => run_cpm_file(path, i8080_core::CpuKind::I8080),
+        // `cpm [--cpu 8080|z80] <file.com>` (Z80 plan M1): the flag picks
+        // the core; an unknown value is a one-line error naming both values
+        // and exit 1 — checked before the file, so `cpm --cpu ppc README.md`
+        // says what is wrong with the flag, not the file.
+        ["cpm", "--cpu", kind, path] => match *kind {
+            "8080" => run_cpm_file(path, i8080_core::CpuKind::I8080),
+            "z80" => run_cpm_file(path, i8080_core::CpuKind::Z80),
+            other => {
+                eprintln!("i8080: cpm: --cpu wants 8080 or z80, got '{other}'");
+                ExitCode::FAILURE
+            }
+        },
         // `mkdisk [--force] <img>`: write the CP/M 2.2 system disk image.
         // Without --force an existing image is a one-line error, exit 1 —
         // the image is never overwritten by accident.
@@ -89,7 +101,7 @@ fn main() -> ExitCode {
 fn usage_text() -> String {
     let mut s = String::new();
     s.push_str("usage: i8080 <command>\n");
-    s.push_str("  cpm <file.com>                run a CP/M program\n");
+    s.push_str("  cpm [--cpu 8080|z80] <file.com>  run a CP/M program (default 8080)\n");
     s.push_str("  mkdisk [--force] <img>        write a CP/M 2.2 system disk image\n");
     s.push_str("  disk put <img> <file>...      store host files in a CP/M disk image\n");
     s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image\n");
@@ -446,7 +458,7 @@ fn boot_key(k: &KeyEvent) -> Option<Vec<u8>> {
 /// `cpm <file.com>`: run one CP/M program. Every failure path is a single
 /// line on stderr and exit 1; a successful run prints the program's BDOS
 /// output and exits 0.
-fn run_cpm_file(path: &str) -> ExitCode {
+fn run_cpm_file(path: &str, kind: i8080_core::CpuKind) -> ExitCode {
     // A directory is a real path a user points at (the README names
     // `fixtures/` constantly), so it gets an error that names the real
     // problem — `is a directory` — instead of one that blames the file name.
@@ -482,7 +494,7 @@ fn run_cpm_file(path: &str) -> ExitCode {
     }
     let mut bus = i8080_core::CpmBus::default();
     bus.load(&code);
-    let mut cpu = i8080_core::Cpu::new();
+    let mut cpu = i8080_core::Cpu::with_kind(kind);
     i8080_core::run_cpm(&mut cpu, &mut bus);
     let stdout = std::io::stdout();
     let mut out = stdout.lock();

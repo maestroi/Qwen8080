@@ -24,9 +24,21 @@ pub trait Bus {
     }
 }
 
+/// Which CPU the core executes: the 8080 itself, or the Z80 (the Z80 plan's
+/// M1 `--cpu` selection). The Z80 core starts as the 8080 step loop — 8080
+/// code runs unchanged — and Z80-only execution arrives in M3–M7.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum CpuKind {
+    #[default]
+    I8080,
+    Z80,
+}
+
 /// Intel 8080 CPU state: pc, sp, the accumulator/BCDEHL, and the flags.
 #[derive(Default)]
 pub struct Cpu {
+    /// Which CPU this is (see [`CpuKind`]); the `--cpu` flag selects it.
+    kind: CpuKind,
     pc: u16,
     sp: u16,
     a: u8,
@@ -65,9 +77,26 @@ impl Cpu {
         Cpu::default()
     }
 
-    /// Reset the CPU to its power-on state.
+    /// A fresh CPU of the given kind (the `--cpu` selection, Z80 plan M1);
+    /// the Z80 core starts as the 8080 step loop, so both kinds execute the
+    /// 8080 instruction set identically until M3–M7 land Z80 execution.
+    pub fn with_kind(kind: CpuKind) -> Cpu {
+        Cpu {
+            kind,
+            ..Cpu::default()
+        }
+    }
+
+    /// Which CPU this is (the `--cpu` selection).
+    pub fn kind(&self) -> CpuKind {
+        self.kind
+    }
+
+    /// Reset the CPU to its power-on state (the kind survives a reset).
     pub fn reset(&mut self) {
+        let kind = self.kind;
         *self = Cpu::default();
+        self.kind = kind;
     }
 
     pub fn pc(&self) -> u16 {
