@@ -53,7 +53,19 @@ fn main() -> ExitCode {
             println!("i8080 {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        ["cpm", path] => run_cpm_file(path),
+        ["cpm", path] => run_cpm_file(path, i8080_core::CpuKind::I8080),
+        // `cpm [--cpu 8080|z80] <file.com>` (Z80 plan M1): the flag picks
+        // the core; an unknown value is a one-line error naming both values
+        // and exit 1 — checked before the file, so `cpm --cpu ppc README.md`
+        // says what is wrong with the flag, not the file.
+        ["cpm", "--cpu", kind, path] => match *kind {
+            "8080" => run_cpm_file(path, i8080_core::CpuKind::I8080),
+            "z80" => run_cpm_file(path, i8080_core::CpuKind::Z80),
+            other => {
+                eprintln!("i8080: cpm: --cpu wants 8080 or z80, got '{other}'");
+                ExitCode::FAILURE
+            }
+        },
         // `mkdisk [--force] <img>`: write the CP/M 2.2 system disk image.
         // Without --force an existing image is a one-line error, exit 1 —
         // the image is never overwritten by accident.
@@ -66,9 +78,9 @@ fn main() -> ExitCode {
         // `disk put <img> <file>...`: store host files in a CP/M image (M5),
         // so they run from the A> prompt.
         ["disk", rest @ ..] => run_disk(rest),
-        // `boot [--headless --keys keys.txt --until 'A>'] <img> [b.img]`:
-        // boot the real CP/M 2.2 (M4) — a terminal session, or the headless
-        // proof that prints the console output.
+        // `boot [--cpu 8080|z80] [--headless --keys keys.txt --until 'A>']
+        // <img> [b.img]`: boot the real CP/M 2.2 (M4) — a terminal session,
+        // or the headless proof that prints the console output.
         ["boot", rest @ ..] => run_boot(rest),
         // Bare `cpm` is the edges rung's missing-argument case: exactly one
         // line on stderr, exit 1 — not the 4-line usage block (usage stays
@@ -89,12 +101,12 @@ fn main() -> ExitCode {
 fn usage_text() -> String {
     let mut s = String::new();
     s.push_str("usage: i8080 <command>\n");
-    s.push_str("  cpm <file.com>                run a CP/M program\n");
+    s.push_str("  cpm [--cpu 8080|z80] <file.com>  run a CP/M program (default 8080)\n");
     s.push_str("  mkdisk [--force] <img>        write a CP/M 2.2 system disk image\n");
     s.push_str("  disk put <img> <file>...      store host files in a CP/M disk image\n");
     s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image\n");
     s.push_str("  disk ls <img>                list the files of a CP/M disk image\n");
-    s.push_str("  boot [--headless --keys keys.txt --until 'A>'] [--trace-keys] <img> [b.img]\n");
+    s.push_str("  boot [--cpu 8080|z80] [--headless --keys keys.txt --until 'A>'] [--trace-keys] <img> [b.img]\n");
     s.push_str("             boot a CP/M 2.2 disk image and work at its A> prompt\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
     s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
@@ -205,6 +217,10 @@ fn run_boot(args: &[&str]) -> ExitCode {
     let mut keys: Option<&str> = None;
     let mut until: Option<&str> = None;
     let mut trace_keys = false;
+    // M11: `boot --cpu 8080|z80` — the same contract as `cpm --cpu` (an
+    // unknown value is a one-line error naming both values, exit 1, before
+    // the image checks).
+    let mut kind = i8080_core::CpuKind::I8080;
     let mut pos: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -216,6 +232,21 @@ fn run_boot(args: &[&str]) -> ExitCode {
             "--trace-keys" => {
                 trace_keys = true;
                 i += 1;
+            }
+            "--cpu" => {
+                if i + 1 >= args.len() {
+                    eprintln!("i8080: boot: --cpu needs a value (see i8080 --help)");
+                    return ExitCode::FAILURE;
+                }
+                match args[i + 1] {
+                    "8080" => kind = i8080_core::CpuKind::I8080,
+                    "z80" => kind = i8080_core::CpuKind::Z80,
+                    other => {
+                        eprintln!("i8080: boot: --cpu wants 8080 or z80, got '{other}'");
+                        return ExitCode::FAILURE;
+                    }
+                }
+                i += 2;
             }
             "--keys" | "--until" => {
                 let flag = args[i];
@@ -247,9 +278,10 @@ fn run_boot(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let mut machine = match i8080_cli::boot::BootMachine::new(
+    let mut machine = match i8080_cli::boot::BootMachine::new_with_kind(
         std::path::Path::new(image),
         second.map(std::path::Path::new),
+        kind,
     ) {
         Ok(m) => m,
         Err(why) => {
@@ -312,8 +344,11 @@ fn hex_bytes(bytes: &[u8]) -> String {
 }
 
 /// The terminal session (M4): raw mode, no alternate screen — this is a
-/// console, not a game. Ctrl-] quits from anywhere and the terminal is left
-/// exactly as it was: cursor visible, echo on, prompt on a clean line.
+/// console, not a game. The session owns the screen: on entry the terminal
+/// is cleared and the cursor homed (ESC[2J ESC[H) so the sign-on starts at
+/// row 1 with no old text above it. Ctrl-] quits from anywhere and the
+/// terminal is left exactly as it was: cursor visible, echo on, prompt on a
+/// clean line.
 fn boot_tty(
     machine: &mut i8080_cli::boot::BootMachine,
     signon: &str,
@@ -322,6 +357,12 @@ fn boot_tty(
     let mut out = std::io::stdout();
     if enable_raw_mode().is_err() {
         eprintln!("i8080: boot: cannot initialize the terminal");
+        return ExitCode::FAILURE;
+    }
+    // Own the screen: clear + home before the sign-on, so it lands on row 1.
+    if out.write_all(b"\x1b[2J\x1b[H").is_err() {
+        let _ = disable_raw_mode();
+        eprintln!("i8080: boot: terminal write error");
         return ExitCode::FAILURE;
     }
     if out
@@ -334,7 +375,26 @@ fn boot_tty(
         return ExitCode::FAILURE;
     }
     let mut ok = true;
+    // Steps between event polls. Polling crossterm once per instruction costs
+    // a syscall each and starves the guest (measured: ~1.2M instr/s vs ~100M
+    // headless — ZEXDOC crawled for minutes per group); the batch keeps the
+    // poll overhead under a percent while the quit key and typed input stay
+    // responsive (the tty driver buffers them).
+    const STEP_BATCH: u64 = 8192;
     loop {
+        let mut budget_hit = false;
+        for _ in 0..STEP_BATCH {
+            if machine.step().is_err() {
+                budget_hit = true;
+                break;
+            }
+            if machine.bus.blocked {
+                break; // the guest waits at its prompt — go read a key
+            }
+        }
+        if budget_hit {
+            break;
+        }
         while event::poll(Duration::ZERO).unwrap_or(false) {
             if let Ok(Event::Key(k)) = event::read() {
                 if is_quit_key(&k) {
@@ -350,7 +410,7 @@ fn boot_tty(
                 }
             }
         }
-        if machine.bus.quit || machine.step().is_err() {
+        if machine.bus.quit {
             break;
         }
         let data = machine.bus.take_output();
@@ -444,9 +504,10 @@ fn boot_key(k: &KeyEvent) -> Option<Vec<u8>> {
 }
 
 /// `cpm <file.com>`: run one CP/M program. Every failure path is a single
-/// line on stderr and exit 1; a successful run prints the program's BDOS
-/// output and exits 0.
-fn run_cpm_file(path: &str) -> ExitCode {
+/// line on stderr and exit 1; a successful run streams the program's BDOS
+/// console output to stdout as it is produced — banner first, each line as
+/// it completes — and exits 0.
+fn run_cpm_file(path: &str, kind: i8080_core::CpuKind) -> ExitCode {
     // A directory is a real path a user points at (the README names
     // `fixtures/` constantly), so it gets an error that names the real
     // problem — `is a directory` — instead of one that blames the file name.
@@ -482,13 +543,15 @@ fn run_cpm_file(path: &str) -> ExitCode {
     }
     let mut bus = i8080_core::CpmBus::default();
     bus.load(&code);
-    let mut cpu = i8080_core::Cpu::new();
+    // Stream the console output as it is produced (fix item: a ~30s ZEXDOC
+    // run used to show nothing until the very end, so a first-time user
+    // could not tell a working run from a hang). stdout is the sink;
+    // `bus.out` still collects the full transcript for the end-of-run
+    // checks below. Sink write errors are ignored by design — a broken
+    // stdout is the shell's problem, the run is the product.
+    bus.set_sink(Box::new(std::io::stdout()));
+    let mut cpu = i8080_core::Cpu::with_kind(kind);
     i8080_core::run_cpm(&mut cpu, &mut bus);
-    let stdout = std::io::stdout();
-    let mut out = stdout.lock();
-    if let Err(err) = out.write_all(&bus.out) {
-        return one_line_error(path, &format!("write error: {err}"));
-    }
     // End the run on a line boundary: a program whose console output does
     // not end in a newline (TST8080 finishes with `CPU IS OPERATIONAL` and
     // none) would leave the shell prompt concatenated with its last line,
@@ -496,6 +559,7 @@ fn run_cpm_file(path: &str) -> ExitCode {
     // and never one for a program that printed nothing (stdout stays empty
     // and the no-output note still fires).
     if !bus.out.is_empty() && bus.out.last() != Some(&b'\n') {
+        let mut out = std::io::stdout();
         if let Err(err) = out.write_all(b"\n") {
             return one_line_error(path, &format!("write error: {err}"));
         }

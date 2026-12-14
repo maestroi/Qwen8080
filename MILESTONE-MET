@@ -1,0 +1,7 @@
+M14 done state — check: ./checks/z08.sh
+$ ./checks/z08.sh
+z08: PASS   (rc 0; evidence .git/openloop-evidence/z08.txt: "Cargo.toml version: 0.3.0")
+$ cargo test -p i8080-cli --test z08_done_state
+test result: ok. 4 passed; 0 failed
+$ ./verify.sh
+verify: OK

@@ -18,8 +18,10 @@ fn repo_file(rel: &str) -> String {
     fs::read_to_string(&p).unwrap_or_else(|e| panic!("cannot read {}: {e}", p.display()))
 }
 
-/// 0.1.0 (the released version) -> next minor, per GOAL "Done means".
-const NEXT_MINOR: &str = "0.2.0";
+/// 0.2.0 (the released version) -> next minor, per GOAL "Done means".
+/// Re-pinned at the Z80 goal's M14: that goal's own "Done means" moves the
+/// version to the next minor again (0.3.0), superseding the 0.2.0 pin.
+const NEXT_MINOR: &str = "0.3.0";
 
 #[test]
 fn version_and_changelog_move_to_next_minor() {

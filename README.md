@@ -6,7 +6,8 @@ arcade game (milestone ladder: see `GOAL.md` / `PLAN.md`).
 **Status: `cpm`, `asm` and `play` all work.** All four CP/M CPU test programs run on this
 build and pass (TST8080, 8080PRE, CPUTEST, 8080EXM — see [Run the CPU tests](#run-the-cpu-tests)),
 the 8080 assembler assembles real source (see [Assemble 8080 source](#assemble-8080-source)),
-and the Space Invaders arcade game plays in the terminal (see [Play the game](#play-the-game)).
+the Space Invaders arcade game plays in the terminal (see [Play the game](#play-the-game)),
+and a Zilog Z80 passes ZEXDOC and ZEXALL with `--cpu z80` (see [Run on the Z80](#run-on-the-z80--cpu-z80)).
 
 ## Install
 
@@ -116,6 +117,47 @@ repo's check scripts fetch them (`./checks/m06.sh` does exactly that):
 - `CPUTEST.COM` — prints a run of passed-test letters then `CPU TESTS OK`
 - `8080EXM.COM` — prints many `PASS! crc is:<hex>` lines and ends `Tests complete`
   (~2.9 billion instructions — use a release build, it finishes in seconds)
+
+## Run on the Z80 (`--cpu z80`)
+
+`--cpu z80` picks the Zilog Z80 for every command that runs code; without it
+everything runs on the 8080, as today. The standard Z80 instruction
+exercisers (Frank D. Cringle, GPL v2 or later) are **not committed** —
+download them yourself into `fixtures/` (the repo's check scripts fetch them
+from the same URLs):
+
+- `ZEXDOC.COM` — masks flag bits 3 and 5 out of every compare:
+  <https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexdoc.com>
+- `ZEXALL.COM` — checks all eight flag bits:
+  <https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexall.com>
+
+Quick runner — each prints the banner `Z80 instruction exerciser`, 67
+dot-padded `  OK` lines and `Tests complete` (release build; each run takes
+under a minute):
+
+```sh
+./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM
+./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM
+```
+
+From the `A>` prompt of a booted CP/M machine (CP/M itself is 8080 code and
+runs unchanged on the Z80):
+
+```sh
+./target/release/i8080 mkdisk cpm.img
+./target/release/i8080 disk put cpm.img fixtures/ZEXDOC.COM fixtures/ZEXALL.COM
+./target/release/i8080 boot --cpu z80 cpm.img    # then type ZEXDOC or ZEXALL at A>
+```
+
+Headless (no terminal — prints the console output, ending back at `A>`):
+
+```sh
+printf '100 ZEXDOC\n100 \n' > keys.txt
+./target/release/i8080 boot --cpu z80 --headless --keys keys.txt --until 'A>' cpm.img
+```
+
+The 8080 stays an 8080: `i8080 cpm fixtures/ZEXDOC.COM` with no `--cpu z80`
+does not end with all 67 `OK` and `Tests complete` (ZEXDOC is Z80-only).
 
 ## Assemble 8080 source
 

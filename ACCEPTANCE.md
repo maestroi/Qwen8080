@@ -1,25 +1,27 @@
-# ACCEPTANCE — goal: real CP/M 2.2 boots and is used in the i8080 terminal
+# ACCEPTANCE — Z80 CPU for the i8080 emulator (quick runner + CP/M machine)
 
-## (1) What the goal names
-- The repo's i8080 emulator (crates i8080-core/asm/cli): 8080 CPU emulation, `i8080 cpm` test runner, `i8080 asm` assembler, Space Invaders game (`play`/bare `i8080`) — all must keep working [known: repo layout, GOAL.md].
-- CPU test programs, not committed, fetched from altairclone.com: TST8080.COM (Microcosm 8080 diagnostic; pass = "CPU IS OPERATIONAL"), TST8080.ASM + TST8080.PRN (its source and per-line expected bytes for the assembler check), 8080EXM.COM (exerciser; "PASS!" per group, ends "Tests complete"), CPUTEST.COM (SuperSoft Diagnostics II; "CPU TESTS OK"), 8080PRE.COM ("8080 Preliminary tests complete") [known: REFERENCES.md, fixtures/ listing, xxd headers].
-- Digital Research files, external downloads — no *.zip exists in the repo [known: find/ls]: cpm2-plm.zip (OS2CCP.ASM, OS3BDOS.ASM, CBIOS.ASM, DUMP.ASM + DUMP.COM assembler ground truth), cpm22-b.zip (PIP, ED, ASM, LOAD, STAT, DDT, DUMP, SUBMIT, XSUB .COMs put on every new disk), 22srcimg.zip (two real 256,256-byte 8" IBM 3740 images, directory at track 2, test data for `disk` tool and drive B:) [known: REFERENCES.md].
-- cpm.img: a 256,256-byte 8" IBM 3740 image made by `i8080 mkdisk` (2 system tracks with CCP/BDOS/BIOS, tools as files); never committed [known: GOAL.md].
-- No roms/ directory exists [known]. Existing reference screenshots for game checks: fixtures/m12-p0..p6.png, m12-cref.png (contents not examined) [known: ls].
+Targets (the files this goal refers to; there is no roms/ dir and no reference images [known: ls, fixtures listing]):
+- ZEXDOC.COM / ZEXALL.COM — CP/M Z80 instruction exercisers (F. D. Cringle, 1994, GPL v2+), loaded at 0100h, print via BDOS 9/2; fetched from the anotherlin/z80emu testfiles URLs in REFERENCES.md, 8704 bytes each, never committed [known: REFERENCES.md, GOAL.md L21, L38].
+- cpm.img — CP/M 2.2 disk image built by `i8080 disk put` from cpm/*.ASM sources (OS2CCP.ASM, OS3BDOS.ASM, BIOS.ASM, CBIOS.ASM live in cpm/) [known: ls cpm]; sample built images like fixtures/cpm07.img exist [known: ls].
+- TST8080 — Microcosm Associates 8080/8085 CPU diagnostic under CP/M; pass line `CPU IS OPERATIONAL`; fixtures/TST8080.ASM and .PRN are committed, the .COM is fetched at check time [known: fixtures head + ls].
+- 8080EXM.COM — CPU exerciser with built-in CRCs, committed at fixtures/8080EXM.COM; must still pass every group [known: ls].
+- keys.txt — headless key-file format from the CP/M goal (one event per line); examples fixtures/cpm05-keys.txt, cpm09-keys.txt [known: ls].
+- games/invaders.bin and the 8080 assembler — must keep working unchanged [known: ls, GOAL.md L11].
+- No ROMs and no reference images are named by this goal; all evidence is terminal text [known: ls, GOAL.md].
 
-## (2) Milestone ladder (each builds on the previous)
-M1: Old behaviour intact — `./verify.sh` passes fmt/build/test/clippy; `i8080 cpm fixtures/TST8080.COM` ends with "CPU IS OPERATIONAL" [known: verify.sh, REFERENCES.md].
-M2: Assembler reads Digital Research source — `i8080 asm fixtures/TST8080.ASM out` gives bytes identical to fixtures/TST8080.COM over the length of its output; later DUMP.ASM output matches a DUMP.COM prefix, rest is 128-byte record padding [known: GOAL.md, fixtures xxd].
-M3: `i8080 mkdisk cpm.img` creates a 256,256-byte file (`stat -c %s`); rerunning without `--force` gives a one-line error, exit code 1 [known: GOAL.md].
-M4: `i8080 boot cpm.img` shows a one-line sign-on ("64K CP/M 2.2" + emulator version), then prompt `A>`; `DIR` lists the tools in `A: PIP      COM : ED       COM` format; `TYPE X` on missing file prints `NO FILE`; Ctrl-C warm-boots back to `A>`; Ctrl-] exits leaving cursor visible, echo on, clean line; headless check `i8080 boot --headless --until 'A>' cpm.img` [known: GOAL.md].
-M5: Programs run from the prompt — `i8080 disk put cpm.img TST8080.COM 8080EXM.COM`, then at `A>`: `TST8080` prints "CPU IS OPERATIONAL" and returns to `A>`; `8080EXM` prints "PASS!" per group and ends "Tests complete" [known: GOAL.md, REFERENCES.md].
-M6: CP/M's own tools work — at `A>`: `ASM DUMP`, `LOAD DUMP`, `DUMP DUMP.COM` prints its hex; produced DUMP matches shipped DUMP.COM (prefix, rest padding) [known: GOAL.md].
-M7: Persistence — `ED NOTE.TXT`, type a line, Ctrl-Z, `E`; quit with Ctrl-]; boot again; `TYPE NOTE.TXT` shows the line; `i8080 disk get cpm.img NOTE.TXT` gives same text on host; data written survives a killed emulator (writes hit the file when the sector is written) [known: GOAL.md].
-M8: Host disk tool on real images — `i8080 disk ls cpm.img` and against a 22srcimg.zip image list files; `disk put`/`disk get` move files without booting; missing/invalid file = one-line error, exit code 1 [known: GOAL.md].
-M9: "Done" — CI on push/PR builds, tests, clippy, fmt, downloads the four CPU tests, boots fresh image headless and proves outcomes M4–M7; a `v*` tag publishes a linux x86_64 GitHub Release with the CHANGELOG section as notes, tag = Cargo.toml version; README gains a CP/M section (make disk, boot, keys Ctrl-C/Backspace/Ctrl-], file transfer) [known: GOAL.md].
+Milestone ladder (each line is one runnable thing added on top of the previous; none needs the whole product):
+M1: The flag exists: `i8080 --help` prints `--cpu` with values `8080` and `z80`; an unknown value (`i8080 cpm --cpu ppc ...`) gives a one-line error naming both values and exit code 1. Check: run both, read output/`echo $?`.
+M2: Default 8080 is untouched: `i8080 cpm TST8080.COM` prints `CPU IS OPERATIONAL`, `8080EXM` ends all groups passing + `Tests complete`, and the assembler/game/existing checks (verify.sh, checks/) still pass. Check: fetch fixtures, run each, compare to GOAL.md L11 quoted strings.
+M3: Quick runner on Z80: `i8080 cpm --cpu z80 ZEXDOC.COM` prints the banner `Z80 instruction exerciser`, then 67 group-name lines dot-padded ending `  OK`, then `Tests complete`; no line shows `ERROR **** crc expected:` [known: GOAL.md L12; per-group names and dot layout from memory of Cringle's program]. Check: run, then `grep -c "  OK"` → 67.
+M4: Same screen for ZEXALL (checks all 8 flag bits): `i8080 cpm --cpu z80 ZEXALL.COM` → 67 `OK` + `Tests complete` [known: GOAL.md L13]. Check: same as M3.
+M5: From the real CP/M prompt: `i8080 disk put cpm.img ZEXDOC.COM ZEXALL.COM`, `i8080 boot --cpu z80 cpm.img`, then typing `ZEXDOC` (Enter) at `A>` shows the M3 screen and returns to `A>`; same for `ZEXALL`; CP/M itself runs on the Z80 unchanged [known: GOAL.md L6, L14; A> prompt text from memory]. Check: run in a terminal or with checks/pty_drive.py style harness.
+M6: The 8080 stays an 8080: `i8080 cpm ZEXDOC.COM` with no flag does NOT end with all 67 `OK` + `Tests complete` [known: GOAL.md L15]. Check: run and diff against the M3 screen.
+M7: Headless proof of M5: `i8080 boot --cpu z80 --headless --keys keys.txt cpm.img` prints the console output with no terminal [known: GOAL.md L16]. Check: run and diff against M5's transcript.
+M8: Done state: CI on push/PR (build, tests, clippy, fmt; downloads ZEXDOC.COM/ZEXALL.COM from source URLs, runs outcomes 1–5 headless); `v*` tag builds linux x86_64 binary + GitHub Release with the CHANGELOG section as notes; README gains a Z80 section pointing to download URLs (not the files). Check: read .github/workflows/, README.md; tag == Cargo.toml version [known: GOAL.md L29–31].
 
-## (3) Ground truth outside the code
-- In-repo fixtures/ [known: ls + xxd]: TST8080.COM starts `c3 b2 01` + "MICROCOSM ASS"; 8080EXM.COM starts `c3 13 01` + zeros; CPUTEST.COM starts `3e 02 3c ea 00 30 ...`; 8080PRE.COM starts `3e 01 fe 02 ca 00 00 ...`; TST8080.ASM has the MICROCOSM (C) 1980 header; TST8080.PRN = expected bytes per source line.
-- Expected pass strings per program: REFERENCES.md [known].
-- External: the three zips above, Intel 8080/8085 manual and CP/M 2.2 manual PDFs, superzazu README with verbatim passing outputs — URLs in REFERENCES.md; none of these files are present in the repo [known].
-- Unverified here: whether the zip contents match GOAL.md's descriptions (not downloaded), and the m12-*.png image contents [unsure].
+Ground truth outside the code:
+- REFERENCES.md URLs: Zilog UM0080 PDF, Sean Young's z80-documented.pdf, and the zexdoc/zexall .z80 sources + .com binaries (8704 bytes each) [known]. Flag masks: ZEXDOC C7h, ZEXALL FFh; 67 groups; lines end LF CR; final jump to 0000h [known: GOAL.md L21].
+- TST8080.PRN gives expected bytes per source line; expected pass strings are quoted verbatim in GOAL.md [known: fixtures, GOAL.md L11].
+- Interrupt behavior (IM 0/1/2 maskable, NMI to 0066h) is proven only by unit tests — CP/M raises none [known: GOAL.md L19]; no external interrupt test vector exists in repo [known: ls].
+- Z80 vs 8080 flag differences (bit 1 N, bits 3/5 copies, P/V after arithmetic) per UM0080/Young's paper; URLs only, files not in repo [known: GOAL.md L20, REFERENCES.md].
+- The games/invaders.bin appearance ground truth is the previous goal's reference PNGs (fixtures/m12-*.png), untouched by this goal [known: ls fixtures].

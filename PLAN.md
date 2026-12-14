@@ -1,33 +1,50 @@
-# Plan — real CP/M 2.2 boots and is used in the i8080 terminal
+# Plan — Z80 CPU for the i8080 emulator (quick runner + CP/M machine)
 
-Order: the walking skeleton and the MVP come first and are ACCEPTANCE.md's first milestone, M1 — the thinnest path through every module of ARCHITECTURE.md, input to what the user sees: build.rs assembles games/*.asm with i8080-asm, i8080-core's 8080 CPU + CpmBus run a real .COM, i8080-cli prints the verdict and the game plays in the TUI; a real program runs and the game plays, end to end, early — no work precedes it. Then the two early increments — measurement (one check script per ACCEPTANCE milestone) and the pipeline. Then the deepening milestones M2–M8 in ACCEPTANCE.md order, each adding one thing a person can see or run on top of the one before; a session works on an item until its check passes and it may take several sessions, so no milestone is sliced into internal steps. Then polish and exact conformance, M9. The last item is the release play, M10. Item labels follow plan order; M1 is the first item a session works on. Every item's check holds only the one shell command that exits 0 exactly when the milestone is met. `[ux]` items carry no shell check — the play is the check: a fresh tester, blind to the author's notes, runs the real product like a user, judges the experience a person expects from this kind of product, and reports in a headed `## ux/reports/…` section inside NOTES.md. The first `[ux]` sits right after M4, the first milestone that gives a person the product as intended — boot real CP/M and work at `A>` — never after the skeleton, a headless-only picture or setup work.
+Plan order: walking skeleton (M1), early increments ([checks], [devops]), MVP — a real
+program runs on the Z80 (M2–M8), deepen correctness and completeness (M10–M13, then the
+interrupt core M9), polish and exact conformance (M14), release play last (M15). Item labels
+follow plan order; M1 is the
+first item a session works on. The walking skeleton and the MVP are ACCEPTANCE.md's first
+milestones (M1 and M2–M3), not work before them. Each `- [ ]` item is one milestone a
+person can see or run, with the one shell command that proves it in `(check: ...)`; a
+session works on its item until that check passes and may take several sessions.
 
-## 0. Urgent user ticket (T3) — CP/M input at normal typing pace (above all other unchecked work)
-
-
-## 1. Walking skeleton + MVP (ACCEPTANCE M1)
-
-
-## 2. Early increments — measurement and pipeline
-
-
-## 3. Deepening — the assembler reads CP/M source, a disk exists, CP/M boots (ACCEPTANCE M2–M4)
+## 1. Walking skeleton — the `--cpu` flag lives end to end (ACCEPTANCE M1)
 
 
-## 4. Deepening — real programs and CP/M's own tools run (ACCEPTANCE M5–M6)
+## 2. Early increments — measurement and pipeline, before any MVP work
 
 
-## 5. Deepening — what is written to a disk stays, and the host disk tool (ACCEPTANCE M7–M8)
+
+## 3. MVP — real Z80 programs run in the terminal (ACCEPTANCE M2–M3, reached through the rungs M3–M7)
 
 
-## 6. Polish and exact conformance (ACCEPTANCE M9)
 
 
-## 7. Release play (last item, after the last ACCEPTANCE milestone)
 
-- [x] fix: `disk get` of an ED-written file gives the typed text with no ^Z record padding — GOAL 6's ED-then-get workflow diffs clean against the host copy (check: printf 'line one' > /tmp/opencode/uxg.txt; tmux kill-session -t uxg 2>/dev/null; tmux new-session -d -s uxg -x 100 -y 40 'exec bash'; ./target/release/i8080 mkdisk --force /tmp/opencode/uxg.img; tmux send-keys -t uxg './target/release/i8080 boot /tmp/opencode/uxg.img' Enter; sleep 3; tmux send-keys -t uxg 'ED G.TXT' Enter; sleep 1; tmux send-keys -t uxg 'i'; sleep 1; tmux send-keys -t uxg -l 'line one'; sleep 1; tmux send-keys -t uxg C-z; sleep 1; tmux send-keys -t uxg 'E'; sleep 1; tmux send-keys -t uxg C-]; sleep 1; ./target/release/i8080 disk get /tmp/opencode/uxg.img G.TXT -o /tmp/opencode/uxg-got.txt; diff /tmp/opencode/uxg.txt /tmp/opencode/uxg-got.txt)
-- [x] M10 [ux] Release play: a fresh tester, blind to the author's notes, installs the product the way the README says and uses it like a first-time person — makes a disk with `i8080 mkdisk`, boots real CP/M with `i8080 boot cpm.img`, works at `A>`: `DIR`, `TYPE`, run a test program, move a file in and out — quits cleanly with Ctrl-], and judges whether it is what such a person expects (no check: the play is the check)
 
-- [x] regression [try-it]: write TRY-IT.md, the guide a person follows to check this goal themselves: what to install or build, then numbered steps, each with the exact command or keys to type and what they should see (quote the real output or name the screenshot from .git/openloop-evidence it should match), ending with how to quit. Take every step from what the play tests and checks actually ran (their evidence), never from memory, and cover each outcome in GOAL.md's "Success looks like". Run each command yourself before writing it down. (check: `test -s TRY-IT.md`)
-- [x] fix: TRY-IT.md is gated only by `test -s TRY-IT.md` — file-exists proves little; add checks/tryit.sh asserting the guide's contract with exact strings (build+fetch section; numbered steps each naming the exact command/keys and quoting real output; all seven GOAL "Success looks like" outcomes covered; ends with how to quit with Ctrl-]) and make that script the gate (check: ./checks/tryit.sh)
-- [x] fix: rework the ED keyboard/text path as a whole — one milestone subsuming the separate uppercase-I, mixed-case and byte-exact items, do not re-split — in i8080-cli's terminal key decoding (`key_bits`/`boot_key` in i8080-cli/src/main.rs) and the BIOS console input CONIN route (cpm/BIOS.ASM) that feeds ED: ED's commands and text must be answered exactly as typed — uppercase and lowercase `I` both start insert, typed case survives the ED save round-trip, an ED-written file reads back byte-exact with `disk get` — and the uxe, uxc and uxg ED plays must all pass together with no other check weakened and without the T3 CR crutch returning; NOTES already records the diagnosis and state (2026-12-14 gate re-run: fresh release build, verify OK, gate rc=0, all eleven checks including uxe/uxc/uxg verbatim, modules untouched), so do not re-investigate — run the gate once (background it so the session survives the wait), touch `key_bits`/`boot_key` or CONIN only if a play actually fails, and if every play passes the rework is already in place and the item is met (check: /home/openloop/.local/bin/openloop gate)
+
+
+
+
+## 4. Deepen correctness and completeness (ACCEPTANCE M4–M7; the interrupt core M9 follows them — it serves no CP/M outcome, GOAL non-goals)
+
+
+
+
+
+
+- [x] fix: the boot console owns the screen: on entry clear the terminal and home the cursor so the sign-on starts at row 1 with no old text above it, and on exit leave the terminal exactly as it was (check: cd /tmp/opencode && /home/openloop/openloop-projects/qwen8080/target/release/i8080 mkdisk --force fixchk.img && printf 'wait 60s A>\nscreen /tmp/opencode/fixscr.txt\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 --timeout 60s -- /home/openloop/openloop-projects/qwen8080/target/release/i8080 boot fixchk.img && head -1 /tmp/opencode/fixscr.txt | grep -q '64K CP/M')
+- [x] [ux] re-check: after the fix, boot --cpu z80 in a real terminal (openloop play, screen full of old text): row 1 is the sign-on, no old text above it, rows start in column 0, ZEXDOC still runs at A> and returns, Ctrl-C warm-boots, Ctrl-] leaves the terminal exactly as it was.
+
+- [x] M9 Interrupts as UM0080 describes, proven by unit tests (CP/M raises none; a later machine on this core — a Sega Master System — needs mode 1 and NMI): a maskable interrupt in IM 0/1/2 accepted when enabled (the DI/EI flip-flop, EI deferred one instruction), the non-maskable interrupt to 0066h, and I/R register behavior — new i8080-core/tests/z80_int.rs. (check: cargo test -p i8080-core --test z80_int)
+
+## 5. Polish and exact conformance (ACCEPTANCE M8)
+
+- [x] M14 Done state: CI on push and pull request runs build, tests, clippy and fmt, downloads ZEXDOC.COM and ZEXALL.COM from their source URLs and runs outcomes 1–5 headless; a `v*` tag builds the linux x86_64 binary and publishes a GitHub Release with the CHANGELOG section as notes; the README gains a Z80 section (`--cpu z80`, and where to download ZEXDOC/ZEXALL — the URLs, not the files); the tag matches the Cargo.toml version, which has moved to the next minor. (check: ./checks/z08.sh)
+
+## 6. Release play (last item, after the last ACCEPTANCE milestone)
+
+- [ ] M16 Cut the release — the last unmet clause of GOAL's "Done means": the `v0.3.0` GitHub Release is published (linux x86_64 asset `i8080-linux-x86_64`, notes = the `## [0.3.0]` CHANGELOG section, tag == Cargo.toml version enforced by release.yml); the previous goal's precedent is the real `v0.2.0` tag on origin/main, so land open PR #5 first where merge is permitted, then push the `v0.3.0` tag on main; every other rung is measured green (2026-12-14 lead run: `./verify.sh` + `./checks/z01.sh`…`z08.sh` all PASS, each once). (check: gh release view v0.3.0 --json tagName,assets --jq '"\(.tagName) \([.assets[].name] | join(","))"' | grep -q 'v0.3.0.*i8080-linux-x86_64')
+
+- [x] M15 [ux] Release play: a fresh tester, blind to the author's notes, installs the product the way the README says and uses it like a first-time person — puts ZEXDOC.COM and ZEXALL.COM on a disk with `i8080 disk put`, boots `i8080 boot --cpu z80 cpm.img`, runs both at `A>`, quits with Ctrl-] — and judges whether it is what such a person expects (no check: the play is the check)

@@ -154,3 +154,86 @@ jobs:
           ./target/release/i8080 disk get fixtures/cpm-boot.img NOTE.TXT -o fixtures/boot6-note.txt
           grep -q 'WRITTEN UNDER ED' fixtures/boot6-note.txt
           echo "outcome 6: OK"
+
+  z80-exercisers:
+    # GOAL outcomes 2-5 on the Z80. Outcome 1 (the 8080 stays an 8080:
+    # TST8080/8080EXM under `i8080 cpm` and from A>) is proven by the
+    # cpu-tests and cpm-boot jobs above. ZEXDOC.COM and ZEXALL.COM come
+    # from their source URLs (REFERENCES.md); the .COM files are never
+    # committed (GOAL Constraints).
+    name: download ZEXDOC/ZEXALL and run GOAL outcomes 2-5 headless on --cpu z80
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-ci-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-ci-cargo-
+
+      - name: Build release binary
+        run: cargo build --release --locked -p i8080-cli
+
+      - name: Download ZEXDOC.COM and ZEXALL.COM (anotherlin/z80emu testfiles)
+        run: |
+          mkdir -p fixtures
+          curl -fsSL --retry 2 --max-time 300 \
+            -o fixtures/ZEXDOC.COM \
+            https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexdoc.com
+          curl -fsSL --retry 2 --max-time 300 \
+            -o fixtures/ZEXALL.COM \
+            https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexall.com
+          ls -l fixtures
+
+      - name: "Outcome 2+3 - ZEXDOC and ZEXALL on the Z80 quick runner"
+        run: |
+          set -e
+          run_z80() {
+            name="$1"
+            timeout 900 ./target/release/i8080 cpm --cpu z80 "fixtures/$name.COM" >"$name.z80.log" 2>&1
+            grep -q 'Z80 instruction exerciser' "$name.z80.log"
+            oks=$(grep -c '  OK' "$name.z80.log" || true)
+            [ "$oks" -eq 67 ]
+            grep -q 'Tests complete' "$name.z80.log"
+            ! grep -q 'ERROR \*\*\*\*' "$name.z80.log"
+            echo "$name: OK (banner + 67 OK + Tests complete)"
+          }
+          run_z80 ZEXDOC
+          run_z80 ZEXALL
+
+      - name: "Outcome 4 - ZEXDOC and ZEXALL from the A> prompt, headless"
+        run: |
+          set -e
+          ./target/release/i8080 mkdisk --force fixtures/z80.img
+          ./target/release/i8080 disk put fixtures/z80.img fixtures/ZEXDOC.COM fixtures/ZEXALL.COM
+          for prog in ZEXDOC ZEXALL; do
+            printf '100 %s\n100 \n' "$prog" >"fixtures/z80-$prog.keys"
+            timeout 900 ./target/release/i8080 boot --cpu z80 --headless \
+              --keys "fixtures/z80-$prog.keys" --until 'A>' fixtures/z80.img >"$prog.boot.log" 2>&1
+            grep -q 'Z80 instruction exerciser' "$prog.boot.log"
+            oks=$(grep -c '  OK' "$prog.boot.log" || true)
+            [ "$oks" -eq 67 ]
+            grep -q 'Tests complete' "$prog.boot.log"
+            ! grep -q 'ERROR \*\*\*\*' "$prog.boot.log"
+            echo "$prog from A>: OK"
+          done
+
+      - name: "Outcome 5 - the 8080 stays an 8080 (ZEXDOC must not complete)"
+        run: |
+          timeout 600 ./target/release/i8080 cpm fixtures/ZEXDOC.COM >zexdoc.8080.log 2>&1 || true
+          oks=$(grep -c '  OK' zexdoc.8080.log || true)
+          if grep -q 'Tests complete' zexdoc.8080.log && [ "${oks:-0}" -ge 67 ]; then
+            echo "ERROR: the 8080 ran ZEXDOC to completion ($oks OK + Tests complete) - it stopped being an 8080" >&2
+            exit 1
+          fi
+          echo "outcome 5: OK (the 8080 did not complete ZEXDOC)"
