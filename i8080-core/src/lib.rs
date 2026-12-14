@@ -68,6 +68,16 @@ pub struct Cpu {
     e2: u8,
     h2: u8,
     l2: u8,
+    /// The Z80's I (interrupt vector base) and R (memory refresh) registers
+    /// (M5: ED 47/4F store, ED 57/5F load; M9 consumes them).
+    i: u8,
+    r: u8,
+    /// IFF2 (M5): DI clears it at once, EI sets it with IFF1 after the next
+    /// instruction; RETN/RETI copy it to IFF1 and LD A,I/R report it via
+    /// P/V. The 8080 path never touches it.
+    iff2: bool,
+    /// The interrupt mode selected by ED 46/56/5E (M5; consumed by M9).
+    im: u8,
     /// Set by HLT; `run_cpm` stops the program when it is true.
     halted: bool,
     /// Interrupt-enable flip-flop (DI/EI); power-on is disabled.
@@ -149,6 +159,22 @@ impl Cpu {
     pub fn l(&self) -> u8 {
         self.l
     }
+    /// The Z80's I register (ED 47 stores, ED 57 loads; M9 vector base).
+    pub fn i(&self) -> u8 {
+        self.i
+    }
+    /// The Z80's R register (ED 4F stores, ED 5F loads; memory refresh).
+    pub fn r(&self) -> u8 {
+        self.r
+    }
+    /// IFF2 (RETN/RETI copy it to IFF1; LD A,I/R report it via P/V).
+    pub fn iff2(&self) -> bool {
+        self.iff2
+    }
+    /// The interrupt mode (ED 46/56/5E; consumed by M9).
+    pub fn im(&self) -> u8 {
+        self.im
+    }
 
     // ---- register-file / flag helpers (encodings per 8080a-table.html) ----
 
@@ -217,6 +243,30 @@ impl Cpu {
         self.z = r == 0;
         self.s = r & 0x80 != 0;
         self.p = r.count_ones().is_multiple_of(2);
+    }
+
+    /// S/Z/P/V for a 16-bit ADC/SBC result: S/Z from the 16-bit result,
+    /// P/V = signed overflow — the operands' signs must be equal (ADC) or
+    /// different (SBC), and the result's sign must differ from the first
+    /// operand's. H/C are the caller's (bit-11 carry / borrow).
+    fn flags16(&mut self, x: u16, y: u16, r: u16, is_add: bool) {
+        self.z = r == 0;
+        self.s = r & 0x8000 != 0;
+        let signs_differ = (x ^ y) & 0x8000 != 0;
+        let need_differ = if is_add { !signs_differ } else { signs_differ };
+        self.p = need_differ && (x ^ r) & 0x8000 != 0;
+    }
+
+    /// The block-I-O flag model (CPCWiki's measured formulas): S/Z from
+    /// the decremented B, P/V = parity of (tmp2 & 7) ^ B_new, H = C =
+    /// (tmp2 > 255). N would be tmp's bit 7 — the flag byte's bit 1 is
+    /// hardwired 1 here until M7, so it needs no write.
+    fn block_io_flags(&mut self, b_new: u8, tmp2: u16) {
+        self.z = b_new == 0;
+        self.s = b_new & 0x80 != 0;
+        self.p = ((tmp2 & 7) as u8 ^ b_new).count_ones().is_multiple_of(2);
+        self.ac = tmp2 > 255;
+        self.cy = tmp2 > 255;
     }
 
     /// The ccc condition of a branch opcode (8080a-table.html CCC field).
@@ -396,15 +446,18 @@ impl Cpu {
         self.instrs += 1;
         self.cycles += u64::from(cyc);
         if self.ei_pending && op != 0xFB {
+            // The enable lands (CPCWiki: EI sets "iff1 := 1, iff2 := 1
+            // after the next instruction").
             self.int_on = true;
+            self.iff2 = true;
             self.ei_pending = false;
         }
         cyc
     }
 
-    /// The Z80 opcodes the 8080 decode gets wrong or misses (M3/M4): the
-    /// two register swaps, the relative-jump family, the ED instructions the
-    /// mini program needs and the whole CB prefix group. `None` = not handled here; the 8080 decode runs
+    /// The Z80 opcodes the 8080 decode gets wrong or misses (M3–M5): the
+    /// two register swaps, the relative-jump family, the whole ED prefix
+    /// group and the whole CB prefix group. `None` = not handled here; the 8080 decode runs
     /// (pc untouched, so an unknown `ED` still consumes its opcode first,
     /// as the 8080 illegal-opcode path does). T-cycle values are
     /// placeholders from the common Z80 timing tables — nothing asserts
@@ -462,51 +515,107 @@ impl Cpu {
                 Some(4)
             }
             0xED => {
-                // ED prefix: only the three the mini program needs so far
-                // (LDIR/RLD/NEG); the rest land in M5 and fall through.
+                // ED prefix group (M5), per the CPCWiki Z80 table's flag
+                // columns and Effect formulas (sources and the block-I-O
+                // flag model in tests/z80_ed.rs). An unknown sub-opcode
+                // returns None with pc still on it, so the 8080 decode
+                // runs the sub-opcode as before. T-cycles are
+                // placeholders until M6.
                 let sub = bus.read(self.pc);
                 match sub {
-                    0xB0 => {
-                        // LDIR: (DE) <- (HL), DE/HL/BC step, while BC != 0
-                        // (BC=0 copies 65536 bytes, as on hardware).
+                    // ---- 16-bit arithmetic ----
+                    0x09 | 0x19 | 0x29 | 0x39 => {
+                        // ADD HL,rr: H = carry from bit 11, C = carry out;
+                        // S/Z/P untouched, N = 0 (hardwired bit here).
                         self.pc = self.pc.wrapping_add(1);
-                        let count = {
-                            let bc = ((self.b as u16) << 8) | self.c as u16;
-                            if bc == 0 {
-                                65_536u32
-                            } else {
-                                u32::from(bc)
-                            }
-                        };
-                        for _ in 0..count {
-                            let v = bus.read(self.hl());
-                            let de = ((self.d as u16) << 8) | self.e as u16;
-                            bus.write(de, v);
-                            self.set_rp(2, self.hl().wrapping_add(1));
-                            self.set_rp(1, de.wrapping_add(1));
-                            let bc = ((self.b as u16) << 8) | self.c as u16;
-                            self.set_rp(0, bc.wrapping_sub(1));
+                        let (hl, q) = (self.hl(), self.get_rp((sub >> 4) & 3));
+                        let sum32 = u32::from(hl) + u32::from(q);
+                        let sum = sum32 as u16;
+                        self.ac = (hl & 0xFFF) + (q & 0xFFF) > 0xFFF;
+                        self.cy = sum32 > 0xFFFF;
+                        self.set_rp(2, sum);
+                        Some(11)
+                    }
+                    0x4A | 0x5A | 0x6A | 0x7A => {
+                        // ADC HL,rr: hl += q + carry; P/V = 16-bit
+                        // overflow, H = bit-11 carry, C = carry out, N = 0.
+                        self.pc = self.pc.wrapping_add(1);
+                        let (hl, q) = (self.hl(), self.get_rp((sub >> 4) & 3));
+                        let sum = u32::from(hl) + u32::from(q) + u32::from(self.cy);
+                        let res = sum as u16;
+                        self.ac = u32::from(hl & 0xFFF) + u32::from(q & 0xFFF) + u32::from(self.cy)
+                            > 0xFFF;
+                        self.cy = sum > 0xFFFF;
+                        self.flags16(hl, q, res, true);
+                        self.set_rp(2, res);
+                        Some(15)
+                    }
+                    0x42 | 0x52 | 0x62 | 0x72 => {
+                        // SBC HL,rr: hl -= q + carry; P/V = overflow,
+                        // H = no borrow from bit 11, C = borrow, N = 1
+                        // (hardwired bit here).
+                        self.pc = self.pc.wrapping_add(1);
+                        let (hl, q) = (self.hl(), self.get_rp((sub >> 4) & 3));
+                        let d = i32::from(hl) - i32::from(q) - i32::from(self.cy);
+                        let res = d as u16;
+                        self.cy = d < 0;
+                        self.ac = (hl & 0xFFF) >= (q & 0xFFF) + self.cy as u16;
+                        self.flags16(hl, q, res, false);
+                        self.set_rp(2, res);
+                        Some(15)
+                    }
+                    // ---- 16-bit transfers (no flag effect) ----
+                    0x43 | 0x53 | 0x63 | 0x73 => {
+                        // LD (nn),rr: little-endian store.
+                        self.pc = self.pc.wrapping_add(1);
+                        let addr = self.imm16(bus);
+                        let rp = (sub >> 4) & 3;
+                        let v = self.get_rp(rp);
+                        bus.write(addr, v as u8);
+                        bus.write(addr.wrapping_add(1), (v >> 8) as u8);
+                        Some(if rp == 2 { 16 } else { 20 })
+                    }
+                    0x4B | 0x5B | 0x6B | 0x7B => {
+                        // LD rr,(nn): little-endian load.
+                        self.pc = self.pc.wrapping_add(1);
+                        let addr = self.imm16(bus);
+                        let rp = (sub >> 4) & 3;
+                        let lo = bus.read(addr);
+                        let hi = bus.read(addr.wrapping_add(1));
+                        self.set_rp(rp, ((hi as u16) << 8) | lo as u16);
+                        Some(if rp == 2 { 16 } else { 20 })
+                    }
+                    // ---- 8-bit I/O ----
+                    0x40 | 0x48 | 0x50 | 0x58 | 0x60 | 0x68 | 0x70 | 0x78 => {
+                        // IN r,(C) (70 = IN 0,(C): the byte is discarded):
+                        // S/Z/P from the input byte, H = 0, N = 0
+                        // (hardwired), C untouched.
+                        self.pc = self.pc.wrapping_add(1);
+                        let v = bus.in_port(self.get_rp(0) as u8);
+                        if sub != 0x70 {
+                            self.set_r(bus, (sub >> 3) & 7, v);
                         }
-                        let cyc = 5 + 16 * count;
-                        Some(u8::try_from(cyc).unwrap_or(u8::MAX))
-                    }
-                    0x67 => {
-                        // RLD: (HL) nibbles rotate left, A's low nibble in:
-                        // A[3:0] <- (HL)[7:4], (HL)[7:4] <- (HL)[3:0],
-                        // (HL)[3:0] <- A[3:0]. H resets, C untouched; the
-                        // S/Z/P-V effects pin down in M5 against ZEXDOC.
-                        self.pc = self.pc.wrapping_add(1);
-                        let m = bus.read(self.hl());
-                        let low = self.a & 0x0F;
-                        self.a = (self.a & 0xF0) | (m >> 4);
-                        bus.write(self.hl(), ((m & 0x0F) << 4) | low);
+                        self.flags_szp(v);
                         self.ac = false;
-                        Some(8)
+                        Some(12)
                     }
+                    0x41 | 0x49 | 0x51 | 0x59 | 0x61 | 0x69 | 0x71 | 0x79 => {
+                        // OUT (C),r (71 = OUT (C),0): no flag effect, no
+                        // register change.
+                        self.pc = self.pc.wrapping_add(1);
+                        let v = if sub == 0x71 {
+                            0
+                        } else {
+                            self.get_r(bus, (sub >> 3) & 7)
+                        };
+                        bus.out_port(self.get_rp(0) as u8, v);
+                        Some(12)
+                    }
+                    // ---- 8-bit CPU ----
                     0x44 => {
-                        // NEG: A <- -A; S/Z/P-V from the result, H=1 unless
-                        // the low nibble was 0, C=1 unless A was 0 (N=1 is
-                        // the flag byte's hardwired bit 1 in this model).
+                        // NEG: A <- -A; S/Z from the result, P/V = overflow
+                        // (only A = 80h overflows a negation), H = M3's
+                        // rule (the low nibble of A borrows), C = A != 0.
                         self.pc = self.pc.wrapping_add(1);
                         let a = self.a;
                         let r = 0u8.wrapping_sub(a);
@@ -514,9 +623,199 @@ impl Cpu {
                         self.ac = a & 0x0F != 0;
                         self.cy = a != 0;
                         self.flags_szp(r);
-                        Some(11)
+                        self.p = a == 0x80;
+                        Some(8)
                     }
-                    _ => None, // other ED groups: M5, 8080 path for now
+                    0x45 | 0x4D => {
+                        // RETN/RETI: pop PC, IFF1 <- IFF2 (no flag effect).
+                        self.pc = self.pc.wrapping_add(1);
+                        let lo = bus.read(self.sp);
+                        let hi = bus.read(self.sp.wrapping_add(1));
+                        self.pc = ((hi as u16) << 8) | lo as u16;
+                        self.sp = self.sp.wrapping_add(2);
+                        self.int_on = self.iff2;
+                        Some(14)
+                    }
+                    0x46 | 0x56 | 0x5E => {
+                        // IM 0/1/2: select the interrupt mode (M9 consumes
+                        // it); no flag effect.
+                        self.pc = self.pc.wrapping_add(1);
+                        self.im = match sub {
+                            0x46 => 0,
+                            0x56 => 1,
+                            _ => 2,
+                        };
+                        Some(8)
+                    }
+                    0x47 | 0x4F => {
+                        // LD I,A / LD R,A: no flag effect.
+                        self.pc = self.pc.wrapping_add(1);
+                        if sub == 0x47 {
+                            self.i = self.a;
+                        } else {
+                            self.r = self.a;
+                        }
+                        Some(9)
+                    }
+                    0x57 | 0x5F => {
+                        // LD A,I / LD A,R: S/Z from the byte, H = 0,
+                        // P/V = IFF2, C untouched.
+                        self.pc = self.pc.wrapping_add(1);
+                        self.a = if sub == 0x57 { self.i } else { self.r };
+                        self.flags_szp(self.a);
+                        self.ac = false;
+                        self.p = self.iff2;
+                        Some(9)
+                    }
+                    0x67 => {
+                        // RLD: (HL) <- ((HL)&0x0F)<<4 | A&0x0F, A <-
+                        // (A&0xF0) | (HL>>4); S/Z/P from the new A, H = 0,
+                        // N = 0 (hardwired), C untouched.
+                        self.pc = self.pc.wrapping_add(1);
+                        let (m, a) = (bus.read(self.hl()), self.a);
+                        bus.write(self.hl(), ((m & 0x0F) << 4) | (a & 0x0F));
+                        self.a = (a & 0xF0) | (m >> 4);
+                        self.flags_szp(self.a);
+                        self.ac = false;
+                        Some(18)
+                    }
+                    0x6F => {
+                        // RRD: (HL) <- (HL>>4) | (A&0x0F)<<4, A <-
+                        // (A&0xF0) | (HL&0x0F); flags as RLD.
+                        self.pc = self.pc.wrapping_add(1);
+                        let (m, a) = (bus.read(self.hl()), self.a);
+                        bus.write(self.hl(), (m >> 4) | ((a & 0x0F) << 4));
+                        self.a = (a & 0xF0) | (m & 0x0F);
+                        self.flags_szp(self.a);
+                        self.ac = false;
+                        Some(18)
+                    }
+                    // ---- block moves / compares ----
+                    0xA0 | 0xA8 | 0xB0 | 0xB8 => {
+                        // LDI/LDD (+ LDIR/LDDR): (DE) <- (HL), HL/DE step,
+                        // BC--; H = 0, N = 0 (hardwired), P/V = BC != 0
+                        // after the decrement, S/Z/C untouched. The
+                        // repeats run while BC != 0 (BC = 0 copies 65536
+                        // bytes, as on hardware).
+                        self.pc = self.pc.wrapping_add(1);
+                        let dec = sub & 0x08 != 0;
+                        let count = if sub >= 0xB0 {
+                            let bc = self.get_rp(0);
+                            if bc == 0 {
+                                65_536u32
+                            } else {
+                                u32::from(bc)
+                            }
+                        } else {
+                            1
+                        };
+                        let step = if dec { 0xFFFF } else { 1 };
+                        for _ in 0..count {
+                            let v = bus.read(self.hl());
+                            let de = self.get_rp(1);
+                            bus.write(de, v);
+                            self.set_rp(2, self.hl().wrapping_add(step));
+                            self.set_rp(1, de.wrapping_add(step));
+                            self.set_rp(0, self.get_rp(0).wrapping_sub(1));
+                        }
+                        self.ac = false;
+                        self.p = self.get_rp(0) != 0;
+                        Some(if sub >= 0xB0 {
+                            u8::try_from(5 + 16 * count).unwrap_or(u8::MAX)
+                        } else {
+                            16
+                        })
+                    }
+                    0xA1 | 0xA9 | 0xB1 | 0xB9 => {
+                        // CPI/CPD (+ CPIR/CPDR): tmp = A-(HL) -> S/Z/H
+                        // (the core's no-borrow AC model, as for CMP),
+                        // N = 1 (hardwired), P/V = BC != 0 after the
+                        // decrement, C untouched; HL steps, BC--; the
+                        // repeats stop on a match or BC = 0.
+                        self.pc = self.pc.wrapping_add(1);
+                        let dec = sub & 0x08 != 0;
+                        let repeat = sub >= 0xB1;
+                        let step = if dec { 0xFFFF } else { 1 };
+                        let mut passes = 1u32;
+                        loop {
+                            let (a, m) = (self.a, bus.read(self.hl()));
+                            let r = a.wrapping_sub(m);
+                            self.flags_szp(r);
+                            self.ac = (a & 0xF) >= (m & 0xF);
+                            self.set_rp(2, self.hl().wrapping_add(step));
+                            self.set_rp(0, self.get_rp(0).wrapping_sub(1));
+                            self.p = self.get_rp(0) != 0;
+                            if !repeat || self.get_rp(0) == 0 || self.z {
+                                break;
+                            }
+                            passes += 1;
+                        }
+                        Some(if passes > 1 { 21 } else { 16 })
+                    }
+                    // ---- block I/O ----
+                    0xA2 | 0xAA | 0xB2 | 0xBA => {
+                        // INI/IND (+ INIR/INDR): the port byte (original
+                        // BC — the I/O access precedes the B decrement,
+                        // per the real-hardware trace) goes to (HL), HL
+                        // steps, B--; flags from the CPCWiki formulas
+                        // with tmp2 = tmp + ((C +/- 1) & 0xFF).
+                        self.pc = self.pc.wrapping_add(1);
+                        let dec = sub & 0x08 != 0;
+                        let repeat = sub >= 0xB2;
+                        let step = if dec { 0xFFFF } else { 1 };
+                        let mut passes = 1u32;
+                        loop {
+                            let bc = self.get_rp(0);
+                            let tmp = bus.in_port(bc as u8);
+                            bus.write(self.hl(), tmp);
+                            self.set_rp(2, self.hl().wrapping_add(step));
+                            let b_new = self.b.wrapping_sub(1);
+                            self.b = b_new;
+                            // [[C +/- 1] AND 0FFh] — the 8-bit wrap matters
+                            // (C = 0FFh must give 00h, not 100h).
+                            let c1 = if dec {
+                                (bc as u8).wrapping_sub(1)
+                            } else {
+                                (bc as u8).wrapping_add(1)
+                            };
+                            let tmp2 = u16::from(tmp) + u16::from(c1);
+                            self.block_io_flags(b_new, tmp2);
+                            if !repeat || b_new == 0 {
+                                break;
+                            }
+                            passes += 1;
+                        }
+                        Some(if passes > 1 { 21 } else { 16 })
+                    }
+                    0xA3 | 0xAB | 0xB3 | 0xBB => {
+                        // OUTI/OUTD (+ OUTIR/OTDR): B-- FIRST (the port
+                        // access follows the decrement, per the trace),
+                        // then the port gets (HL), HL steps; flags from
+                        // the same formulas with tmp2 = tmp + L, L read
+                        // after the HL update (the Effect column's
+                        // execution order).
+                        self.pc = self.pc.wrapping_add(1);
+                        let dec = sub & 0x08 != 0;
+                        let repeat = sub >= 0xB3;
+                        let step = if dec { 0xFFFF } else { 1 };
+                        let mut passes = 1u32;
+                        loop {
+                            let b_new = self.b.wrapping_sub(1);
+                            self.b = b_new;
+                            let tmp = bus.read(self.hl());
+                            let bc = ((b_new as u16) << 8) | self.c as u16;
+                            bus.out_port(bc as u8, tmp);
+                            self.set_rp(2, self.hl().wrapping_add(step));
+                            let tmp2 = u16::from(tmp) + u16::from(self.l);
+                            self.block_io_flags(b_new, tmp2);
+                            if !repeat || b_new == 0 {
+                                break;
+                            }
+                            passes += 1;
+                        }
+                        Some(if passes > 1 { 21 } else { 16 })
+                    }
+                    _ => None, // unknown ED sub-opcode: 8080 path, pc on it
                 }
             }
             0xCB => {
@@ -580,11 +879,11 @@ impl Cpu {
     fn execute<B: Bus>(&mut self, bus: &mut B) -> u8 {
         let op = bus.read(self.pc);
         self.pc = self.pc.wrapping_add(1);
-        // Z80 layer (M3): opcodes that mean something else on the Z80
-        // (`EX AF,AF'`, `EXX`, `DJNZ`, the JR family, the ED instructions
-        // the mini program needs) intercept before the 8080 decode; pc
+        // Z80 layer (M3–M5): opcodes that mean something else on the Z80
+        // (`EX AF,AF'`, `EXX`, `DJNZ`, the JR family, the ED and CB prefix
+        // groups) intercept before the 8080 decode; pc
         // already points past the opcode, as in the 8080 match below.
-        // Everything else — including the ED groups M5 fills in —
+        // Everything else — including unknown ED/CB sub-opcodes —
         // falls through to the 8080 instruction set unchanged.
         if self.kind == CpuKind::Z80 {
             if let Some(cyc) = self.z80_step(bus, op) {
@@ -1038,8 +1337,10 @@ impl Cpu {
             }
             // ---- machine control (Intel 8080 manual) ----
             0xF3 => {
-                // DI: interrupts off at once, and a pending EI is cancelled.
+                // DI: interrupts off at once, and a pending EI is cancelled
+                // (CPCWiki: "iff1 := 0, iff2 := 0").
                 self.int_on = false;
+                self.iff2 = false;
                 self.ei_pending = false;
                 4
             }
