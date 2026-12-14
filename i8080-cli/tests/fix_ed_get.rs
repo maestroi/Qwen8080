@@ -43,10 +43,12 @@ fn ed_then_get(img: &Path, keys: &[Key], file: &str) -> Vec<u8> {
     std::fs::read(&out_file).unwrap()
 }
 
-/// GOAL 6's play, byte for byte: ED G.TXT, `i`, type a line, ^Z, bare E —
+/// GOAL 6's play, byte for byte: ED G.TXT, `i`, type a line, ^Z, E+Enter —
 /// then `disk get` must give exactly the typed text (lower case `i`: ED
 /// stores as typed; the upper-`I` translation is ED's documented reference
-/// behaviour, ruled on in NOTES for the typed-case item).
+/// behaviour, ruled on in NOTES for the typed-case item). E's <cr> is the
+/// reference line ending (T3 re-record: the old bare-E + idle-pulse form was
+/// the crutch that ran every key typed with a pause as its own command).
 #[test]
 fn ed_written_file_gets_the_typed_text() {
     let img = image("single.img");
@@ -56,8 +58,8 @@ fn ed_written_file_gets_the_typed_text() {
         txt("i"),
         txt("line one"),
         (1, vec![0x1A]), // ^Z ends the insert
-        txt("E"),        // bare E — save and exit
-        (60, vec![]),    // console idle ends the buffered E line
+        txt("E"),
+        enter(), // E + its <cr> (T3 re-record)
     ];
     let got = ed_then_get(&img, &keys, "G.TXT");
     assert_eq!(

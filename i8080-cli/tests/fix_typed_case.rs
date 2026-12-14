@@ -37,7 +37,9 @@ fn txt(s: &str) -> Key {
 }
 
 /// The item's check, byte for byte: the insert command, the mixed-case line
-/// (no Enter — ^Z ends it), ^Z, bare E (idle ends it), TYPE C.TXT + Enter.
+/// (no Enter — ^Z ends it), ^Z, E+Enter, TYPE C.TXT + Enter. (T3 re-record:
+/// the old bare-E + idle-pulse form was the crutch that ran every key typed
+/// with a pause as its own command; real CP/M's fn-10 line ends only on CR.)
 fn ed_mixed(img: &Path, cmd: &str) -> String {
     let keys = vec![
         txt("ED C.TXT"),
@@ -45,8 +47,8 @@ fn ed_mixed(img: &Path, cmd: &str) -> String {
         txt(cmd),
         txt("MiXeD CaSe"),
         (1, vec![0x1A]), // ^Z ends the insert line
-        txt("E"),        // bare E — no Enter
-        (60, vec![]),    // console idle: open bus ends the buffered E line
+        txt("E"),
+        enter(), // E + its <cr> (T3 re-record)
         txt("TYPE C.TXT"),
         enter(),
     ];

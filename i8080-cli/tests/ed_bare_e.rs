@@ -1,14 +1,14 @@
-//! The bare-`E` item (PLAN M7 follow-up): ED's `E` must save and exit on the
-//! bare key, as GOAL outcome 6 documents ("I, type a line, Ctrl-Z, then E to
-//! save" — no Enter). The check's byte stream ends `^Z` `E` (bare) `TYPE
-//! T.ASM`⏎; the saved file must show under TYPE.
+//! ED's `E` saves and exits (GOAL outcome 6: "I, type a line, Ctrl-Z, then
+//! `E` to save"). The check's byte stream ends `^Z` `E`⏎ `TYPE T.ASM`⏎; the
+//! saved file must show under TYPE.
 //!
 //! Reference ED (the shipped DRI ED.COM) reads commands with BDOS fn 10 (line
-//! mode) — traced: every command line arrives as one fn-10 read. A bare `E`
-//! (no <cr>) therefore never terminates the line, and the next keystroke
-//! glues onto it ("ETYPE T.ASM" -> `BREAK "?" AT E`). The console going idle
-//! must end a pending fn-10 line the way <cr> does, so `E` reaches ED as the
-//! complete one-character command it is.
+//! mode), and real CP/M's fn-10 line ends only on CR. Re-recorded in the T3
+//! increment: the old form sent a bare `E` plus an idle pulse that ended the
+//! line on console idle (the bare-command crutch) — at a human typing pace
+//! that ran every key as its own command (T3: `A>D`/`D?`/`A>I`/`I?` instead
+//! of the directory). The reference form is `E` + its <cr>; a bare `E` with a
+//! pause stays pending until Enter (t3_pace pins that side).
 
 use i8080_cli::boot::{run_headless, BootMachine, Key};
 use std::path::PathBuf;
@@ -36,25 +36,19 @@ fn txt(s: &str) -> Key {
 }
 
 #[test]
-fn bare_e_after_ctrl_z_saves_and_exits() {
-    // The item's check, byte for byte: I, HELLO+Enter, ^Z, bare E (no Enter),
-    // TYPE T.ASM+Enter. TYPE must show the inserted line — which only happens
-    // if the bare E saved and exited ED before TYPE was typed.
-    //
-    // The idle pulse (an event with no bytes) stands in for the console going
-    // quiet: in a tty session that is what happens after a bare key (no more
-    // keystrokes), and CONIN then reads the open bus. BDOS fn 10 ends the
-    // open line on console idle, so the bare E reaches ED as the complete
-    // command it is — no Enter needed.
+fn e_after_ctrl_z_with_its_cr_saves_and_exits() {
+    // The item's check, byte for byte: I, HELLO+Enter, ^Z, E+Enter, TYPE
+    // T.ASM+Enter. TYPE must show the inserted line — which only happens if
+    // E saved and exited ED before TYPE was typed.
     let keys = vec![
         txt("ED T.ASM"),
         enter(),
         txt("I"),
         txt("HELLO"),
         enter(),
-        (1, vec![0x1A]), // ^Z
-        txt("E"),        // bare E — no Enter
-        (60, vec![]),    // console idle: open bus ends the buffered line
+        (1, vec![0x1A]), // ^Z ends the insert line (readzf)
+        txt("E"),
+        enter(), // E's <cr> — the reference line ending (T3 re-record)
         txt("TYPE T.ASM"),
         enter(),
     ];
@@ -62,6 +56,6 @@ fn bare_e_after_ctrl_z_saves_and_exits() {
     let lines: Vec<&str> = out.split('\n').map(|l| l.trim_end_matches('\r')).collect();
     assert!(
         lines.contains(&"HELLO"),
-        "the bare E did not save+exit (TYPE showed no line):\n{out:?}"
+        "E did not save+exit (TYPE showed no line):\n{out:?}"
     );
 }

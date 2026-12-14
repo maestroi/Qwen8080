@@ -1,6 +1,0 @@
-$ tmux DIR/STAT/TST8080/TYPE NOTE.TXT consecutively (PLAN §0 item check, verbatim)
-CHECK_RC=0  — pane: `A>DIR` → `A: PIP      COM : …`, `A>STAT` → `A: R/W, Space: 198k`, `A>TST8080` → `CPU IS OPERATIONAL`, `A>TYPE NOTE.TXT` → `NOTE LINE`; one prompt per command, no duplicate bare `A>`
-$ cargo test -p i8080-cli --test t2_terminal
-test result: ok. 4 passed; 0 failed   (seen red pre-fix: 4 failed — phantom idle re-prompt, 232–443 per phase)
-$ ./verify.sh
-verify: OK

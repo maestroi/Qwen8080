@@ -7,9 +7,9 @@
 //!
 //! 1. BDOS fn 10 ended ANY buffered line on console idle (the bare-command
 //!    crutch), so "QQ" + a pause executed as a command — the stray `?` the ux
-//!    play saw (`QQ?`). The crutch is for bare command characters only (ED's
-//!    `E`): the idle may end a line of exactly ONE buffered character; two or
-//!    more (or none) wait for their <cr>, the way real CP/M does.
+//!    play saw (`QQ?`). The T3 increment re-recorded the last crutch clause:
+//!    console idle ends NO buffered line (real CP/M's fn-10 line ends only on
+//!    CR); a one-char line with a pause waits for its <cr> too.
 //! 2. After a Backspace the user is editing the line — an edited line must
 //!    survive the idle that follows until Enter. The tty session tells the
 //!    machine so (push_input sees the 08h) and the machine withholds the open
@@ -90,13 +90,20 @@ fn backspace_erases_visibly_with_no_stray_question() {
 }
 
 #[test]
-fn bare_single_char_still_ends_on_idle() {
-    // The bare-command crutch survives: exactly one buffered char still ends
-    // the line on console idle — CCP runs "E", unknown command -> "E?" (the
-    // ED bare-`E` flow depends on it).
+fn single_char_waits_for_its_cr_not_console_idle() {
+    // Re-recorded in the T3 increment: the old crutch ended a ONE-char line on
+    // console idle, which at a human typing pace ran every key as its own
+    // command (T3: `A>D`/`D?`/`A>I`/`I?` instead of the directory). Reference:
+    // real CP/M's fn-10 line ends only on CR — a single char with a pause
+    // waits (echoed, no "E?"), and its <cr> runs it (unknown -> "E?").
     let out = boot_and_type("bb-single.img", b"E", b"");
     assert!(
-        out.windows(2).any(|w| w == b"E?"),
-        "the single-char line did not end on console idle: {out:?}"
+        !out.windows(2).any(|w| w == b"E?"),
+        "console idle executed the single char (the T3 defect): {out:?}"
+    );
+    let out2 = boot_and_type("bb-single-cr.img", b"E", b"\r");
+    assert!(
+        out2.windows(2).any(|w| w == b"E?"),
+        "the single-char line did not execute on its <cr>: {out2:?}"
     );
 }

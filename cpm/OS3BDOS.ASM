@@ -427,16 +427,15 @@ read:	;read to info address (max length, current length, buffer)
 			inx h! mov m,a! inr b
 			jmp readen
 		readidle:
-			;console went idle (open bus): end the line only for the bare-
-			;command crutch — exactly ONE buffered character (ED's E) needs
-			;no <cr>; two or more (or none) wait for their <cr>, the way
-			;real CP/M does. The tty session withholds the open bus entirely
-			;while the user is editing (Backspace seen — boot.rs rolls the
-			;CONIN back), so an edited line survives until Enter.
+			;console went idle (open bus): the line keeps waiting for its
+			;<cr> — real CP/M's fn-10 line ends only on CR (T3: ending it
+			;on idle ran every key typed with a pause as its own command,
+			;A>D/D?/A>I/I? instead of the directory). The tty session
+			;withholds the open bus entirely while the user is editing
+			;(Backspace seen — boot.rs rolls the CONIN back), so an edited
+			;line survives until Enter either way.
 			pop h! pop b ;reactivate counters
-			mov a,b! cpi 01h! jnz readnx ;blen != 1: keep waiting (0: no
-				;phantom line; >= 2: wait for their <cr>)
-			jmp readen ;blen == 1: console idle ends the line
+			jmp readnx ;keep waiting for <cr>
 func1:
 	;return console character with echo
 	call conech
