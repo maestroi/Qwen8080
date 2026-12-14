@@ -456,8 +456,9 @@ fn boot_key(k: &KeyEvent) -> Option<Vec<u8>> {
 }
 
 /// `cpm <file.com>`: run one CP/M program. Every failure path is a single
-/// line on stderr and exit 1; a successful run prints the program's BDOS
-/// output and exits 0.
+/// line on stderr and exit 1; a successful run streams the program's BDOS
+/// console output to stdout as it is produced — banner first, each line as
+/// it completes — and exits 0.
 fn run_cpm_file(path: &str, kind: i8080_core::CpuKind) -> ExitCode {
     // A directory is a real path a user points at (the README names
     // `fixtures/` constantly), so it gets an error that names the real
@@ -494,13 +495,15 @@ fn run_cpm_file(path: &str, kind: i8080_core::CpuKind) -> ExitCode {
     }
     let mut bus = i8080_core::CpmBus::default();
     bus.load(&code);
+    // Stream the console output as it is produced (fix item: a ~30s ZEXDOC
+    // run used to show nothing until the very end, so a first-time user
+    // could not tell a working run from a hang). stdout is the sink;
+    // `bus.out` still collects the full transcript for the end-of-run
+    // checks below. Sink write errors are ignored by design — a broken
+    // stdout is the shell's problem, the run is the product.
+    bus.set_sink(Box::new(std::io::stdout()));
     let mut cpu = i8080_core::Cpu::with_kind(kind);
     i8080_core::run_cpm(&mut cpu, &mut bus);
-    let stdout = std::io::stdout();
-    let mut out = stdout.lock();
-    if let Err(err) = out.write_all(&bus.out) {
-        return one_line_error(path, &format!("write error: {err}"));
-    }
     // End the run on a line boundary: a program whose console output does
     // not end in a newline (TST8080 finishes with `CPU IS OPERATIONAL` and
     // none) would leave the shell prompt concatenated with its last line,
@@ -508,6 +511,7 @@ fn run_cpm_file(path: &str, kind: i8080_core::CpuKind) -> ExitCode {
     // and never one for a program that printed nothing (stdout stays empty
     // and the no-output note still fires).
     if !bus.out.is_empty() && bus.out.last() != Some(&b'\n') {
+        let mut out = std::io::stdout();
         if let Err(err) = out.write_all(b"\n") {
             return one_line_error(path, &format!("write error: {err}"));
         }

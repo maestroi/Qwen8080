@@ -1,4 +1,6 @@
 //! i8080-core: the Intel 8080 CPU and the machine buses. No I/O, no CLI.
+//! (`CpmBus`'s optional console sink is a plain `Write` the runner supplies,
+//! so streaming output stays a CLI concern.)
 //!
 //! M1 stood up the skeleton: the `Bus` trait, the `Cpu` state and the two
 //! bus types. M2 adds execution: `CpmBus` carries the 64K CP/M memory (a
@@ -6,6 +8,8 @@
 //! `CALL 5` (BDOS fn 0/2/9), and `Cpu::step` executes the instruction
 //! families a small BDOS-print program needs. The Space Invaders machine
 //! lands in M10.
+
+use std::io::Write;
 
 /// A memory-mapped bus the CPU reads from and writes to.
 pub trait Bus {
@@ -1973,6 +1977,11 @@ pub struct CpmBus {
     pub out: Vec<u8>,
     /// Set when the program finishes (fn 0 or PC == 0).
     pub halted: bool,
+    /// Optional console sink: every byte BDOS records is also written here
+    /// as it is produced, so a runner can stream output instead of dumping
+    /// it at the end (the quick-runner fix item). `out` stays complete for
+    /// callers that read it afterwards.
+    sink: Option<Box<dyn Write>>,
 }
 
 impl Default for CpmBus {
@@ -1981,6 +1990,7 @@ impl Default for CpmBus {
             mem: vec![0; 0x10000],
             out: Vec::new(),
             halted: false,
+            sink: None,
         }
     }
 }
@@ -1993,6 +2003,27 @@ impl CpmBus {
             "program overflows the 64K memory"
         );
         self.mem[0x0100..0x0100 + code.len()].copy_from_slice(code);
+    }
+
+    /// Stream console output: every byte BDOS records is also written to
+    /// `sink` as it is produced, flushed on CR/LF like a terminal's line
+    /// buffering. Write errors are ignored — the run is the product, the
+    /// sink is a display; `out` keeps the full transcript either way.
+    pub fn set_sink(&mut self, sink: Box<dyn Write>) {
+        self.sink = Some(sink);
+    }
+}
+
+/// Record one console byte: into `out` and, when a sink is set, to the sink
+/// as it is produced (CR/LF flush, so a line reaches the screen as soon as
+/// it ends).
+fn emit(bus: &mut CpmBus, ch: u8) {
+    bus.out.push(ch);
+    if let Some(sink) = bus.sink.as_mut() {
+        let _ = sink.write_all(&[ch]);
+        if ch == b'\r' || ch == b'\n' {
+            let _ = sink.flush();
+        }
     }
 }
 
@@ -2049,7 +2080,7 @@ pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64 {
                 }
                 2 => {
                     if cpu.e != 0 {
-                        bus.out.push(cpu.e);
+                        emit(bus, cpu.e);
                     }
                 }
                 9 => {
@@ -2060,7 +2091,7 @@ pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64 {
                             break;
                         }
                         if ch != 0 {
-                            bus.out.push(ch);
+                            emit(bus, ch);
                         }
                         addr = addr.wrapping_add(1);
                     }
