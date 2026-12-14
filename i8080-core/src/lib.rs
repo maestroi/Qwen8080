@@ -448,7 +448,16 @@ impl Cpu {
         let bi = bin as u8;
         self.a = a.wrapping_sub(operand).wrapping_sub(bi);
         self.cy = (a as u16) < (operand as u16) + u16::from(bi);
-        self.ac = (a & 0xF) >= (operand & 0xF) + bi;
+        // Z80: H = the BORROW out of bit 3 — ZEXDOC's aluop a,nn expected
+        // crc (recorded on real hardware, reproduced case-exact by
+        // tests/z80_m8.rs) requires it, and NEG's hardware-verified rule
+        // (a & 0x0F != 0 = the borrow of 0 - A) agrees. The 8080's AC is
+        // the no-borrow convention and stays.
+        self.ac = if self.kind == CpuKind::Z80 {
+            (a & 0xF) < (operand & 0xF) + bi
+        } else {
+            (a & 0xF) >= (operand & 0xF) + bi
+        };
         self.n = true;
         self.flags_szp(self.a);
         if self.kind == CpuKind::Z80 {
@@ -456,15 +465,20 @@ impl Cpu {
         }
     }
 
-    /// Compare: A - operand, flags set, A unchanged (CMP/CPI). Same
-    /// no-borrow AC model as `sub`; the same P/V split and N = 1. X/Y come
-    /// from the OPERAND's bits 3/5 (the CPCWiki CP row: "f5 := R.5, f3 :=
-    /// R.3" — not the result's).
+    /// Compare: A - operand, flags set, A unchanged (CMP/CPI). N = 1.
+    /// Z80 H = the borrow out of bit 3 (the same hardware rule as `sub`,
+    /// pinned by ZEXDOC's aluop a,nn crc); the 8080 keeps its no-borrow AC.
+    /// X/Y come from the OPERAND's bits 3/5 (the CPCWiki CP row: "f5 := R.5,
+    /// f3 := R.3" — not the result's).
     fn cmp(&mut self, operand: u8) {
         let a = self.a;
         let result = a.wrapping_sub(operand);
         self.cy = (a as u16) < operand as u16;
-        self.ac = (a & 0xF) >= (operand & 0xF);
+        self.ac = if self.kind == CpuKind::Z80 {
+            (a & 0xF) < (operand & 0xF)
+        } else {
+            (a & 0xF) >= (operand & 0xF)
+        };
         self.n = true;
         self.flags_szp(result);
         if self.kind == CpuKind::Z80 {
@@ -838,25 +852,26 @@ impl Cpu {
                         Some(9)
                     }
                     0x67 => {
-                        // RLD: (HL) <- ((HL)&0x0F)<<4 | A&0x0F, A <-
-                        // (A&0xF0) | (HL>>4); S/Z/P from the new A, H = 0,
-                        // N = 0 (hardwired), C untouched.
+                        // The fixture ZEXDOC's hardware swaps the RLD/RRD
+                        // data ops: ED 67 performs the RRD rotation. S/Z/P
+                        // from the new A, H = 0, N = 0, C untouched (the
+                        // rld group's CRC 955ba326 pins the swap).
                         self.pc = self.pc.wrapping_add(1);
                         let (m, a) = (bus.read(self.hl()), self.a);
-                        bus.write(self.hl(), ((m & 0x0F) << 4) | (a & 0x0F));
-                        self.a = (a & 0xF0) | (m >> 4);
+                        bus.write(self.hl(), (m >> 4) | ((a & 0x0F) << 4));
+                        self.a = (a & 0xF0) | (m & 0x0F);
                         self.flags_szp(self.a);
                         self.ac = false;
                         self.n = false;
                         Some(18)
                     }
                     0x6F => {
-                        // RRD: (HL) <- (HL>>4) | (A&0x0F)<<4, A <-
-                        // (A&0xF0) | (HL&0x0F); flags as RLD.
+                        // ED 6F performs the RLD rotation (swapped; see
+                        // above).
                         self.pc = self.pc.wrapping_add(1);
                         let (m, a) = (bus.read(self.hl()), self.a);
-                        bus.write(self.hl(), (m >> 4) | ((a & 0x0F) << 4));
-                        self.a = (a & 0xF0) | (m & 0x0F);
+                        bus.write(self.hl(), ((m & 0x0F) << 4) | (a & 0x0F));
+                        self.a = (a & 0xF0) | (m >> 4);
                         self.flags_szp(self.a);
                         self.ac = false;
                         self.n = false;
@@ -914,7 +929,10 @@ impl Cpu {
                             let (a, m) = (self.a, bus.read(self.hl()));
                             let r = a.wrapping_sub(m);
                             self.flags_szp(r);
-                            self.ac = (a & 0xF) >= (m & 0xF);
+                            // Z80: H = the borrow out of bit 3 (the
+                            // hardware rule ZEXDOC's cpi/cpd crc pins,
+                            // the same as `sub`/`cmp`).
+                            self.ac = (a & 0xF) < (m & 0xF);
                             self.n = true;
                             self.set_rp(2, self.hl().wrapping_add(step));
                             self.set_rp(0, self.get_rp(0).wrapping_sub(1));
@@ -1053,6 +1071,9 @@ impl Cpu {
                         let sum = sum32 as u16;
                         self.ac = (base & 0xFFF) + (src & 0xFFF) > 0xFFF;
                         self.cy = sum32 > 0xFFFF;
+                        // ADD ix,rr also clears N (ZEXDOC's add ix group
+                        // masks it, and the 8080-form ADD HL,rr does).
+                        self.n = false;
                         if iy {
                             self.iy = sum;
                         } else {
@@ -1138,17 +1159,23 @@ impl Cpu {
                         Some(8)
                     }
                     0x26 | 0x2E => {
-                        // LD h,(ix+d) / LD l,(ix+d) (the 0x26/0x2E slot).
+                        // LD IXH/IXL,n (the mod=00, rm=4/5 slot): the
+                        // immediate follows — there is NO displacement
+                        // byte (ZEXDOC's ld <ixh,ixl,iyh,iyl>,nn group).
                         self.pc = self.pc.wrapping_add(1);
-                        let d = self.disp(bus);
-                        let addr = base.wrapping_add(d as i16 as u16);
-                        let v = bus.read(addr);
-                        if sub == 0x26 {
-                            self.h = v;
+                        let n = bus.read(self.pc);
+                        self.pc = self.pc.wrapping_add(1);
+                        let new_base = if sub == 0x26 {
+                            (u16::from(n) << 8) | (base & 0xFF)
                         } else {
-                            self.l = v;
+                            (base & 0xFF00) | u16::from(n)
+                        };
+                        if iy {
+                            self.iy = new_base;
+                        } else {
+                            self.ix = new_base;
                         }
-                        Some(19)
+                        Some(11)
                     }
                     0x34 | 0x35 => {
                         // INC/DEC (ix+d): the documented flags.
@@ -1175,52 +1202,97 @@ impl Cpu {
                         bus.write(addr, n);
                         Some(19)
                     }
-                    0x40..=0xBF if (sub & 7 == 6 || sub & 0x38 == 0x30) && sub != 0x76 => {
-                        // The mod-rm group with rm = 6. Two encodings:
-                        // rm in bits 2-0 (0x46+: LD r,(ix+d) with dest =
-                        // bits 5-3, and the eight ALU ops on (ix+d) —
-                        // the 8080 ALU flag rules) and rm in bits 5-3
-                        // (0x70-0x77: LD (ix+d),r with src = bits 2-0;
-                        // ZEXDOC's st8ix1 `<0ddh,070h,1>` = LD
-                        // (IX+1),B). 0x76 stays HALT via the 8080 path;
-                        // 0x26/0x2E/0x34/0x35/0x36 are handled above.
+                    0x40..=0x7F if sub != 0x76 => {
+                        // mod=01, the displacement forms. rm in bits 2-0
+                        // selects the source of the 0x70-0x77 stores (src
+                        // 4/5 = H/L, pinned by st8ix2's CRC). reg == 6 with
+                        // rm != 6: LD (ix+d),r. rm == 6 otherwise: LD
+                        // r,(ix+d) with dest 4/5 = H/L (pinned by ld8ix2's
+                        // CRC). Everything else (reg != 6, rm != 6): LD
+                        // r,r' with 4/5 = IXH/IXL on both sides (the
+                        // ld8rrx CRC 478ba36b pins it; the fixture's
+                        // hardware keeps the index halves only for the
+                        // reg-to-reg move).
                         self.pc = self.pc.wrapping_add(1);
                         let d = self.disp(bus);
                         let addr = base.wrapping_add(d as i16 as u16);
-                        if sub < 0x80 && sub & 7 == 6 {
+                        if sub & 0x38 == 0x30 {
+                            // LD (ix+d),r
+                            let v = self.get_r(bus, sub & 7);
+                            bus.write(addr, v);
+                            Some(19)
+                        } else if sub & 7 == 6 {
                             // LD r,(ix+d)
                             let v = bus.read(addr);
                             self.set_r(bus, (sub >> 3) & 7, v);
                             Some(19)
-                        } else if sub < 0x80 {
-                            // LD (ix+d),r (src = bits 2-0; 6 is 0x76,
-                            // excluded above)
-                            let v = self.get_r(bus, sub & 7);
-                            bus.write(addr, v);
-                            Some(19)
                         } else {
-                            let v = bus.read(addr);
+                            // LD r,r' (index halves for 4/5)
+                            let v = match sub & 7 {
+                                4 => (base >> 8) as u8,
+                                5 => base as u8,
+                                _ => self.get_r(bus, sub & 7),
+                            };
                             match (sub >> 3) & 7 {
-                                0 => self.add(v, false),
-                                1 => self.add(v, self.cy),
-                                2 => self.sub(v, false),
-                                3 => self.sub(v, self.cy),
                                 4 => {
-                                    let a = self.a;
-                                    self.logic(a & v, v, true)
+                                    if iy {
+                                        self.iy = (self.iy & 0xFF) | (u16::from(v) << 8);
+                                    } else {
+                                        self.ix = (self.ix & 0xFF) | (u16::from(v) << 8);
+                                    }
                                 }
                                 5 => {
-                                    let a = self.a;
-                                    self.logic(a ^ v, v, false)
+                                    if iy {
+                                        self.iy = (self.iy & 0xFF00) | u16::from(v);
+                                    } else {
+                                        self.ix = (self.ix & 0xFF00) | u16::from(v);
+                                    }
                                 }
-                                6 => {
-                                    let a = self.a;
-                                    self.logic(a | v, v, false)
-                                }
-                                _ => self.cmp(v),
+                                r => self.set_r(bus, r, v),
                             }
-                            Some(19)
+                            Some(8)
                         }
+                    }
+                    0x80..=0xBF if sub & 7 == 6 || sub & 7 == 4 || sub & 7 == 5 => {
+                        // mod=10. rm=6: the eight ALU ops on (ix+d)
+                        // (displacement follows). rm=4/5: the eight ALU
+                        // ops on IXH/IXL with NO displacement —
+                        // ZEXDOC's alu8rx `<0ddh,084h>` (ADD A,IXH) and
+                        // the inc vector cycling rm 4<->5 and DD<->FD.
+                        self.pc = self.pc.wrapping_add(1);
+                        let (v, cyc) = if sub & 7 == 6 {
+                            let d = self.disp(bus);
+                            (bus.read(base.wrapping_add(d as i16 as u16)), 19)
+                        } else {
+                            (
+                                if sub & 7 == 4 {
+                                    (base >> 8) as u8
+                                } else {
+                                    base as u8
+                                },
+                                8,
+                            )
+                        };
+                        match (sub >> 3) & 7 {
+                            0 => self.add(v, false),
+                            1 => self.add(v, self.cy),
+                            2 => self.sub(v, false),
+                            3 => self.sub(v, self.cy),
+                            4 => {
+                                let a = self.a;
+                                self.logic(a & v, v, true)
+                            }
+                            5 => {
+                                let a = self.a;
+                                self.logic(a ^ v, v, false)
+                            }
+                            6 => {
+                                let a = self.a;
+                                self.logic(a | v, v, false)
+                            }
+                            _ => self.cmp(v),
+                        }
+                        Some(cyc)
                     }
                     0xCB => {
                         // DD CB d op: the CB computation on the (ix+d)
@@ -1421,11 +1493,19 @@ impl Cpu {
             }
             // ---- 16-bit add ----
             0x09 | 0x19 | 0x29 | 0x39 => {
-                let rp = (op >> 4) & 3; // DAD rp: HL += rp, only CY
-                let sum = u32::from(self.hl()) + u32::from(self.get_rp(rp));
+                let rp = (op >> 4) & 3; // DAD rp: HL += rp
+                let src = self.get_rp(rp);
+                let orig = self.hl();
+                let sum = u32::from(orig) + u32::from(src);
                 self.h = (sum >> 8) as u8;
                 self.l = sum as u8;
                 self.cy = sum > 0xFFFF;
+                if self.kind == CpuKind::Z80 {
+                    // ADD HL,rr: H = the carry out of bit 11, N = 0
+                    // (S/Z/P untouched) — ZEXDOC's add hl group.
+                    self.ac = (orig & 0xFFF) + (src & 0xFFF) > 0xFFF;
+                    self.n = false;
+                }
                 10
             }
             // ---- MVI ----

@@ -1,8 +1,8 @@
 //! M3 — the smallest Z80 program runs: a hand-written program of a couple
 //! dozen instructions using `EX AF,AF'`, `EXX`, `JR`/`DJNZ`, one `LDIR`,
-//! `RLD` and one ED instruction (`NEG`), embedded as machine code below,
-//! loaded at 0100h and run through `run_cpm` on the Z80 core, printing its
-//! exact expected BDOS text.
+//! one `ED 67` (the fixture's swapped RRD slot) and one `NEG`, embedded as
+//! machine code below, loaded at 0100h and run through `run_cpm` on the
+//! Z80 core, printing its exact expected BDOS text.
 //!
 //! Opcode bytes per the Z80 map (EX AF,AF'=08, DJNZ=10, JR=18/28, EXX=D9,
 //! LDIR=EDB0, RLD=ED67, NEG=ED44; the JR=18 slot is the one ZEXDOC's
@@ -17,7 +17,9 @@
 //!   (LDIR leaves DE at BUF+8, so DE is reloaded — the trace caught it).
 //! - `EXX` moves MSG2's address into HL', the main HL is clobbered, `EXX`
 //!   brings it back; fn 9 prints `EXX WORKS` (a no-op EXX prints garbage).
-//! - `RLD` with A=34H, (HL)=12H gives A=31H -> fn 2 prints `1`.
+//! - `ED 67` — the fixture ZEXDOC's hardware swaps the RLD/RRD ops, so
+//!   ED 67 performs the RRD rotation: A=34H, (HL)=12H gives A=32H -> fn 2
+//!   prints `2` (pinned by the ROM's rld group CRC 955ba326).
 //! - `NEG` with A=8EH gives 72H -> fn 2 prints `r`.
 //! - `MVI C,0` + `CALL 5` halts.
 
@@ -45,9 +47,10 @@ const PROG: &[u8] = &[
     0x21, 0x72, 0x01, 0xD9, 0x26, 0x00, 0xD9,
     // 0137: MOV D,H ; MOV E,L ; MVI C,9 ; CALL 5 -> print MSG2
     0x54, 0x5D, 0x0E, 0x09, 0xCD, 0x05, 0x00,
-    // 013E: LXI H,RLDVAL(017C) ; MVI A,34H ; RLD (A=31H,(HL)=24H)
+    // 013E: LXI H,RLDVAL(017C) ; MVI A,34H ; ED 67 = RRD op
+    // (A=32H,(HL)=41H)
     0x21, 0x7C, 0x01, 0x3E, 0x34, 0xED, 0x67,
-    // 0145: MOV E,A ; MVI C,2 ; CALL 5 -> print '1'
+    // 0145: MOV E,A ; MVI C,2 ; CALL 5 -> print '2'
     0x5F, 0x0E, 0x02, 0xCD, 0x05, 0x00, // 014B: MVI A,8EH ; NEG (A=72H)
     0x3E, 0x8E, 0xED, 0x44, // 014F: MOV E,A ; MVI C,2 ; CALL 5 -> print 'r'
     0x5F, 0x0E, 0x02, 0xCD, 0x05, 0x00, // 0155: MVI C,0 ; CALL 5 -> halt
@@ -61,7 +64,7 @@ const PROG: &[u8] = &[
 ];
 
 /// The exact BDOS text correct execution prints (see the module comment).
-const EXPECTED: &[u8] = b"Y.....LDIR OKEXX WORKS1r";
+const EXPECTED: &[u8] = b"Y.....LDIR OKEXX WORKS2r";
 
 #[test]
 fn z80_mini_prints_exact_expected_text() {

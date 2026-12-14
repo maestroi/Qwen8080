@@ -194,15 +194,23 @@ fn ld_r_ixd_and_ixd_r_all_registers() {
         };
         assert_eq!(got, val, "LD {r}-reg,(IX+5)");
     }
-    // The 0x26/0x2E H/L forms.
-    let mut setup = poke(DATA + 5, 0xAB);
-    setup.extend_from_slice(&[0xDD, 0x21, 0x00, 0x20, 0xDD, 0x26, 0x05]);
-    let (cpu, _) = run_cpu(&setup, &[]);
-    assert_eq!(cpu.h(), 0xAB, "LD H,(IX+5) via DD 26");
-    let mut setup = poke(DATA + 5, 0xCD);
-    setup.extend_from_slice(&[0xDD, 0x21, 0x00, 0x20, 0xDD, 0x2E, 0x05]);
-    let (cpu, _) = run_cpu(&setup, &[]);
-    assert_eq!(cpu.l(), 0xCD, "LD L,(IX+5) via DD 2E");
+    // The 0x26/0x2E forms: LD IXH/IXL,n — immediate stores into the
+    // index halves with NO displacement byte (the fixture's hardware;
+    // pinned by the ROM's 'ld <ixh,ixl,iyh,iyl>,nn' group).
+    let mut setup = poke(DATA, 0x00);
+    setup.extend_from_slice(&[0xDD, 0x21, 0x00, 0x20]); // LD IX,DATA
+    setup.extend_from_slice(&[0xDD, 0x26, 0xAB]); // LD IXH,ABh
+    setup.extend_from_slice(&[0xF5, 0xDD, 0xE3]); // PUSH PSW; PUSH IX
+    let (_cpu, mut bus) = run_cpu(&setup, &[]);
+    assert_eq!(bus.read(F2), 0x00, "DD 26: IX low kept");
+    assert_eq!(bus.read(F2 + 1), 0xAB, "DD 26: IXH = n");
+    let mut setup = poke(DATA, 0x00);
+    setup.extend_from_slice(&[0xDD, 0x21, 0x00, 0x20]); // LD IX,DATA
+    setup.extend_from_slice(&[0xDD, 0x2E, 0xCD]); // LD IXL,CDh
+    setup.extend_from_slice(&[0xF5, 0xDD, 0xE3]); // PUSH PSW; PUSH IX
+    let (_cpu, mut bus) = run_cpu(&setup, &[]);
+    assert_eq!(bus.read(F2), 0xCD, "DD 2E: IXL = n");
+    assert_eq!(bus.read(F2 + 1), 0x20, "DD 2E: IX high kept");
 
     // LD (ix+d),r: each source lands at DATA+5 (r=6 is HALT, not indexed).
     for r in [0u8, 1, 2, 3, 4, 5, 7] {
@@ -222,9 +230,10 @@ fn ld_r_ixd_and_ixd_r_all_registers() {
     assert_eq!(cpu.b(), 0xEF, "LD B,(IX-8) with negative displacement");
 }
 
-/// ALU A,(ix+d) for all eight classes — the 8080 ALU flag rules on the
-/// indexed operand, including the carry-in of ADC/SBC and a negative
-/// displacement.
+/// ALU A,(ix+d) for all eight classes — the ALU flag rules on the
+/// indexed operand (H = the bit-3 borrow of the subtract, as the
+/// fixture's hardware does, pinned by the ROM's alu8x group), including
+/// the carry-in of ADC/SBC and a negative displacement.
 #[test]
 fn alu_a_ixd_all_classes() {
     // (preset, a, mem, opcode, disp, expected A, expected masked flags)
@@ -254,8 +263,8 @@ fn alu_a_ixd_all_classes() {
             0x96,
             0,
             0xF0,
-            f(true, false, true, false, true),
-        ), // SUB
+            f(true, false, false, false, true),
+        ), // SUB: 0-0 no bit-3 borrow
         (
             p2(),
             0x10,
@@ -263,8 +272,8 @@ fn alu_a_ixd_all_classes() {
             0x9E,
             0,
             0xEF,
-            f(true, false, false, false, true),
-        ), // SBC, C-in 1
+            f(true, false, true, false, true),
+        ), // SBC, C-in 1: 0 < 0+1 borrows
         (
             p1(),
             0xF0,
@@ -299,8 +308,8 @@ fn alu_a_ixd_all_classes() {
             0xBE,
             0,
             0x20,
-            f(false, true, true, false, false),
-        ), // CP
+            f(false, true, false, false, false),
+        ), // CP: equal nibbles, no borrow
         (
             p3(),
             0x80,

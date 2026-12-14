@@ -62,24 +62,26 @@ fn push_psw() -> Vec<u8> {
 /// S Z F5 H F3 P/V N C.
 #[test]
 fn n_flag_subtraction_sets_bit1() {
-    // SUB: 5-3 = 2, no borrow (H=1), N=1, no overflow.
+    // SUB: 5-3 = 2, no borrow (H=0), N=1, no overflow.
     let (cpu, mut bus) = run_cpu(&[], &[0x3E, 0x05, 0xD6, 0x03], &push_psw());
     assert_eq!(cpu.a(), 2);
-    assert_eq!(bus.read(F1), 0x12, "SUB 5-3 flags");
+    assert_eq!(bus.read(F1), 0x02, "SUB 5-3 flags");
     // SBC: 5-3-1 = 1 after SCF, no borrow, N=1.
     let (_, mut bus) = run_cpu(&[], &[0x3E, 0x05, 0x37, 0xDE, 0x03], &push_psw());
-    assert_eq!(bus.read(F1), 0x12, "SBC 5-3-1 flags");
-    // CP: 5-0A = FB: borrow (C=1), H=0, N=1, no overflow (both operands
-    // positive); F3 comes from the OPERAND 0A (bit 3), not the result FB.
+    assert_eq!(bus.read(F1), 0x02, "SBC 5-3-1 flags");
+    // CP: 5-0A = FB: borrow (C=1), H=1 (5 < 0A bit-3), N=1, no overflow
+    // (both operands positive); F3 comes from the OPERAND 0A (bit 3),
+    // not the result FB.
     let (_, mut bus) = run_cpu(&[], &[0x3E, 0x05, 0xFE, 0x0A], &push_psw());
-    assert_eq!(bus.read(F1), 0x8B, "CP 5 vs 0A flags");
+    assert_eq!(bus.read(F1), 0x9B, "CP 5 vs 0A flags");
     // NEG: 0-1 = FF: H=1, C=1, N=1, P/V=0 (only 80h overflows).
     let (_, mut bus) = run_cpu(&[], &[0x3E, 0x01, 0xED, 0x44], &push_psw());
     assert_eq!(bus.read(F1), 0xBB, "NEG 1 flags");
-    // CPI: A=5 vs (HL)=5, BC=2 -> P/V=1, Z=1, H=1, C=0, N=1.
+    // CPI: A=5 vs (HL)=5, BC=2 -> P/V=1, Z=1, H=0 (no borrow on the
+    // match), C=0, N=1.
     let setup = [poke(DATA, 5), lxi(0, 2)].concat();
     let (_, mut bus) = run_cpu(&setup, &[0xED, 0xA1], &push_psw());
-    assert_eq!(bus.read(F1), 0x56, "CPI flags");
+    assert_eq!(bus.read(F1), 0x46, "CPI flags");
     // ADD/ADC/logic clear N: 5+3 = 8 (F3=1 from the result's bit 3).
     let (_, mut bus) = run_cpu(&[], &[0x3E, 0x05, 0xC6, 0x03], &push_psw());
     assert_eq!(bus.read(F1), 0x08, "ADD flags, N=0");
@@ -99,9 +101,10 @@ fn pv_overflow_after_arithmetic() {
     // 7F+1 = 80: overflow (P/V=1), parity would say 0. H=1 (nibble carry).
     let (_, mut bus) = run_cpu(&[], &[0x3E, 0x7F, 0xC6, 0x01], &push_psw());
     assert_eq!(bus.read(F1), 0x94, "ADD 7F+1 overflow");
-    // 80-1 = 7F: overflow (signs differ, result sign flips), parity odd.
+    // 80-1 = 7F: overflow (signs differ, result sign flips), H=1 (bit-3
+    // borrow 0 < 1), N=1.
     let (_, mut bus) = run_cpu(&[], &[0x3E, 0x80, 0xD6, 0x01], &push_psw());
-    assert_eq!(bus.read(F1), 0x2E, "SUB 80-1 overflow");
+    assert_eq!(bus.read(F1), 0x3E, "SUB 80-1 overflow");
     // INC 7F -> 80: P/V=1, N=0, H=1; DEC 80 -> 7F: P/V=1, N=1, H=1 (borrow).
     let (_, mut bus) = run_cpu(&[], &[0x3E, 0x7F, 0x3C], &push_psw());
     assert_eq!(bus.read(F1), 0x94, "INC 7F overflow");
@@ -126,9 +129,11 @@ fn pv_parity_after_logic() {
     // 30 OR 0C = 3C: parity even -> P/V=1, F3/F5 from the result.
     let (_, mut bus) = run_cpu(&[], &[0x3E, 0x30, 0xF6, 0x0C], &push_psw());
     assert_eq!(bus.read(F1), 0x2C, "OR 30|0C parity");
-    // RLD: A=00, (HL)=09 -> A stays 00: Z=1, P/V=parity(0)=1, H=0, N=0.
-    let (_, mut bus) = run_cpu(&poke(DATA, 0x09), &[0x3E, 0x00, 0xED, 0x67], &push_psw());
-    assert_eq!(bus.read(F1), 0x44, "RLD flags, N=0");
+    // The fixture hardware swaps RLD/RRD: ED 67 is the RRD op — A=00,
+    // (HL)=09 -> A=09: Z=0, P/V=parity(09)=1, H=0, N=0, F3=1.
+    let (cpu, mut bus) = run_cpu(&poke(DATA, 0x09), &[0x3E, 0x00, 0xED, 0x67], &push_psw());
+    assert_eq!(cpu.a(), 0x09, "ED 67 is the RRD op on this machine");
+    assert_eq!(bus.read(F1), 0x0C, "RRD flags, N=0");
 }
 
 /// Z80 mode: bits 3 and 5 of the flag byte copy bits 3 and 5 of the
@@ -144,9 +149,9 @@ fn f3_f5_copy_result_bits() {
     // 20+00 = 20: only bit 5.
     let (_, mut bus) = run_cpu(&[], &[0x3E, 0x20, 0xC6, 0x00], &push_psw());
     assert_eq!(bus.read(F1), 0x20, "result 20: F3=0, F5=1");
-    // SUB 29-00 = 29: N=1 and H=1 (no borrow) on top of F3=F5=1.
+    // SUB 29-00 = 29: N=1, no bit-3 borrow -> H=0, F3=F5=1 from the result.
     let (_, mut bus) = run_cpu(&[], &[0x3E, 0x29, 0xD6, 0x00], &push_psw());
-    assert_eq!(bus.read(F1), 0x3A, "SUB result 29: F3=F5=1, N=1");
+    assert_eq!(bus.read(F1), 0x2A, "SUB result 29: F3=F5=1, N=1, H=0");
 }
 
 /// Z80 DAA follows N (the CPCWiki Effect column); the 8080 DAA does not.
@@ -157,11 +162,12 @@ fn daa_uses_n() {
     let (cpu, mut bus) = run_cpu(&[], &[0x3E, 0x0A, 0xC6, 0x06, 0x27], &push_psw());
     assert_eq!(cpu.a(), 0x16, "DAA after add: 10+6");
     assert_eq!(bus.read(F1), 0x00, "DAA after add flags");
-    // N=1, A=10, H=1 (SUB 6 from 16): subtract 6 -> 0A, H := 1 XOR 0 = 1,
-    // P/V = parity(0A) = 1, F3 = 1 (0A bit 3), N stays 1.
+    // N=1, A=16 (SUB 6 from 16: 6-6 borrows nothing, H=0): no correction —
+    // low nibble 0, A <= 99 — A stays 16, H := A.4 XOR tmp.4 = 1 XOR 1 = 0,
+    // P/V = parity(16) = 0, N stays 1.
     let (cpu, mut bus) = run_cpu(&[], &[0x3E, 0x16, 0xD6, 0x06, 0x27], &push_psw());
-    assert_eq!(cpu.a(), 0x0A, "DAA after sub: 10-6");
-    assert_eq!(bus.read(F1), 0x1E, "DAA after sub flags");
+    assert_eq!(cpu.a(), 0x10, "DAA after sub: 16-6, no correction");
+    assert_eq!(bus.read(F1), 0x02, "DAA after sub flags");
     // N=0, A=9A, C=0: nibble A>9 -> +6 -> A0; A>99 -> +60 -> 00 (wrap),
     // C := 1, H := A.4(1) XOR 0 = 1, Z=1, P/V = parity(0) = 1.
     let (cpu, mut bus) = run_cpu(&[], &[0x3E, 0x9A, 0x27], &push_psw());

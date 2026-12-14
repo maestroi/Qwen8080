@@ -172,38 +172,40 @@ fn neg_rewrites_every_flag() {
     }
 }
 
-/// RLD/RRD: CPCWiki's formulas — RLD: (HL) <- ((HL)&0x0F)<<4 | A&0x0F,
-/// A <- (A&0xF0) | (HL>>4); RRD: (HL) <- (HL>>4) | (A&0x0F)<<4,
-/// A <- (A&0xF0) | (HL&0x0F). Flags: S/Z/P from the new A, H=0, C
-/// untouched.
+/// RLD/RRD: the fixture ZEXDOC's hardware swaps the two data ops — ED 67
+/// performs the RRD rotation ((HL) <- (HL>>4) | A&0x0F<<4, A <- A&0xF0 |
+/// HL&0x0F) and ED 6F the RLD one ((HL) <- HL&0x0F<<4 | A&0x0F,
+/// A <- A&0xF0 | HL>>4); pinned by the fixture ROM's rld group CRC
+/// 955ba326. Flags: S/Z/P from the new A, H=0, C untouched.
 #[test]
 fn rld_rrd_nibbles_and_flags() {
-    // RLD: A=34h, (HL)=12h -> A=31h, (HL)=24h; new A has 3 bits (P=0),
-    // C kept from P1.
+    // ED 67 (RRD op): A=34h, (HL)=12h -> A=32h, (HL)=41h; new A has 3
+    // bits (P=0), C kept from P1.
     let mut setup = p1();
     setup.extend_from_slice(&poke(DATA, 0x12));
     setup.extend_from_slice(&mvi(7, 0x34));
     let (cpu, mut bus) = run_cpu(&setup, &[0xED, 0x67], &push_psw());
-    assert_eq!(cpu.a(), 0x31, "RLD new A");
-    assert_eq!(bus.read(DATA), 0x24, "RLD new (HL)");
-    assert_eq!(bus.read(F1) & F_MASK, 0x01, "RLD flags (P=0, C kept)");
-    // RRD: A=34h, (HL)=12h -> A=32h, (HL)=41h; new A has 3 bits (P=0).
+    assert_eq!(cpu.a(), 0x32, "ED 67 new A");
+    assert_eq!(bus.read(DATA), 0x41, "ED 67 new (HL)");
+    assert_eq!(bus.read(F1) & F_MASK, 0x01, "ED 67 flags (P=0, C kept)");
+    // ED 6F (RLD op): A=34h, (HL)=12h -> A=31h, (HL)=24h; new A has 3
+    // bits (P=0).
     let mut setup = p1();
     setup.extend_from_slice(&poke(DATA, 0x12));
     setup.extend_from_slice(&mvi(7, 0x34));
     let (cpu, mut bus) = run_cpu(&setup, &[0xED, 0x6F], &push_psw());
-    assert_eq!(cpu.a(), 0x32, "RRD new A");
-    assert_eq!(bus.read(DATA), 0x41, "RRD new (HL)");
-    assert_eq!(bus.read(F1) & F_MASK, 0x01, "RRD flags (P=0, C kept)");
-    // RRD edge: A=F0h, (HL)=0Fh -> A=FFh (S=1, P=1), (HL)=00h; P3 keeps
-    // C=0.
+    assert_eq!(cpu.a(), 0x31, "ED 6F new A");
+    assert_eq!(bus.read(DATA), 0x24, "ED 6F new (HL)");
+    assert_eq!(bus.read(F1) & F_MASK, 0x01, "ED 6F flags (P=0, C kept)");
+    // ED 6F edge: A=F0h, (HL)=0Fh -> A=F0h, (HL)=F0h (S=1, P=1: four
+    // bits); P3 keeps C=0.
     let mut setup = p3();
     setup.extend_from_slice(&poke(DATA, 0x0F));
     setup.extend_from_slice(&mvi(7, 0xF0));
     let (cpu, mut bus) = run_cpu(&setup, &[0xED, 0x6F], &push_psw());
-    assert_eq!(cpu.a(), 0xFF, "RRD edge new A");
-    assert_eq!(bus.read(DATA), 0x00, "RRD edge new (HL)");
-    assert_eq!(bus.read(F1) & F_MASK, 0x84, "RRD edge flags (S,P)");
+    assert_eq!(cpu.a(), 0xF0, "ED 6F edge new A");
+    assert_eq!(bus.read(DATA), 0xF0, "ED 6F edge new (HL)");
+    assert_eq!(bus.read(F1) & F_MASK, 0x84, "ED 6F edge flags (S,P)");
 }
 
 /// LD I,A / LD A,I (ED 47/57) and LD R,A / LD A,R (ED 4F/5F): the store
@@ -529,12 +531,14 @@ fn ldi_ldd_block_moves() {
     assert_eq!(bus.read(F1) & F_MASK, 0x00, "LDDR flags (P3, P/V=0)");
 }
 
-/// CPI/CPD (+ CPIR/CPDR): tmp = A-(HL) sets S/Z/H (the core's no-borrow
-/// AC model, as for the 8080 CMP), N=1 (hardwired), P/V = BC != 0 after
-/// the decrement, C untouched; HL steps, BC decrements, A unchanged. The
+/// CPI/CPD (+ CPIR/CPDR): tmp = A-(HL) sets S/Z; H = the bit-3 borrow of
+/// that subtract (the fixture ZEXDOC's hardware rule, pinned by the cpi1/
+/// cpd1 group CRCs passing on the fixture ROM — not the 8080-style
+/// no-borrow AC model), N=1 (hardwired), P/V = BC != 0 after the
+/// decrement, C untouched; HL steps, BC decrements, A unchanged. The
 /// repeats stop early on a match (Z) or BC=0. Match cases: 5A-5A = 00 ->
-/// Z=1, H=1 (no borrow, equal nibbles), S=0; mismatch 10-11 = FF ->
-/// S=1, H=0 (borrow), Z=0.
+/// Z=1, H=0 (no borrow, equal nibbles), S=0; mismatch 10-11 = FF ->
+/// S=1, H=1 (bit-3 borrow 0 < 1), Z=0.
 #[test]
 fn cpi_cpd_compare_and_repeat() {
     let seed4 = || {
@@ -544,7 +548,7 @@ fn cpi_cpd_compare_and_repeat() {
         s.extend_from_slice(&poke(DATA + 3, 0x99));
         s
     };
-    // CPI match: P1 -> Z,H,P/V,C = 0x55.
+    // CPI match: P1 -> Z,P/V,C = 0x45 (H=0: no borrow on a match).
     let mut setup = p1();
     setup.extend_from_slice(&poke(DATA, 0x5A));
     setup.extend_from_slice(&mvi(7, 0x5A));
@@ -558,8 +562,8 @@ fn cpi_cpd_compare_and_repeat() {
         "CPI HL++"
     );
     assert_eq!(((cpu.b() as u16) << 8) | cpu.c() as u16, 3, "CPI BC--");
-    assert_eq!(bus.read(F1) & F_MASK, 0x55, "CPI match flags");
-    // CPI mismatch (0x10 vs 0x11 = FFh): P3 -> S=1, H=0 (borrow),
+    assert_eq!(bus.read(F1) & F_MASK, 0x45, "CPI match flags");
+    // CPI mismatch (0x10 vs 0x11 = FFh): P3 -> S=1, H=1 (bit-3 borrow),
     // P/V=1, C=0 kept.
     let mut setup = p3();
     setup.extend_from_slice(&seed4());
@@ -567,8 +571,8 @@ fn cpi_cpd_compare_and_repeat() {
     setup.extend_from_slice(&lxi(2, DATA));
     setup.extend_from_slice(&lxi(0, 4));
     let (_, mut bus) = run_cpu(&setup, &[0xED, 0xA1], &push_psw());
-    assert_eq!(bus.read(F1) & F_MASK, 0x84, "CPI mismatch flags");
-    // CPD match backwards: P1 -> 0x55, HL--.
+    assert_eq!(bus.read(F1) & F_MASK, 0x94, "CPI mismatch flags");
+    // CPD match backwards: P1 -> 0x45, HL--.
     let mut setup = p1();
     setup.extend_from_slice(&poke(DATA, 0x5A));
     setup.extend_from_slice(&mvi(7, 0x5A));
@@ -580,9 +584,9 @@ fn cpi_cpd_compare_and_repeat() {
         DATA - 1,
         "CPD HL--"
     );
-    assert_eq!(bus.read(F1) & F_MASK, 0x55, "CPD match flags");
+    assert_eq!(bus.read(F1) & F_MASK, 0x45, "CPD match flags");
     // CPIR: match at DATA+2 — the matching pass still steps HL and
-    // decrements BC before the stop, so HL=DATA+3, BC=1; P1 -> 0x55.
+    // decrements BC before the stop, so HL=DATA+3, BC=1; P1 -> 0x45.
     let mut setup = p1();
     setup.extend_from_slice(&seed4());
     setup.extend_from_slice(&mvi(7, 0x5A));
@@ -595,9 +599,9 @@ fn cpi_cpd_compare_and_repeat() {
         "CPIR stopped"
     );
     assert_eq!(((cpu.b() as u16) << 8) | cpu.c() as u16, 1, "CPIR BC");
-    assert_eq!(bus.read(F1) & F_MASK, 0x55, "CPIR match flags");
+    assert_eq!(bus.read(F1) & F_MASK, 0x45, "CPIR match flags");
     // CPDR: scan back from DATA+3, match at DATA+2 -> HL=DATA+1, BC=2
-    // (same rule); P3 -> 0x54 (C=0 kept).
+    // (same rule); P3 -> 0x44 (C=0 kept, H=0 on the match).
     let mut setup = p3();
     setup.extend_from_slice(&seed4());
     setup.extend_from_slice(&mvi(7, 0x5A));
@@ -610,7 +614,7 @@ fn cpi_cpd_compare_and_repeat() {
         "CPDR stopped"
     );
     assert_eq!(((cpu.b() as u16) << 8) | cpu.c() as u16, 2, "CPDR BC");
-    assert_eq!(bus.read(F1) & F_MASK, 0x54, "CPDR match flags (C=0 kept)");
+    assert_eq!(bus.read(F1) & F_MASK, 0x44, "CPDR match flags (C=0 kept)");
 }
 
 /// INI/IND (+ INIR/INDR): the port byte goes to (HL), HL steps, B
