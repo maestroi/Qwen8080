@@ -20,7 +20,7 @@ session works on its item until that check passes and may take several sessions.
 
 ## 3. MVP — real Z80 programs run in the terminal (ACCEPTANCE M2–M3, reached through the rungs M3–M7)
 
-- [ ] M2 The default 8080 is untouched (ACCEPTANCE M2): under the default, `i8080 cpm TST8080.COM` still prints `CPU IS OPERATIONAL`, `8080EXM` still ends every group passing with `Tests complete`, and the assembler, the game and every existing check (verify.sh, checks/) still pass. (check: ./checks/z02.sh)
+- [x] M2 The default 8080 is untouched (ACCEPTANCE M2): under the default, `i8080 cpm TST8080.COM` still prints `CPU IS OPERATIONAL`, `8080EXM` still ends every group passing with `Tests complete`, and the assembler, the game and every existing check (verify.sh, checks/) still pass. (check: ./checks/z02.sh)
 
 - [ ] M3 The smallest Z80 program runs — the fewest-instruction ground truth: a hand-written Z80 program of a couple dozen instructions using `EX AF,AF'`, `EXX`, `JR`/`DJNZ`, one `LDIR`, `RLD` and one ED instruction, embedded as machine code in the new i8080-core/tests/z80_mini.rs, loaded at 0100h and run through run_cpm on the Z80 core, prints its exact expected BDOS text; the test is written first and seen red for a real reason, never a compile error. (check: cargo test -p i8080-core --test z80_mini)
 
