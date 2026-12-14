@@ -8,6 +8,27 @@ The release workflow (`.github/workflows/release.yml`) uses the `## [x.y.z]`
 section matching the pushed `v*` tag as the GitHub Release notes; the tag must
 match the version in `Cargo.toml`.
 
+## [0.3.0] - 2026-12-14
+
+### Added
+
+- The done state (GOAL "Done means"): CI on every push and pull request now
+  also downloads ZEXDOC.COM and ZEXALL.COM from their source URLs and runs
+  the GOAL outcomes 1–5 headless on `--cpu z80` — the Z80 quick runner
+  (banner `Z80 instruction exerciser`, 67 `OK`, `Tests complete`), both
+  exercisers from the `A>` prompt of a booted image, and the negative proof
+  that the default 8080 does not complete ZEXDOC. Outcome 1 (the 8080
+  unchanged: TST8080/8080EXM under `cpm` and from `A>`) stays proven by the
+  existing jobs.
+- README "Run on the Z80 (`--cpu z80`)" section: the quick runner, the boot
+  and headless forms, and where to download ZEXDOC/ZEXALL (the URLs, not
+  the files — GPL, never committed).
+
+### Changed
+
+- Version moves to 0.3.0; the release is tagged `v0.3.0` (the tag must match
+  Cargo.toml, and the GitHub Release notes are this section).
+
 ## [0.2.0] - 2026-12-13
 
 ### Added
