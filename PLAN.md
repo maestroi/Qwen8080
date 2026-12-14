@@ -34,7 +34,6 @@ session works on its item until that check passes and may take several sessions.
 
 
 
-- [x] fix: the boot console owns the screen: on entry clear the terminal and home the cursor so the sign-on starts at row 1 with no old text above it, and on exit leave the terminal exactly as it was (check: cd /tmp/opencode && /home/openloop/openloop-projects/qwen8080/target/release/i8080 mkdisk --force fixchk.img && printf 'wait 60s A>\nscreen /tmp/opencode/fixscr.txt\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 --timeout 60s -- /home/openloop/openloop-projects/qwen8080/target/release/i8080 boot fixchk.img && head -1 /tmp/opencode/fixscr.txt | grep -q '64K CP/M')
 - [x] [ux] re-check: after the fix, boot --cpu z80 in a real terminal (openloop play, screen full of old text): row 1 is the sign-on, no old text above it, rows start in column 0, ZEXDOC still runs at A> and returns, Ctrl-C warm-boots, Ctrl-] leaves the terminal exactly as it was.
 
 - [x] M9 Interrupts as UM0080 describes, proven by unit tests (CP/M raises none; a later machine on this core — a Sega Master System — needs mode 1 and NMI): a maskable interrupt in IM 0/1/2 accepted when enabled (the DI/EI flip-flop, EI deferred one instruction), the non-maskable interrupt to 0066h, and I/R register behavior — new i8080-core/tests/z80_int.rs. (check: cargo test -p i8080-core --test z80_int)
