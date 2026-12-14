@@ -1,8 +1,9 @@
 # Plan — Z80 CPU for the i8080 emulator (quick runner + CP/M machine)
 
 Plan order: walking skeleton (M1), early increments ([checks], [devops]), MVP — a real
-program runs on the Z80 (M2–M8), deepen correctness and completeness (M9–M13), polish and
-exact conformance (M14), release play last (M15). Item labels follow plan order; M1 is the
+program runs on the Z80 (M2–M8), deepen correctness and completeness (M10–M13, then the
+interrupt core M9), polish and exact conformance (M14), release play last (M15). Item labels
+follow plan order; M1 is the
 first item a session works on. The walking skeleton and the MVP are ACCEPTANCE.md's first
 milestones (M1 and M2–M3), not work before them. Each `- [ ]` item is one milestone a
 person can see or run, with the one shell command that proves it in `(check: ...)`; a
@@ -28,14 +29,13 @@ session works on its item until that check passes and may take several sessions.
 
 - [x] M7 Z80 flag semantics and the undocumented duplicates: flag bit 1 N set by subtraction (and used by DAA after a subtraction as well as an addition), P/V as overflow after arithmetic vs parity after logic, bits 3 and 5 copying result bits (Young's paper), and the opcodes that are 8080 duplicates (08, 10, 18, 20, 28, 30, 38, CB, DD, ED, FD) executing as Z80 instructions — asserted in the new i8080-core/tests/z80_undoc.rs; in 8080 mode nothing changes. (check: cargo test -p i8080-core --test z80_undoc)
 
-- [ ] regression [z01]: check `./checks/z01.sh` passed at 969e6d3 but fails since 0f8f183 "Y result bits) + 8080-duplicate opcodes; 8080 mode unchanged; fix M6 PUSH IX gap". Read `git show 0f8f183`, find why that change broke it and fix it without losing what that change added. (verify: `./checks/z01.sh` exits 0)
+- [ ] fix: z01 — sub-test 3 (`cpm --cpu z80 fixtures/TST8080.COM` last line) fails since 0f8f183 (M7) with `CPU HAS FAILED!    ERROR EXIT=01FB`, want `CPU IS OPERATIONAL`. Ruled (DIRECTION): not a product regression — TST8080 is an 8080 diagnostic that branches on parity-after-arithmetic P/V, which GOAL.md L20 says a Z80 must not do; the golden was recorded at M1 when the Z80 was still the 8080 step loop, and M7's QA pinned the divergence in i8080-cli/tests/m1_cpu_flag.rs. Correct the check's reference comparison to what GOAL.md actually requires: `--help` names `--cpu` with both values, `cpm --cpu ppc` is exactly one line naming both values with rc 1, the default 8080 still ends `CPU IS OPERATIONAL` (GOAL outcome 1), and `--cpu z80` reaches the core and runs TST8080 to its own verdict (not a stub). (check: ./checks/z01.sh)
+
 - [ ] M8 ZEXDOC passes end to end (ACCEPTANCE M3): `i8080 cpm --cpu z80 ZEXDOC.COM` prints the banner `Z80 instruction exerciser`, then all 67 group-name lines dot-padded ending `  OK`, then `Tests complete`; no line shows `ERROR **** crc expected:`. (check: ./checks/z03.sh)
 
 - [ ] [ux] First real use: a tester, blind to the author's notes (reading only GOAL.md, README.md, --help and program output first), fetches ZEXDOC.COM from its REFERENCES.md URL, runs `i8080 cpm --cpu z80 fixtures/ZEXDOC.COM` in a real terminal like a person — watches the banner, the 67 dot-padded OK lines, `Tests complete`, the host speed with no waiting, and that the default 8080 path still behaves as today — judges the experience a person expects from a CPU exerciser in a terminal and reports; the report is the headed `## ux/reports/z80-quick.md` section inside NOTES.md (the ux write scope cannot create files under ux/). (check: grep -q '^## ux/reports/z80-quick.md' NOTES.md)
 
-## 4. Deepen correctness and completeness (ACCEPTANCE M4–M7, plus the interrupt core)
-
-- [ ] M9 Interrupts as UM0080 describes, proven by unit tests (CP/M raises none; a later machine on this core — a Sega Master System — needs mode 1 and NMI): a maskable interrupt in IM 0/1/2 accepted when enabled (the DI/EI flip-flop, EI deferred one instruction), the non-maskable interrupt to 0066h, and I/R register behavior — new i8080-core/tests/z80_int.rs. (check: cargo test -p i8080-core --test z80_int)
+## 4. Deepen correctness and completeness (ACCEPTANCE M4–M7; the interrupt core M9 follows them — it serves no CP/M outcome, GOAL non-goals)
 
 - [ ] M10 ZEXALL passes (ACCEPTANCE M4): `i8080 cpm --cpu z80 ZEXALL.COM` gives the same screen as M8 — all 67 lines `OK`, then `Tests complete` — with ZEXALL checking all eight flag bits (mask FFh). (check: ./checks/z04.sh)
 
@@ -46,6 +46,8 @@ session works on its item until that check passes and may take several sessions.
 - [ ] M13 Headless proof of M11 (ACCEPTANCE M7): `i8080 boot --cpu z80 --headless --keys keys.txt cpm.img` prints the console output with no terminal — the same ZEXDOC and ZEXALL screens as M11, ending back at `A>`. (check: ./checks/z07.sh)
 
 - [ ] [ux] The A> prompt like a person: a fresh tester, blind to the author's notes, runs `i8080 mkdisk`, `i8080 disk put cpm.img ZEXDOC.COM ZEXALL.COM` and `i8080 boot --cpu z80 cpm.img` in a real terminal over SSH, types `ZEXDOC` and `ZEXALL` at `A>` paced one key at a time the way a person types, sees both exerciser screens and the return to `A>`, warm-boots with Ctrl-C and quits with Ctrl-] leaving the terminal exactly as it was — judges the experience a person expects from CP/M on a terminal and reports; the report is the headed `## ux/reports/z80-prompt.md` section inside NOTES.md. (check: grep -q '^## ux/reports/z80-prompt.md' NOTES.md)
+
+- [ ] M9 Interrupts as UM0080 describes, proven by unit tests (CP/M raises none; a later machine on this core — a Sega Master System — needs mode 1 and NMI): a maskable interrupt in IM 0/1/2 accepted when enabled (the DI/EI flip-flop, EI deferred one instruction), the non-maskable interrupt to 0066h, and I/R register behavior — new i8080-core/tests/z80_int.rs. (check: cargo test -p i8080-core --test z80_int)
 
 ## 5. Polish and exact conformance (ACCEPTANCE M8)
 
