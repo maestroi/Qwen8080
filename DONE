@@ -1,0 +1,14 @@
+DONE — Z80 goal complete; every GOAL success criterion and ACCEPTANCE milestone verified by fresh runs on 2026-12-14 (this planning session, each check run once):
+
+- ./verify.sh -> "verify: OK" rc 0 (build, tests, clippy, fmt; 8080 default untouched — outcome 1).
+- checks/z01.sh -> z01: PASS rc 0 (ACCEPTANCE M1/M2: --help names --cpu 8080|z80; one-line error + rc 1 on unknown value; default 8080 TST8080 "CPU IS OPERATIONAL"; --cpu z80 reaches the core).
+- checks/z02.sh -> z02: PASS rc 0 (assembler, game, 8080EXM — outcome 1).
+- checks/z03.sh -> z03: PASS rc 0 (ACCEPTANCE M3 / GOAL outcome 2: `i8080 cpm --cpu z80 ZEXDOC.COM` — banner, 67 "  OK", "Tests complete", zero "ERROR ****").
+- checks/z04.sh -> z04: PASS rc 0 (ACCEPTANCE M4 / GOAL outcome 3: ZEXALL same screen, FF-masked flags).
+- checks/z05.sh -> z05: PASS rc 0 (ACCEPTANCE M5 / GOAL outcome 4: tmux pty, boot --cpu z80, ZEXDOC and ZEXALL typed at A>, both screens + bare A> return).
+- checks/z06.sh -> z06: PASS rc 0 (ACCEPTANCE M6 / GOAL outcome 5: default 8080 ZEXDOC does not end all-pass).
+- checks/z07.sh -> z07: PASS rc 0 (ACCEPTANCE M7 / GOAL outcome 6: headless `boot --cpu z80 --keys` proof for both ROMs, 67 OK each).
+- checks/z08.sh -> z08: PASS rc 0 (ACCEPTANCE M8 / GOAL "Done means": CI z80-exercisers job downloads from REFERENCES URLs and runs outcomes 1–5 headless; README Z80 section; Cargo.toml 0.3.0).
+- M16 release clause: `gh release view v0.3.0 --json tagName,assets --jq '"\(.tagName) \([.assets[].name] | join(","))"' | grep -q 'v0.3.0.*i8080-linux-x86_64'` -> rc 0 (published v0.3.0 Release, linux x86_64 asset, CHANGELOG notes, tag == version).
+
+PLAN.md: no `- [!]` items; all milestones `[x]`. No unchecked increments remain.
