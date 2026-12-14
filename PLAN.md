@@ -37,7 +37,7 @@ session works on its item until that check passes and may take several sessions.
 
 - [x] M12 The 8080 stays an 8080 (ACCEPTANCE M6): `i8080 cpm ZEXDOC.COM` with no `--cpu z80` does NOT end with all 67 `OK` and `Tests complete`. (check: ./checks/z06.sh)
 
-- [ ] M13 Headless proof of M11 (ACCEPTANCE M7): `i8080 boot --cpu z80 --headless --keys keys.txt cpm.img` prints the console output with no terminal — the same ZEXDOC and ZEXALL screens as M11, ending back at `A>`. (check: ./checks/z07.sh)
+- [x] M13 Headless proof of M11 (ACCEPTANCE M7): `i8080 boot --cpu z80 --headless --keys keys.txt cpm.img` prints the console output with no terminal — the same ZEXDOC and ZEXALL screens as M11, ending back at `A>`. (check: ./checks/z07.sh)
 
 - [ ] [ux] The A> prompt like a person: a fresh tester, blind to the author's notes, runs `i8080 mkdisk`, `i8080 disk put cpm.img ZEXDOC.COM ZEXALL.COM` and `i8080 boot --cpu z80 cpm.img` in a real terminal over SSH, types `ZEXDOC` and `ZEXALL` at `A>` paced one key at a time the way a person types, sees both exerciser screens and the return to `A>`, warm-boots with Ctrl-C and quits with Ctrl-] leaving the terminal exactly as it was — judges the experience a person expects from CP/M on a terminal and reports; the report is the headed `## ux/reports/z80-prompt.md` section inside NOTES.md. (check: grep -q '^## ux/reports/z80-prompt.md' NOTES.md)
 
