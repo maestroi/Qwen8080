@@ -1,6 +1,6 @@
-M7 — Z80 flag semantics (N bit 1, P/V overflow-vs-parity, X/Y = result bits 3/5) and the 8080-duplicate opcodes executing as Z80 instructions, 8080 mode unchanged.
+fix: z01 — the check's reference comparison re-pointed at GOAL.md's real requirements (default 8080 ends `CPU IS OPERATIONAL`; `--cpu z80` reaches the core and runs TST8080 to its own `CPU HAS FAILED` verdict, no `CPU IS OPERATIONAL`); no product change.
 
-Command: cargo test -p i8080-core --test z80_undoc
-Output: test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Command: ./checks/z01.sh
+Output: z01: PASS (rc 0; evidence .git/openloop-evidence/z01.txt)
 
-Ground truth: CPCWiki Z80 table (Wayback, read as data); ./verify.sh -> verify: OK; workspace 72 test files ok; ZEXDOC ERROR groups 67 -> 12 (.git/openloop-evidence/).
+Probe (deliberately wrong product via $1 hook, stub wrapper rewriting --cpu z80 → --cpu 8080): z01: FAIL: TST8080 under --cpu z80 never reached its own verdict — last line is ' CPU IS OPERATIONAL' (rc 1). ./verify.sh -> verify: OK.
