@@ -127,9 +127,19 @@ pub struct BootBus {
     pub blocked: bool,
     /// CONsecutive console-idle reads: how many CONIN calls in a row hit the
     /// open bus (nothing buffered, no keys left). `blocked` is raised only at
-    /// two, so a bare-key flush (the guest ends a one-character line on the
-    /// first idle) is not mistaken for an idle prompt the run loop waits on.
+    /// two, so the first idle of a bare-key flush is not mistaken for an idle
+    /// prompt the run loop should wait on.
     consec_idle: u32,
+    /// The line after an <ENDFILE>-ended one: `zf_arm` is set when a ^Z was
+    /// passed and cleared by a line-ending key (<cr>/<lf>/^C) or by the flush
+    /// itself; `zf_pending` counts ordinary bytes passed while armed. On the
+    /// first console idle with a buffered line, the bus answers the <cr> the
+    /// user's Enter would have sent — so ED's bare `E` (GOAL 6: "type a line,
+    /// Ctrl-Z, then `E` to save") saves and exits, while the guest's fn-10
+    /// line still ends only on a real CR (T3: paced typing without a ^Z never
+    /// arms, so every key keeps waiting for its <cr>).
+    zf_arm: bool,
+    zf_pending: u32,
     pub quit: bool,
 }
 
@@ -157,6 +167,8 @@ impl BootBus {
             idle_hit: false,
             blocked: false,
             consec_idle: 0,
+            zf_arm: false,
+            zf_pending: 0,
             quit: false,
         })
     }
@@ -186,6 +198,7 @@ impl BootBus {
     pub fn push_input(&mut self, bytes: &[u8]) {
         self.input.extend(bytes.iter().copied());
         self.consec_idle = 0;
+        self.note_input(bytes);
         // A Backspace (Ctrl-H) marks the session as editing (the guest must
         // not see console idle until the line is done); a line-ending key
         // (<cr>, <lf>, ^Z, Ctrl-C warm boot) clears it.
@@ -198,6 +211,29 @@ impl BootBus {
             || bytes.contains(&0x03)
         {
             self.editing = false;
+        }
+    }
+
+    /// Track the <ENDFILE> arm state of every byte passed (the tty path and
+    /// the headless schedule feed both count): ^Z arms, a line-ending key
+    /// disarms, ordinary bytes while armed buffer a line to flush.
+    fn note_input(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            match b {
+                0x1A => {
+                    self.zf_arm = true;
+                    self.zf_pending = 0;
+                }
+                0x0D | 0x0A | 0x03 => {
+                    self.zf_arm = false;
+                    self.zf_pending = 0;
+                }
+                _ => {
+                    if self.zf_arm {
+                        self.zf_pending += 1;
+                    }
+                }
+            }
         }
     }
 
@@ -250,10 +286,12 @@ impl Bus for BootBus {
         match port {
             P_CIN => {
                 if self.input.is_empty() && self.ki < self.keys.len() {
-                    let (delay, bytes) = &self.keys[self.ki];
+                    let delay = self.keys[self.ki].0;
+                    let bytes = self.keys[self.ki].1.clone();
                     self.ki += 1;
-                    std::thread::sleep(std::time::Duration::from_millis(*delay));
+                    std::thread::sleep(std::time::Duration::from_millis(delay));
                     self.input.extend(bytes.iter().copied());
+                    self.note_input(&bytes);
                 }
                 match self.input.pop_front() {
                     Some(c) => {
@@ -261,19 +299,30 @@ impl Bus for BootBus {
                         c
                     }
                     None => {
-                        // Nothing buffered: answer the open bus (0FFh), NOT
-                        // 00h. The open bus is not a character: BDOS treats it
-                        // as console-idle — fn 10's readn0 ends a one-character
-                        // open line (a bare command character then needs no
-                        // <cr>), fn 1's conech waits for a real one. `blocked`
-                        // is raised only at two consecutive idles, so a bare-key
-                        // flush is not mistaken for an idle prompt the run loop
-                        // should wait on. While the session is editing, step()
-                        // rolls this CONIN back — the open bus is never seen.
-                        self.idle_hit = true;
-                        self.consec_idle += 1;
-                        self.blocked = self.consec_idle >= 2;
-                        0xFF
+                        // Nothing buffered. The line after an <ENDFILE>-ended
+                        // one with characters passed since flushes on this
+                        // idle: answer the <cr> the user's Enter would have
+                        // sent (ED's bare `E` saves — GOAL 6), one-shot, and
+                        // never while editing (the T2/Backspace withholding).
+                        // Otherwise the open bus (0FFh, NOT 00h): BDOS treats
+                        // it as console-idle — fn 10's readn0 keeps waiting
+                        // (T3: a line ends only on a real CR/^Z/^C), fn 1's
+                        // conech waits for a real one. `blocked` is raised
+                        // only at two consecutive idles, so the flush is not
+                        // mistaken for an idle prompt the run loop should
+                        // wait on. While the session is editing, step() rolls
+                        // this CONIN back — the open bus is never seen.
+                        if self.zf_arm && self.zf_pending > 0 && !self.editing {
+                            self.zf_arm = false;
+                            self.zf_pending = 0;
+                            self.consec_idle = 0;
+                            0x0D
+                        } else {
+                            self.idle_hit = true;
+                            self.consec_idle += 1;
+                            self.blocked = self.consec_idle >= 2;
+                            0xFF
+                        }
                     }
                 }
             }
