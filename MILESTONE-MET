@@ -1,5 +1,0 @@
-$ /home/openloop/.local/bin/openloop gate
-gate: every acceptance check passes
-GATE_RC=0
-$ ./verify.sh
-verify: OK
