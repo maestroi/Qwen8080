@@ -125,6 +125,14 @@ pub struct Cpu {
     /// EI seen: the enable lands only after the NEXT instruction executes
     /// (Intel manual), so `step` defers it by one.
     ei_pending: bool,
+    /// Maskable interrupt request line (M9): stays asserted until an
+    /// interrupt is accepted (`service_irq`).
+    irq_pending: bool,
+    /// Non-maskable interrupt request line (M9).
+    nmi_pending: bool,
+    /// The vector byte the interrupting device would put on the bus during
+    /// INTA (M9: IM 2's low byte, IM 0's restart opcode).
+    int_vector: u8,
     /// Instructions executed since the CPU was created or reset (M6
     /// counters — GOAL.md's exact-count success criteria).
     instrs: u64,
@@ -673,6 +681,7 @@ impl Cpu {
     /// this pushes the PC and jumps to `target` (0008h for the 0xCF vector,
     /// 0010h for 0xD7), accounted like an RST — 11 cycles, one instruction.
     pub fn int_ack<B: Bus>(&mut self, bus: &mut B, target: u16) {
+        self.fetch_r(); // the INTA opcode fetch refreshes R like any fetch
         let ret = self.pc;
         self.push(bus, (ret >> 8) as u8);
         self.push(bus, ret as u8);
@@ -689,6 +698,67 @@ impl Cpu {
         self.cycles += cycles;
     }
 
+    /// Assert the maskable interrupt request line (M9), carrying the vector
+    /// byte the interrupting device would put on the bus during INTA. The
+    /// request stays pending until an interrupt is accepted (`service_irq`).
+    pub fn request_irq(&mut self, vector: u8) {
+        self.irq_pending = true;
+        self.int_vector = vector;
+    }
+
+    /// Assert the non-maskable interrupt request line (M9).
+    pub fn request_nmi(&mut self) {
+        self.nmi_pending = true;
+    }
+
+    /// Whether a maskable interrupt request is pending (M9).
+    pub fn irq_pending(&self) -> bool {
+        self.irq_pending
+    }
+
+    /// Whether a non-maskable interrupt request is pending (M9).
+    pub fn nmi_pending(&self) -> bool {
+        self.nmi_pending
+    }
+
+    /// Service the pending interrupt lines as the hardware samples them at
+    /// the end of an instruction (M9, UM0080): NMI first — always accepted,
+    /// to 0066h, IFF untouched — then a maskable INT, accepted only while
+    /// IFF1 is set. Acceptance pushes the return address (like `int_ack`)
+    /// and clears IFF1 (IFF2 stays for RETN/RETI and the LD A,I/R report);
+    /// the vector is the interrupt mode's: IM 0 runs the device's restart
+    /// opcode (vector & 38h), IM 1 to 0038h, IM 2 to (I << 8) | vector.
+    /// Returns true when an interrupt was taken; a request rejected while
+    /// disabled stays pending.
+    pub fn service_irq<B: Bus>(&mut self, bus: &mut B) -> bool {
+        if self.nmi_pending {
+            self.nmi_pending = false;
+            self.halted = false;
+            self.int_ack(bus, 0x0066);
+            return true;
+        }
+        if self.irq_pending && self.int_on {
+            self.irq_pending = false;
+            self.int_on = false;
+            self.halted = false;
+            let target = match self.im {
+                0 => u16::from(self.int_vector) & 0x0038,
+                1 => 0x0038,
+                _ => ((self.i as u16) << 8) | u16::from(self.int_vector),
+            };
+            self.int_ack(bus, target);
+            return true;
+        }
+        false
+    }
+
+    /// The R register's lower 7 bits increment with every opcode fetch
+    /// (UM0080); bit 7 is untouched. One increment per instruction here —
+    /// the fetch of an instruction's opcode bytes, not of its operands.
+    fn fetch_r(&mut self) {
+        self.r = (self.r & 0x80) | ((self.r.wrapping_add(1)) & 0x7F);
+    }
+
     /// Execute one instruction; returns the cycles it used. M3 implements the
     /// full instruction set TST8080 exercises (data transfer, arithmetic,
     /// logic, increment/decrement, branch, stack and machine control). Truly
@@ -697,6 +767,7 @@ impl Cpu {
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8 {
         // Peek the opcode: EI's enable must land only after the NEXT
         // instruction has executed (Intel manual), and `execute` re-reads it.
+        self.fetch_r(); // the opcode fetch refreshes R (UM0080)
         let op = bus.read(self.pc);
         let cyc = self.execute(bus);
         self.instrs += 1;

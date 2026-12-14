@@ -249,8 +249,12 @@ fn ld_i_a_ld_a_i_and_r_roundtrip() {
     setup.extend_from_slice(&mvi(7, 0x11));
     setup.extend_from_slice(&[0xED, 0x5F]); // LD A,R
     let (cpu, mut bus) = run_cpu(&setup, &[], &push_psw());
-    assert_eq!(cpu.r(), 0x80, "LD R,A stored");
-    assert_eq!(cpu.a(), 0x80, "LD A,R loaded");
+    // M9 re-pin: R increments on every opcode fetch (UM0080), so after the
+    // store the MVI and the ED 5F fetches each bump it once — A loads 0x82.
+    // `cpu.r()` is read after the program ran on (PUSH PSW + JMP fetches):
+    // 0x82 + 2.
+    assert_eq!(cpu.r(), 0x84, "LD R,A stored, fetches since");
+    assert_eq!(cpu.a(), 0x82, "LD A,R loaded");
     assert_eq!(bus.read(F1) & F_MASK, 0x80, "LD A,R flags (S=1, P=IFF2=0)");
 }
 
