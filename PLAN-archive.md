@@ -12,3 +12,9 @@
 ## 3. MVP — real Z80 programs run in the terminal (ACCEPTANCE M2–M3, reached through the rungs M3–M7)
 
 - [x] M2 The default 8080 is untouched (ACCEPTANCE M2): under the default, `i8080 cpm TST8080.COM` still prints `CPU IS OPERATIONAL`, `8080EXM` still ends every group passing with `Tests complete`, and the assembler, the game and every existing check (verify.sh, checks/) still pass. (check: ./checks/z02.sh)
+
+## 3. MVP — real Z80 programs run in the terminal (ACCEPTANCE M2–M3, reached through the rungs M3–M7)
+
+- [x] M3 The smallest Z80 program runs — the fewest-instruction ground truth: a hand-written Z80 program of a couple dozen instructions using `EX AF,AF'`, `EXX`, `JR`/`DJNZ`, one `LDIR`, `RLD` and one ED instruction, embedded as machine code in the new i8080-core/tests/z80_mini.rs, loaded at 0100h and run through run_cpm on the Z80 core, prints its exact expected BDOS text; the test is written first and seen red for a real reason, never a compile error. (check: cargo test -p i8080-core --test z80_mini)
+- [x] M4 The CB prefix group executes: every RLC/RRC/RL/RR/SLA/SRA/SLL/SRL/SET/RES/BIT on every register with its flag effects, asserted register-and-flag by register in the new i8080-core/tests/z80_cb.rs. (check: cargo test -p i8080-core --test z80_cb)
+- [x] M5 The ED prefix groups execute: 8-bit (NEG, RETN, RETI, RLD, RRD, LD I/A, LD A/I, …), 16-bit (ADC HL, SBC HL, ADD HL, rr, SBC HL, rr, LD (nn), HL, …) and the block/I-O group (LDI/LDDR/LDD/LDIR, CPI/CPIR/CPD/CPDR, INI/INIR/INDR/IND, OUTI/OTIR/OUTD/OTDR, …) with their flag effects, asserted in the new i8080-core/tests/z80_ed.rs. (check: cargo test -p i8080-core --test z80_ed)
