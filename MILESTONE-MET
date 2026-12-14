@@ -1,6 +1,6 @@
-fix: z01 — the check's reference comparison re-pointed at GOAL.md's real requirements (default 8080 ends `CPU IS OPERATIONAL`; `--cpu z80` reaches the core and runs TST8080 to its own `CPU HAS FAILED` verdict, no `CPU IS OPERATIONAL`); no product change.
+M8 — ZEXDOC passes end to end on the Z80 core (ACCEPTANCE M3): the catalogued core bugs fixed in i8080-core/src/lib.rs (DAD clears N + H = carry out of bit 11; DD ADD ix,rr clears N; DD/FD 26/2E = LD IXH/IXL,n; mod-rm 4/5 ALU ops on IXH/IXL; CPI/CPD X/Y from the result; SUB X/Y from the operand; ED 67 = RRD / 6F = RLD; LD8RRX mod-01 reg≠6/rm≠6 uses IXH/IXL fields), tests/z80_m8.rs replays 15 ZEXDOC groups with the listing's own harness algorithm against the listing's expected CRCs, and the harness transcriptions corrected to the fixture (cpd/cpi incmask 0ah, add-ix incmask 0f821h belongs to ix); stale z80_ed/z80_ixiy/z80_mini/z80_undoc pins re-recorded.
 
-Command: ./checks/z01.sh
-Output: z01: PASS (rc 0; evidence .git/openloop-evidence/z01.txt)
+Command: ./checks/z03.sh
+Output: z03: PASS (rc 0; evidence .git/openloop-evidence/z03.txt)
 
-Probe (deliberately wrong product via $1 hook, stub wrapper rewriting --cpu z80 → --cpu 8080): z01: FAIL: TST8080 under --cpu z80 never reached its own verdict — last line is ' CPU IS OPERATIONAL' (rc 1). ./verify.sh -> verify: OK.
+cargo test --release -p i8080-core --test z80_m8 → test result: ok. 15 passed; 0 failed (rc 0); red-before (git stash of the lib.rs fix): 12 failed / 3 passed. ./verify.sh → verify: OK.
