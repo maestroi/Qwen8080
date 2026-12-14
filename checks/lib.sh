@@ -4,7 +4,10 @@
 # and prints "<MILE>: PASS" or "<MILE>: FAIL: why" (exit 0/1).
 
 REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
-FIXTURES=$REPO_DIR/fixtures
+# Z_FIXTURES override (probe hook, tryit.sh target-arg precedent): points
+# fetch_fixture at a directory of deliberately wrong fixtures so a check can
+# be seen to fail without touching the repo's fixtures/ or its verdicts.
+FIXTURES=${Z_FIXTURES:-$REPO_DIR/fixtures}
 EVIDENCE=$(git -C "$REPO_DIR" rev-parse --absolute-git-dir)/openloop-evidence
 mkdir -p "$FIXTURES" "$EVIDENCE"
 
