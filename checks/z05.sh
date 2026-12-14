@@ -44,8 +44,15 @@ if ! printf '%s\n' "$pane" | grep -q 'A>'; then
 	fail "boot never reached A> (boot --cpu z80 not accepted?)"
 fi
 
-prompts=1
 for prog in ZEXDOC ZEXALL; do
+	# Baselines: the pane still holds the previous program's history (and the
+	# boot's), so every verdict below counts DELTAS — a stale 'Tests complete'
+	# or the previous program's 67 OK lines must not satisfy this one.
+	base_p=$(printf '%s\n' "$pane")
+	base_tc=$(printf '%s\n' "$base_p" | grep -c 'Tests complete')
+	base_ok=$(printf '%s\n' "$base_p" | grep -c '  OK')
+	base_ban=$(printf '%s\n' "$base_p" | grep -c 'Z80 instruction exerciser')
+	base_err=$(printf '%s\n' "$base_p" | grep -c 'ERROR \*\*\*\*')
 	printf '%s' "$prog" | fold -w1 | while IFS= read -r k || [ -n "$k" ]; do
 		tmux send-keys -t z05 "$k"
 		sleep 0.3
@@ -54,29 +61,37 @@ for prog in ZEXDOC ZEXALL; do
 	i=0
 	while [ "$i" -lt 120 ]; do
 		pane=$(tmux capture-pane -p -S -300 -t z05)
-		case "$pane" in
-			*'Tests complete'*) break ;;
-		esac
+		tc=$(printf '%s\n' "$pane" | grep -c 'Tests complete')
+		[ "$tc" -gt "$base_tc" ] && break
 		sleep 1
 		i=$((i + 1))
 	done
-	printf '--- %s pane (tail) ---\n%s\n' "$prog" \
-		"$(printf '%s\n' "$pane" | tail -n 40)" >>"$log"
-	printf '%s\n' "$pane" | grep -q 'Z80 instruction exerciser' \
+	# Settle once more (the return prompt trails 'Tests complete' by a step).
+	sleep 1
+	pane=$(tmux capture-pane -p -S -300 -t z05)
+	printf '%s\n' "--- $prog pane (tail) ---" >>"$log"
+	printf '%s\n' "$(printf '%s\n' "$pane" | tail -n 40)" >>"$log"
+	ban=$(printf '%s\n' "$pane" | grep -c 'Z80 instruction exerciser')
+	[ "$ban" -gt "$base_ban" ] \
 		|| { tmux kill-session -t z05 2>/dev/null; fail "$prog: no banner"; }
-	oks=$(printf '%s\n' "$pane" | grep -c '  OK')
+	oks=$(( $(printf '%s\n' "$pane" | grep -c '  OK') - base_ok ))
 	[ "$oks" -eq 67 ] \
 		|| { tmux kill-session -t z05 2>/dev/null; fail "$prog: $oks '  OK' lines, want 67"; }
-	printf '%s\n' "$pane" | grep -q 'Tests complete' \
+	tc=$(printf '%s\n' "$pane" | grep -c 'Tests complete')
+	[ "$tc" -gt "$base_tc" ] \
 		|| { tmux kill-session -t z05 2>/dev/null; fail "$prog: no 'Tests complete'"; }
-	if printf '%s\n' "$pane" | grep -q 'ERROR \*\*\*\*'; then
+	err=$(( $(printf '%s\n' "$pane" | grep -c 'ERROR \*\*\*\*') - base_err ))
+	if [ "$err" -ne 0 ]; then
 		tmux kill-session -t z05 2>/dev/null
 		fail "$prog: a group shows 'ERROR **** crc expected:'"
 	fi
+	# The typed command overwrites the previous prompt line in place — the
+	# guest echoes every character after "A>" (the pane shows "A>ZEXDOC",
+	# never a bare prompt there) — so after a program completes the pane's
+	# only bare A> IS that program's return prompt: require its presence.
 	bare=$(printf '%s\n' "$pane" | grep -c '^A> *$')
-	[ "$bare" -ge $((prompts + 1)) ] \
+	[ "$bare" -ge 1 ] \
 		|| { tmux kill-session -t z05 2>/dev/null; fail "$prog: no return to A> (bare prompts: $bare)"; }
-	prompts=$((prompts + 1))
 done
 tmux kill-session -t z05 2>/dev/null
 pass

@@ -366,7 +366,26 @@ fn boot_tty(
         return ExitCode::FAILURE;
     }
     let mut ok = true;
+    // Steps between event polls. Polling crossterm once per instruction costs
+    // a syscall each and starves the guest (measured: ~1.2M instr/s vs ~100M
+    // headless — ZEXDOC crawled for minutes per group); the batch keeps the
+    // poll overhead under a percent while the quit key and typed input stay
+    // responsive (the tty driver buffers them).
+    const STEP_BATCH: u64 = 8192;
     loop {
+        let mut budget_hit = false;
+        for _ in 0..STEP_BATCH {
+            if machine.step().is_err() {
+                budget_hit = true;
+                break;
+            }
+            if machine.bus.blocked {
+                break; // the guest waits at its prompt — go read a key
+            }
+        }
+        if budget_hit {
+            break;
+        }
         while event::poll(Duration::ZERO).unwrap_or(false) {
             if let Ok(Event::Key(k)) = event::read() {
                 if is_quit_key(&k) {
@@ -382,7 +401,7 @@ fn boot_tty(
                 }
             }
         }
-        if machine.bus.quit || machine.step().is_err() {
+        if machine.bus.quit {
             break;
         }
         let data = machine.bus.take_output();
