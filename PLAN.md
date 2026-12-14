@@ -36,7 +36,7 @@ session works on its item until that check passes and may take several sessions.
 
 - [x] M11 From the real CP/M prompt (ACCEPTANCE M5): `i8080 disk put cpm.img ZEXDOC.COM ZEXALL.COM`, `i8080 boot --cpu z80 cpm.img`, then typing `ZEXDOC` (Enter) at `A>` shows the M8 screen and returns to `A>`; same for `ZEXALL`; CP/M itself (8080 code) runs on the Z80 unchanged. (check: ./checks/z05.sh)
 
-- [ ] M12 The 8080 stays an 8080 (ACCEPTANCE M6): `i8080 cpm ZEXDOC.COM` with no `--cpu z80` does NOT end with all 67 `OK` and `Tests complete`. (check: ./checks/z06.sh)
+- [x] M12 The 8080 stays an 8080 (ACCEPTANCE M6): `i8080 cpm ZEXDOC.COM` with no `--cpu z80` does NOT end with all 67 `OK` and `Tests complete`. (check: ./checks/z06.sh)
 
 - [ ] M13 Headless proof of M11 (ACCEPTANCE M7): `i8080 boot --cpu z80 --headless --keys keys.txt cpm.img` prints the console output with no terminal — the same ZEXDOC and ZEXALL screens as M11, ending back at `A>`. (check: ./checks/z07.sh)
 
