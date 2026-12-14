@@ -4,7 +4,7 @@ Order: the walking skeleton and the MVP come first and are ACCEPTANCE.md's first
 
 ## 0. Urgent user ticket (T3) — CP/M input at normal typing pace (above all other unchecked work)
 
-- [ ] [ux] re-check (T3): a fresh tester, blind to the author's notes, follows T3's report the way its reporter did — a fresh image (`./target/release/i8080 mkdisk --force /tmp/opencode/uxr3.img`), a NOTE.TXT with one line put on it host-side (`disk put`), `./target/release/i8080 boot /tmp/opencode/uxr3.img`, then `DIR`, `STAT` and `TYPE NOTE.TXT` typed one key at a time about a third of a second apart with Enter after each and never a Backspace press: every command must run whole (the `A: PIP      COM :` directory, the STAT `R/W, Space:` line, the NOTE line) with no per-key `A>D`/`D?` shape and no Backspace precondition; the play is reported in a headed `## ux/reports/t3-recheck.md` section inside NOTES.md (no check: the play is the check)
+- [x] [ux] re-check (T3): a fresh tester, blind to the author's notes, follows T3's report the way its reporter did — a fresh image (`./target/release/i8080 mkdisk --force /tmp/opencode/uxr3.img`), a NOTE.TXT with one line put on it host-side (`disk put`), `./target/release/i8080 boot /tmp/opencode/uxr3.img`, then `DIR`, `STAT` and `TYPE NOTE.TXT` typed one key at a time about a third of a second apart with Enter after each and never a Backspace press: every command must run whole (the `A: PIP      COM :` directory, the STAT `R/W, Space:` line, the NOTE line) with no per-key `A>D`/`D?` shape and no Backspace precondition; the play is reported in a headed `## ux/reports/t3-recheck.md` section inside NOTES.md (no check: the play is the check)
 
 ## 1. Walking skeleton + MVP (ACCEPTANCE M1)
 
