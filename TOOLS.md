@@ -47,6 +47,13 @@ It deliberately does **not** contain the goal's acceptance checks (running TST80
 - Four CP/M test programs (TST8080.COM, 8080PRE.COM, CPUTEST.COM, 8080EXM.COM) plus TST8080.ASM/TST8080.PRN and 8080EXM.MAC are **not in the repo** (GOAL.md Constraints, LICENSES.md). Fetch from `https://altairclone.com/downloads/cpu_tests/` as needed; CI downloads them at test time.
 - Put fetched fixtures somewhere ignored (e.g. `target/` or a gitignored directory), never `git add` them.
 
+## SingleStepTests adapter (test-only, M10)
+
+- `i8080-core/examples/sst_adapter.rs` — the per-instruction ground-truth adapter for `/home/openloop/.local/bin/openloop sst`. Not a user feature: an example binary, driven as a long-running stdin/stdout JSON process (one case line in → one state line out). It reports `pc sp a f b c d e h l ix iy` + `ram` (the case's initial addresses ∪ every address the step wrote); the other sst keys (i r im iff1 iff2 ei af_ bc_ de_ hl_ wz q p) are omitted → not compared. Uses the core's test-only `RegState`/`Cpu::set_state`/`Cpu::get_state` surface (ARCHITECTURE.md).
+- Run (build first: `cargo build --release -p i8080-core --example sst_adapter`):
+  `/home/openloop/.local/bin/openloop sst --set z80 --all --op "ed 4a" -- ./target/release/examples/sst_adapter`
+  (`--op` names an opcode file or prefix; `--all` reports each failing file's pass count instead of stopping at the first failing case; exit 0 = all pass.)
+
 ## Gotchas
 
 - **`target/` was missing from .gitignore** (fixed: added). Never commit build output or binaries.

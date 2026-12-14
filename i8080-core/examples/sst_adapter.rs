@@ -1,0 +1,171 @@
+//! Test-only SingleStepTests adapter — not a user feature. Driven by
+//! `openloop sst --set z80 --op <file>... -- cargo run -q -p i8080-core
+//! --example sst_adapter`: reads one case JSON line per iteration on
+//! stdin, executes exactly ONE Z80 instruction from that state, and
+//! answers one JSON line with the resulting state (keys the case did not
+//! ask for are omitted; the tool only compares what is returned).
+//!
+//! Hand-rolled JSON: the case shape is fixed ({"name":..,"initial":{..,
+//! "ram":[[addr,val],..]},"ports":[..]}), decimal numbers, no deps.
+
+use std::collections::BTreeMap;
+use std::io::{self, BufRead, Write};
+
+use i8080_core::{Bus, Cpu, CpuKind, RegState};
+
+struct Ram(Vec<u8>);
+
+/// RAM bus that records every write, so the answer can report memory the
+/// instruction changed (LDI/LDD write to (DE)) even when the case's
+/// initial.ram does not list that address.
+struct LogBus<'a> {
+    ram: &'a mut Ram,
+    writes: BTreeMap<u16, u8>,
+}
+
+impl Bus for LogBus<'_> {
+    fn read(&mut self, addr: u16) -> u8 {
+        self.ram.0[addr as usize]
+    }
+    fn write(&mut self, addr: u16, v: u8) {
+        self.writes.insert(addr, v);
+        self.ram.0[addr as usize] = v;
+    }
+}
+
+/// The integer value of `"key":<int>` anywhere in `s` (first match).
+fn int_after(s: &str, key: &str) -> Option<i64> {
+    let pat = format!("\"{}\":", key);
+    let rest = s.get(s.find(&pat)? + pat.len()..)?.trim_start();
+    let b = rest.as_bytes();
+    let mut i = 0;
+    let neg = b.first() == Some(&b'-');
+    if neg {
+        i = 1;
+    }
+    let mut v: i64 = 0;
+    while i < b.len() && b[i].is_ascii_digit() {
+        v = v * 10 + (b[i] - b'0') as i64;
+        i += 1;
+    }
+    if i == 0 {
+        return None;
+    }
+    Some(if neg { -v } else { v })
+}
+
+/// Every `[addr,val]` pair of the first `"ram": [...]` array (whitespace
+/// after the colon tolerated).
+fn ram_pairs(s: &str) -> Vec<(u16, u8)> {
+    let Some(start) = s
+        .find("\"ram\"")
+        .and_then(|k| s[k..].find('[').map(|b| k + b))
+    else {
+        return Vec::new();
+    };
+    let mut nums: Vec<i64> = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0i32;
+    for c in s[start..].chars() {
+        match c {
+            '[' => depth += 1,
+            ']' => {
+                depth -= 1;
+                if !cur.is_empty() {
+                    nums.push(cur.parse().unwrap_or(0));
+                    cur.clear();
+                }
+                if depth == 0 {
+                    break;
+                }
+            }
+            ',' | ' ' => {
+                if !cur.is_empty() {
+                    nums.push(cur.parse().unwrap_or(0));
+                    cur.clear();
+                }
+            }
+            _ => {
+                if c.is_ascii_digit() || c == '-' {
+                    cur.push(c);
+                }
+            }
+        }
+    }
+    nums.chunks(2)
+        .filter(|p| p.len() == 2)
+        .map(|p| (p[0] as u16, p[1] as u8))
+        .collect()
+}
+
+fn main() {
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let g = |k: &str| int_after(&line, k).unwrap_or(0) as u16;
+        let g8 = |k: &str| int_after(&line, k).unwrap_or(0) as u8;
+        let st = RegState {
+            pc: g("pc"),
+            sp: g("sp"),
+            a: g8("a"),
+            f: g8("f"),
+            b: g8("b"),
+            c: g8("c"),
+            d: g8("d"),
+            e: g8("e"),
+            h: g8("h"),
+            l: g8("l"),
+            ix: g("ix"),
+            iy: g("iy"),
+        };
+        let mut ram = Ram(vec![0u8; 65_536]);
+        let initial = line
+            .find("\"initial\":")
+            .map_or(String::new(), |i| line[i..].to_string());
+        for (addr, v) in ram_pairs(&initial) {
+            ram.0[addr as usize] = v;
+        }
+        let mut bus = LogBus {
+            ram: &mut ram,
+            writes: BTreeMap::new(),
+        };
+        let mut cpu = Cpu::with_kind(CpuKind::Z80);
+        cpu.set_state(&st);
+        cpu.step(&mut bus);
+        let writes = std::mem::take(&mut bus.writes);
+        drop(bus);
+        let after = cpu.get_state();
+        let mut cells: BTreeMap<u16, u8> = BTreeMap::new();
+        for (addr, _) in ram_pairs(&initial) {
+            cells.insert(addr, ram.0[addr as usize]);
+        }
+        for (addr, v) in writes {
+            cells.insert(addr, v);
+        }
+        let ram_s: Vec<String> = cells.iter().map(|(a, v)| format!("[{a},{v}]")).collect();
+        writeln!(
+            out,
+            "{{\"pc\":{},\"sp\":{},\"a\":{},\"f\":{},\"b\":{},\"c\":{},\"d\":{},\"e\":{},\
+             \"h\":{},\"l\":{},\"ix\":{},\"iy\":{},\"ram\":[{}]}}",
+            after.pc,
+            after.sp,
+            after.a,
+            after.f,
+            after.b,
+            after.c,
+            after.d,
+            after.e,
+            after.h,
+            after.l,
+            after.ix,
+            after.iy,
+            ram_s.join(",")
+        )
+        .ok();
+    }
+}

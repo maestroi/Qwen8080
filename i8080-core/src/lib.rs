@@ -38,6 +38,26 @@ pub enum CpuKind {
     Z80,
 }
 
+/// A whole Z80 register file snapshot (see [`Cpu::set_state`] /
+/// [`Cpu::get_state`]); the test-only state surface for the
+/// SingleStepTests adapter.
+#[derive(Clone, Copy)]
+pub struct RegState {
+    pub pc: u16,
+    pub sp: u16,
+    pub a: u8,
+    /// The flag byte in `psw()` encoding: S Z Y H X P N C (bits 7..0).
+    pub f: u8,
+    pub b: u8,
+    pub c: u8,
+    pub d: u8,
+    pub e: u8,
+    pub h: u8,
+    pub l: u8,
+    pub ix: u16,
+    pub iy: u16,
+}
+
 /// CPU state: pc, sp, the accumulator/BCDEHL, and the flags — plus the Z80
 /// alternate register set (M3) the 8080 path never touches.
 #[derive(Default)]
@@ -196,6 +216,42 @@ impl Cpu {
         self.im
     }
 
+    /// Full register state for test harnesses (the SingleStepTests adapter,
+    /// `examples/sst_adapter.rs`; the CLI/CPM paths never use it). `f` uses
+    /// the `psw()` encoding: S Z Y H X P N C in bits 7..0.
+    pub fn set_state(&mut self, st: &RegState) {
+        self.pc = st.pc;
+        self.sp = st.sp;
+        self.a = st.a;
+        self.b = st.b;
+        self.c = st.c;
+        self.d = st.d;
+        self.e = st.e;
+        self.h = st.h;
+        self.l = st.l;
+        self.ix = st.ix;
+        self.iy = st.iy;
+        self.set_psw(st.f);
+    }
+
+    /// The inverse of [`Cpu::set_state`]; `f` is packed by `psw()`.
+    pub fn get_state(&self) -> RegState {
+        RegState {
+            pc: self.pc,
+            sp: self.sp,
+            a: self.a,
+            f: self.psw(),
+            b: self.b,
+            c: self.c,
+            d: self.d,
+            e: self.e,
+            h: self.h,
+            l: self.l,
+            ix: self.ix,
+            iy: self.iy,
+        }
+    }
+
     // ---- register-file / flag helpers (encodings per 8080a-table.html) ----
 
     /// Read register r (0=B 1=C 2=D 3=E 4=H 5=L 6=M 7=A); M is the (HL) byte.
@@ -305,7 +361,7 @@ impl Cpu {
     /// `<0cbh,040h>` = BIT 0,B; bitx `<0ddh,0cbh,1,046h>` = BIT
     /// 0,(IX+1); srzx `<0ddh,0cbh,1,086h>` = op 86h = RES 0,(IX+1) in
     /// its '<set,res>' group).
-    fn cb_calc(&mut self, sub: u8, v: u8) -> (Option<u8>, u8) {
+    fn cb_calc(&mut self, sub: u8, v: u8, ix_form: bool) -> (Option<u8>, u8) {
         match sub >> 6 {
             0 => {
                 // RLC RRC RL RR SLA SRA SLL SRL (bits 5-3 select).
@@ -328,8 +384,6 @@ impl Cpu {
             1 => {
                 // BIT b,r: Z/P-V = (!bit), H=1, C untouched, S only on
                 // bit 7, N = 0; the operand itself is never written.
-                // (X/Y keep their values — the table's BIT f5/f3 entries
-                // are internal-register leaks ZEXDOC masks out.)
                 let bit = v & (1u8 << ((sub >> 3) & 7));
                 self.z = bit == 0;
                 self.p = bit == 0;
@@ -338,6 +392,18 @@ impl Cpu {
                 if (sub >> 3) & 7 == 7 {
                     self.s = bit != 0;
                 }
+                // X/Y = the operand's bits 3/5; BIT b,(HL) — plain CB,
+                // r = 6 — instead reflects the HL high byte's bits 3/5
+                // (z80_m10's bitz80 ruling: op35_r6hl is the unique
+                // byte-5 option). The DD CB (ix+d) form keeps its
+                // operand byte (ix_form).
+                let src = if !ix_form && (sub & 7) == 6 {
+                    (self.hl() >> 8) as u8
+                } else {
+                    v
+                };
+                self.x = src & 0x08 != 0;
+                self.y = src & 0x20 != 0;
                 (None, 12)
             }
             2 => {
@@ -739,13 +805,21 @@ impl Cpu {
                     }
                     0x42 | 0x52 | 0x62 | 0x72 => {
                         // SBC HL,rr: hl -= q + carry; P/V = overflow,
-                        // H = no borrow from bit 11, C = borrow, N = 1 (M7).
+                        // H = borrow out of bit 11, C = borrow, N = 1 (M7).
                         self.pc = self.pc.wrapping_add(1);
                         let (hl, q) = (self.hl(), self.get_rp((sub >> 4) & 3));
-                        let d = i32::from(hl) - i32::from(q) - i32::from(self.cy);
+                        let cin = self.cy;
+                        let d = i32::from(hl) - i32::from(q) - i32::from(cin);
                         let res = d as u16;
                         self.cy = d < 0;
-                        self.ac = (hl & 0xFFF) >= (q & 0xFFF) + self.cy as u16;
+                        // H = the borrow out of bit 11 INCLUDING the
+                        // carry-in, in the borrow polarity (1 when
+                        // (hl&0xFFF) < (q&0xFFF)+cin — the same rule as
+                        // the core's 8-bit SBC/CPI H). SingleStepTests
+                        // ed 42/52/62/72 pin it; the old form compared
+                        // against the post-instruction C and used the
+                        // no-borrow polarity.
+                        self.ac = (hl & 0xFFF) < (q & 0xFFF) + cin as u16;
                         self.flags16(hl, q, res, false);
                         self.set_rp(2, res);
                         Some(15)
@@ -901,14 +975,23 @@ impl Cpu {
                             1
                         };
                         let step = if dec { 0xFFFF } else { 1 };
+                        let mut last = 0u8;
                         for _ in 0..count {
                             let v = bus.read(self.hl());
                             let de = self.get_rp(1);
                             bus.write(de, v);
+                            last = v;
                             self.set_rp(2, self.hl().wrapping_add(step));
                             self.set_rp(1, de.wrapping_add(step));
                             self.set_rp(0, self.get_rp(0).wrapping_sub(1));
                         }
+                        // X/Y = bits 3/1 of n = A + the last byte moved
+                        // (Young's §4.2: XF = bit 3 of n, YF = bit 1 of
+                        // n; z80_m10's ldi/ldd groups pin it — ZEXDOC's
+                        // C7h mask left bits 3/5 unchecked).
+                        let n = self.a.wrapping_add(last);
+                        self.x = n & 0x08 != 0;
+                        self.y = n & 0x02 != 0;
                         self.ac = false;
                         self.p = self.get_rp(0) != 0;
                         self.n = false;
@@ -938,6 +1021,11 @@ impl Cpu {
                             // the same as `sub`/`cmp`).
                             self.ac = (a & 0xF) < (m & 0xF);
                             self.n = true;
+                            // X/Y = bits 3/1 of self = (A−M) − H_new
+                            // (the z80_m10 cpi1/cpd1 ruling).
+                            let s = r.wrapping_sub(self.ac as u8);
+                            self.x = s & 0x08 != 0;
+                            self.y = s & 0x02 != 0;
                             self.set_rp(2, self.hl().wrapping_add(step));
                             self.set_rp(0, self.get_rp(0).wrapping_sub(1));
                             self.p = self.get_rp(0) != 0;
@@ -1028,7 +1116,7 @@ impl Cpu {
                 self.pc = self.pc.wrapping_add(1);
                 let r = sub & 7;
                 let v = self.get_r(bus, r);
-                let (res, mem_cyc) = self.cb_calc(sub, v);
+                let (res, mem_cyc) = self.cb_calc(sub, v, false);
                 if let Some(res) = res {
                     self.set_r(bus, r, res);
                 }
@@ -1078,6 +1166,11 @@ impl Cpu {
                         // ADD ix,rr also clears N (ZEXDOC's add ix group
                         // masks it, and the 8080-form ADD HL,rr does).
                         self.n = false;
+                        // X/Y = the result high byte's bits 3/5 (the
+                        // add16x/add16y ruling, as DAD's).
+                        let hi = (sum >> 8) as u8;
+                        self.x = hi & 0x08 != 0;
+                        self.y = hi & 0x20 != 0;
                         if iy {
                             self.iy = sum;
                         } else {
@@ -1307,7 +1400,7 @@ impl Cpu {
                         self.pc = self.pc.wrapping_add(1);
                         let addr = base.wrapping_add(d as i16 as u16);
                         let v = bus.read(addr);
-                        let (res, mem_cyc) = self.cb_calc(sub2, v);
+                        let (res, mem_cyc) = self.cb_calc(sub2, v, true);
                         if let Some(res) = res {
                             bus.write(addr, res);
                         }
@@ -1506,9 +1599,15 @@ impl Cpu {
                 self.cy = sum > 0xFFFF;
                 if self.kind == CpuKind::Z80 {
                     // ADD HL,rr: H = the carry out of bit 11, N = 0
-                    // (S/Z/P untouched) — ZEXDOC's add hl group.
+                    // (S/Z/P untouched) — ZEXDOC's add hl group. X/Y =
+                    // the result high byte's bits 3/5 (z80_m10's add16
+                    // ruling: the resHi-only flip delta equals the
+                    // FF-masked target exactly).
                     self.ac = (orig & 0xFFF) + (src & 0xFFF) > 0xFFF;
                     self.n = false;
+                    let hi = (sum >> 8) as u8;
+                    self.x = hi & 0x08 != 0;
+                    self.y = hi & 0x20 != 0;
                 }
                 10
             }
@@ -1598,19 +1697,25 @@ impl Cpu {
             0x37 => {
                 self.cy = true; // STC
                 if self.kind == CpuKind::Z80 {
-                    // M7: the CPCWiki column — H=0, N=0.
+                    // M7: the CPCWiki column — H=0, N=0; X/Y = A's bits
+                    // 3/5 (the z80_m10 daa-group ruling).
                     self.ac = false;
                     self.n = false;
+                    self.x = self.a & 0x08 != 0;
+                    self.y = self.a & 0x20 != 0;
                 }
                 4
             }
             0x3F => {
                 if self.kind == CpuKind::Z80 {
-                    // M7: H := old C, C := ~C, N=0 (the CPCWiki row).
+                    // M7: H := old C, C := ~C, N=0 (the CPCWiki row);
+                    // X/Y = A's bits 3/5 (the daa-group ruling).
                     let old = self.cy;
                     self.ac = old;
                     self.cy = !old;
                     self.n = false;
+                    self.x = self.a & 0x08 != 0;
+                    self.y = self.a & 0x20 != 0;
                 } else {
                     self.cy = !self.cy; // CMC
                 }

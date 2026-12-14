@@ -298,15 +298,20 @@ fn retn_reti_return_to_the_caller() {
     }
 }
 
-/// ADD/ADC/SBC HL,rr on the documented flag model: ADD leaves S/Z/P alone
-/// (H = carry from bit 11 = low-12-bit overflow, C = carry out, N = 0);
-/// ADC/SBC set S/Z from the 16-bit result, P/V = 16-bit signed overflow,
-/// H = bit-11 carry (ADC) / no-borrow (SBC), N = 0/1, C = carry/borrow.
+/// ADD/ADC/SBC HL,rr on the flag model pinned by ground truth: ADD leaves
+/// S/Z/P alone (H = carry from bit 11 = low-12-bit overflow, C = carry out,
+/// N = 0); ADC/SBC set S/Z from the 16-bit result, P/V = 16-bit signed
+/// overflow, H = the bit-11 carry/borrow INCLUDING the carry-in (ADC: 1 when
+/// (hl&0xFFF)+(q&0xFFF)+C > 0xFFF; SBC: 1 when (hl&0xFFF) < (q&0xFFF)+C —
+/// SingleStepTests ed 42/52/62/72 (4000/4000) and ZEXALL's adc16 group pin
+/// it; the old no-borrow-polarity SBC H was the pre-ground-truth model),
+/// N = 0/1, C = carry/borrow.
 /// Cases: ADD HL,BC 1234+0001 (P2: S kept, C reset); ADD HL,SP F000+FF00
 /// (C=1, H=0); ADC HL,DE 7FFF+0001+1 = 8001 (overflow, H=1 from the
 /// low-12 overflow); ADC HL,HL FFFF+FFFF (C=1, H=1, no overflow); SBC
-/// HL,BC 0000-0001 (C=1, H=0 borrow, no overflow); SBC HL,SP 8000-FF00
-/// (res 8100, C=1, H=0); SBC HL,HL 8000-8000 (res 0, Z=1, H=1 no borrow).
+/// HL,BC 0000-0001 (C=1, H=1: 000 < 001+0 borrows, no overflow); SBC HL,SP
+/// 8000-FF00 (res 8100, C=1, H=1: 800 < F00); SBC HL,HL 8000-8000 (res 0,
+/// Z=1, H=0: 800 !< 800, no borrow).
 #[test]
 fn add_adc_sbc_hl_all_pairs() {
     // (op, hl, operand-setup, preset, res, want flags)
@@ -316,9 +321,9 @@ fn add_adc_sbc_hl_all_pairs() {
         (0x39, 0xF000, vec![], p3(), 0xEF00, 0x01), // ADD HL,SP = 0FF00h
         (0x5A, 0x7FFF, lxi(1, 0x0001), p1(), 0x8001, 0x94),
         (0x6A, 0xFFFF, vec![], p3(), 0xFFFE, 0x91), // HL+HL, carry-in 0
-        (0x42, 0x0000, lxi(0, 0x0001), p3(), 0xFFFF, 0x81),
-        (0x72, 0x8000, vec![], p3(), 0x8100, 0x81), // SP = 0FF00h
-        (0x62, 0x8000, vec![], p3(), 0x0000, 0x50), // HL-HL, carry-in 0
+        (0x42, 0x0000, lxi(0, 0x0001), p3(), 0xFFFF, 0x91),
+        (0x72, 0x8000, vec![], p3(), 0x8100, 0x91), // SP = 0FF00h
+        (0x62, 0x8000, vec![], p3(), 0x0000, 0x40), // HL-HL, carry-in 0
     ];
     for (op, hl, ops, preset, res, want) in cases {
         let mut setup = preset.clone();

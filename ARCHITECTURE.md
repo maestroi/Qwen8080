@@ -14,9 +14,11 @@ pub trait Bus { fn read(&mut self, addr: u16) -> u8; fn write(&mut self, addr: u
     fn out_port(&mut self, port: u8, v: u8); /* default: ignored */ }
 pub enum CpuKind { I8080, Z80 } /* --cpu selection (Z80 plan M1); the Z80 core starts as the 8080 step loop — 8080 code runs unchanged, Z80-only execution lands in M3–M7 */
 pub struct Cpu { /* pc, sp, a, b..h, flags, instruction+cycle counters, int_on/ei_pending, kind */ }
+pub struct RegState { /* test-only whole-register-file snapshot: pc sp a f b c d e h l ix iy; f in psw() encoding (S Z Y H X P N C, bits 7..0) */ }
 impl Cpu { pub fn new() -> Cpu; pub fn with_kind(kind: CpuKind) -> Cpu; pub fn kind(&self) -> CpuKind; /* + reset (keeps kind) */ pub fn reset(&mut self); pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8; /* cycles used; bumps both counters */ pub fn pc(&self) -> u16; /* + sp, a, b..l read accessors */ pub fn instructions(&self) -> u64; pub fn cycles(&self) -> u64; /* since creation/reset */
     pub fn int_enabled(&self) -> bool; /* DI/EI flip-flop; power-on off */
-    pub fn int_ack<B: Bus>(&mut self, bus: &mut B, target: u16); /* push pc, jump, RST-sized (11/1) */ }
+    pub fn int_ack<B: Bus>(&mut self, bus: &mut B, target: u16); /* push pc, jump, RST-sized (11/1) */
+    pub fn set_state(&mut self, st: &RegState); pub fn get_state(&self) -> RegState; /* M10: state injection/extraction for the SingleStepTests adapter (examples/sst_adapter.rs, test-only — the CLI/CPM paths never use it; needed because the adapter sets a whole register file per case and only set_a/set_pc were public) */ }
 pub struct CpmBus { /* 64K memory, program at 0100h */ pub out: Vec<u8>, pub halted: bool } // impl Bus; pub fn load(&mut self, code: &[u8]); pub fn set_sink(&mut self, sink: Box<dyn Write>) /* streams every recorded console byte to `sink` as it is produced (CR/LF-flushed); `out` stays complete — the quick-runner's streaming fix item; write errors ignored, sink is a display */; BDOS fn 2/9 print (NUL never recorded — the console is terminal-like); fn 0 or PC==0 halts
 pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64; // start at 0100h, step, intercept CALL 5 (BDOS), return cycles == cpu.cycles(); each intercepted trap counts 2 instructions/20 cycles and a 0000h halt 1/10 (the superzazu accounting GOAL.md's exact counts come from)
 pub const SI_FRAME_CYCLES: u64 = 33_280; // 1.9968 MHz / 60 fps (GOAL.md "about 33,000 cycles per frame")
