@@ -48,14 +48,18 @@ fi
 printf '%s\n' "$out" | tail -n 1 | grep -q 'Tests complete' \
 	|| fail "8080EXM does not end with 'Tests complete'"
 
-# 3. the 8080 assembler still reproduces the reference .COM (zero-padded).
+# 3. the 8080 assembler still reproduces the reference .COM (zero-padded to
+# whole 128-byte records, per GOAL.md and checks/m07.sh).
 asmout=$FIXTURES/z02-tst8080.bin
 "$bin" asm "$REPO_DIR/fixtures/TST8080.ASM" -o "$asmout" >>"$log" 2>&1 \
 	|| fail "asm TST8080.ASM failed"
-len=$(stat -c %s "$tst" 2>/dev/null || echo 0)
 mkdir -p /tmp/opencode
-head -c "$len" "$tst" >/tmp/opencode/z02-a.bin
-head -c "$len" "$asmout" >/tmp/opencode/z02-b.bin
-cmp -s /tmp/opencode/z02-a.bin /tmp/opencode/z02-b.bin \
-	|| fail "assembler output differs from TST8080.COM over $len bytes"
+len=$(stat -c %s "$asmout" 2>/dev/null || echo 0)
+pad=$(( (128 - len % 128) % 128 ))
+cp "$asmout" /tmp/opencode/z02-b.bin
+[ "$pad" -eq 0 ] || dd if=/dev/zero bs=1 count="$pad" >>/tmp/opencode/z02-b.bin 2>/dev/null
+clen=$(stat -c %s "$tst" 2>/dev/null || echo 0)
+printf 'asm %s bytes -> %s padded vs TST8080.COM %s bytes\n' "$len" "$((len + pad))" "$clen" >>"$log"
+cmp -s "$tst" /tmp/opencode/z02-b.bin \
+	|| fail "zero-padded assembler output differs from TST8080.COM"
 pass
