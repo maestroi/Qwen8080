@@ -344,8 +344,11 @@ fn hex_bytes(bytes: &[u8]) -> String {
 }
 
 /// The terminal session (M4): raw mode, no alternate screen — this is a
-/// console, not a game. Ctrl-] quits from anywhere and the terminal is left
-/// exactly as it was: cursor visible, echo on, prompt on a clean line.
+/// console, not a game. The session owns the screen: on entry the terminal
+/// is cleared and the cursor homed (ESC[2J ESC[H) so the sign-on starts at
+/// row 1 with no old text above it. Ctrl-] quits from anywhere and the
+/// terminal is left exactly as it was: cursor visible, echo on, prompt on a
+/// clean line.
 fn boot_tty(
     machine: &mut i8080_cli::boot::BootMachine,
     signon: &str,
@@ -354,6 +357,12 @@ fn boot_tty(
     let mut out = std::io::stdout();
     if enable_raw_mode().is_err() {
         eprintln!("i8080: boot: cannot initialize the terminal");
+        return ExitCode::FAILURE;
+    }
+    // Own the screen: clear + home before the sign-on, so it lands on row 1.
+    if out.write_all(b"\x1b[2J\x1b[H").is_err() {
+        let _ = disable_raw_mode();
+        eprintln!("i8080: boot: terminal write error");
         return ExitCode::FAILURE;
     }
     if out

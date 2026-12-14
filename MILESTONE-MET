@@ -10,3 +10,7 @@ supporting: cargo test --release -p i8080-core --test z80_m10 -> 11 passed (FF-m
 check: ./checks/z05.sh
 real output: z05: PASS, rc 0 — real CP/M boots on the Z80 core in a tmux pty; typing ZEXDOC then ZEXALL at A> each show banner "Z80 instruction exerciser", 67 dot-padded "  OK", "Tests complete", zero "ERROR ****", and return to a bare "A>" (the check enforces all of it, delta-based per program)
 supporting: headless release `boot --cpu z80`: ZEXDOC 52.4s / ZEXALL 52.3s, each 67 OK + Tests complete, rc 0 (several billion instructions each — BUDGET 3B→12B); boot_tty batches 8192 steps between crossterm polls (per-instruction polling starved the guest ~40x); `cargo test -p i8080-cli --test z05_boot_cpu` → 4 passed; `./verify.sh` → verify: OK; fail demo (Z_FIXTURES, 8-byte truncated ZEXDOC) → `z05: FAIL: ZEXDOC: no banner`
+
+check: cd /tmp/opencode && /home/openloop/openloop-projects/qwen8080/target/release/i8080 mkdisk --force fixchk.img && printf 'wait 60s A>\nscreen /tmp/opencode/fixscr.txt\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 --timeout 60s -- /home/openloop/openloop-projects/qwen8080/target/release/i8080 boot fixchk.img && head -1 /tmp/opencode/fixscr.txt | grep -q '64K CP/M'
+real output: play: 4 steps passed; check rc=0; fixscr.txt row 1 = "64K CP/M 2.2 i8080 0.2.0" (sign-on on row 1, no old text above; terminal restored after Ctrl-])
+supporting: cargo test -p i8080-cli --test fix_boot_screen -> ok (red pre-fix: "the session screen does not start with clear+home (ESC[2J ESC[H)"); ./verify.sh -> verify: OK
