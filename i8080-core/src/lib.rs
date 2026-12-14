@@ -68,6 +68,14 @@ pub struct Cpu {
     e2: u8,
     h2: u8,
     l2: u8,
+    /// The Z80 index registers (M6): IX/IY, the DD/FD prefix's target —
+    /// reached with displacements (LD r,(ix+d), ALU (ix+d), INC/DEC
+    /// (ix+d), DD CB d op), by PUSH/POP (DD/FD E3/E1), JP (ix) and
+    /// LD SP,ix (DD/FD F9); ADD ix,rr's HL field is the index itself.
+    /// The 8080 path never touches them; `reset` clears them like the
+    /// rest.
+    ix: u16,
+    iy: u16,
     /// The Z80's I (interrupt vector base) and R (memory refresh) registers
     /// (M5: ED 47/4F store, ED 57/5F load; M9 consumes them).
     i: u8,
@@ -243,6 +251,82 @@ impl Cpu {
         self.z = r == 0;
         self.s = r & 0x80 != 0;
         self.p = r.count_ones().is_multiple_of(2);
+    }
+
+    /// The signed displacement byte at pc; pc advances by 1 (the DD/FD
+    /// mod-rm displacement, also the DD CB operand's).
+    fn disp(&mut self, bus: &mut impl Bus) -> i8 {
+        let d = bus.read(self.pc) as i8;
+        self.pc = self.pc.wrapping_add(1);
+        d
+    }
+
+    /// INC/DEC register-byte flags (documented Z80): S/Z from the result,
+    /// H = bit-3 carry (INC) / no borrow (DEC), P/V = signed overflow, C
+    /// untouched; N is the flag byte's hardwired bit until M7 (DEC's 1
+    /// matches, INC's 0 cannot be expressed).
+    fn flags_incdec(&mut self, v: u8, res: u8, inc: bool) {
+        self.z = res == 0;
+        self.s = res & 0x80 != 0;
+        self.ac = if inc {
+            (v & 0xF) + 1 > 0xF
+        } else {
+            v & 0xF == 0
+        };
+        self.p = if inc { v == 0x7F } else { v == 0x80 };
+    }
+
+    /// The CB group's computation for operand byte `v` under sub-opcode
+    /// `sub`: sets the flags and returns the byte to store (`None` for
+    /// BIT — it never writes) plus the cycles for the memory form (the
+    /// (HL) / (ix+d) cases). Quadrants per the documented CB table:
+    /// 00-3F shifts/rotates, 40-7F BIT, 80-BF RES, C0-FF SET — ZEXDOC's
+    /// own tstr lines pin it (.git/openloop-ref/zexdoc.z80: bitz80
+    /// `<0cbh,040h>` = BIT 0,B; bitx `<0ddh,0cbh,1,046h>` = BIT
+    /// 0,(IX+1); srzx `<0ddh,0cbh,1,086h>` = op 86h = RES 0,(IX+1) in
+    /// its '<set,res>' group).
+    fn cb_calc(&mut self, sub: u8, v: u8) -> (Option<u8>, u8) {
+        match sub >> 6 {
+            0 => {
+                // RLC RRC RL RR SLA SRA SLL SRL (bits 5-3 select).
+                let (res, cout) = match (sub >> 3) & 7 {
+                    0 => (v.rotate_left(1), v >> 7),
+                    1 => (v.rotate_right(1), v & 1),
+                    2 => ((v << 1) | self.cy as u8, v >> 7),
+                    3 => ((v >> 1) | ((self.cy as u8) << 7), v & 1),
+                    4 => (v << 1, v >> 7),
+                    5 => ((v >> 1) | (v & 0x80), v & 1),
+                    6 => ((v << 1) | 1, v >> 7), // SLL (undocumented SHL)
+                    _ => (v >> 1, v & 1),
+                };
+                self.ac = false;
+                self.cy = cout != 0;
+                self.flags_szp(res);
+                (Some(res), 15)
+            }
+            1 => {
+                // BIT b,r: Z/P-V = (!bit), H=1, C untouched, S only on
+                // bit 7; the operand itself is never written.
+                let bit = v & (1u8 << ((sub >> 3) & 7));
+                self.z = bit == 0;
+                self.p = bit == 0;
+                self.ac = true;
+                if (sub >> 3) & 7 == 7 {
+                    self.s = bit != 0;
+                }
+                (None, 12)
+            }
+            2 => {
+                // RES b,r: no flag effect at all.
+                let mask = 1u8 << ((sub >> 3) & 7);
+                (Some(v & !mask), 15)
+            }
+            _ => {
+                // SET b,r: no flag effect at all.
+                let mask = 1u8 << ((sub >> 3) & 7);
+                (Some(v | mask), 15)
+            }
+        }
     }
 
     /// S/Z/P/V for a 16-bit ADC/SBC result: S/Z from the 16-bit result,
@@ -832,44 +916,273 @@ impl Cpu {
                 self.pc = self.pc.wrapping_add(1);
                 let r = sub & 7;
                 let v = self.get_r(bus, r);
-                match sub & 0xC0 {
-                    0x00 => {
-                        // RLC RRC RL RR SLA SRA SLL SRL (bits 5-3 select).
-                        let (res, cout) = match (sub >> 3) & 7 {
-                            0 => (v.rotate_left(1), v >> 7),
-                            1 => (v.rotate_right(1), v & 1),
-                            2 => ((v << 1) | self.cy as u8, v >> 7),
-                            3 => ((v >> 1) | ((self.cy as u8) << 7), v & 1),
-                            4 => (v << 1, v >> 7),
-                            5 => ((v >> 1) | (v & 0x80), v & 1),
-                            6 => ((v << 1) | 1, v >> 7), // SLL (undocumented SHL)
-                            _ => (v >> 1, v & 1),
+                let (res, mem_cyc) = self.cb_calc(sub, v);
+                if let Some(res) = res {
+                    self.set_r(bus, r, res);
+                }
+                Some(if r == 6 { mem_cyc } else { 8 })
+            }
+            0xDD | 0xFD => {
+                // DD/FD prefix (M6): the IX/IY index-register group — the
+                // documented forms with displacements (LD r,(ix+d) incl.
+                // the 0x26/0x2E H/L forms and the 0x70-0x77 store forms,
+                // ALU (ix+d), INC/DEC of ixh/ixl/(ix+d), LD (ix+d),n,
+                // ADD ix,rr with field 2 = the index itself, PUSH/POP ix,
+                // JP (ix), LD SP,ix, and DD CB d op), plus the 16-bit
+                // loads. Encodings cross-checked against ZEXDOC's own
+                // tstr lines (.git/openloop-ref/zexdoc.z80: <0ddh,9>,
+                // <0ddh,046h,1>, <0ddh,070h,1>, <0ddh,086h,1>,
+                // <0ddh,0cbh,1,046h>, <0ddh,023h>, <0ddh,024h>,
+                // <0ddh,02ch>, <0ddh,034h,1>, <0ddh,036h,1>,
+                // <0ddh,026h>). A repeated DD/FD prefix replaces the
+                // first (hardware: the last prefix wins). An unknown
+                // sub-opcode returns None with pc on it, so the 8080
+                // decode runs it (DD 44 = LD B,B, DD 31 = LD SP,nn,
+                // DD 76 = HALT). T-cycles are placeholders.
+                let iy = op == 0xFD;
+                let mut sub = bus.read(self.pc);
+                while sub == 0xDD || sub == 0xFD {
+                    self.pc = self.pc.wrapping_add(1);
+                    sub = bus.read(self.pc);
+                }
+                let base = if iy { self.iy } else { self.ix };
+                match sub {
+                    0x09 | 0x19 | 0x29 | 0x39 => {
+                        // ADD ix,rr: H = carry from bit 11, C = carry
+                        // out, S/Z/P untouched (as ADD HL,rr); the HL
+                        // field is the index itself (ZEXDOC's
+                        // 'add ix,<bc,de,ix,sp>').
+                        self.pc = self.pc.wrapping_add(1);
+                        let src = match (sub >> 4) & 3 {
+                            0 => self.get_rp(0),
+                            1 => self.get_rp(1),
+                            2 => base,
+                            _ => self.sp,
                         };
-                        self.set_r(bus, r, res);
-                        self.ac = false;
-                        self.cy = cout != 0;
-                        self.flags_szp(res);
-                        Some(if r == 6 { 15 } else { 8 })
-                    }
-                    0x40 | 0x80 => {
-                        // SET/RES b,r: no flag effect at all.
-                        let mask = 1u8 << ((sub >> 3) & 7);
-                        let res = if sub & 0x40 != 0 { v | mask } else { v & !mask };
-                        self.set_r(bus, r, res);
-                        Some(if r == 6 { 15 } else { 8 })
-                    }
-                    _ => {
-                        // BIT b,r: Z/P-V = (!bit), H=1, C untouched, S only
-                        // on bit 7; the register itself is never written.
-                        let bit = v & (1u8 << ((sub >> 3) & 7));
-                        self.z = bit == 0;
-                        self.p = bit == 0;
-                        self.ac = true;
-                        if (sub >> 3) & 7 == 7 {
-                            self.s = bit != 0;
+                        let sum32 = u32::from(base) + u32::from(src);
+                        let sum = sum32 as u16;
+                        self.ac = (base & 0xFFF) + (src & 0xFFF) > 0xFFF;
+                        self.cy = sum32 > 0xFFFF;
+                        if iy {
+                            self.iy = sum;
+                        } else {
+                            self.ix = sum;
                         }
-                        Some(if r == 6 { 12 } else { 8 })
+                        Some(15)
                     }
+                    0x21 | 0x2A => {
+                        // LD ix,nn / LD ix,(nn): little-endian.
+                        self.pc = self.pc.wrapping_add(1);
+                        if sub == 0x21 {
+                            let v = self.imm16(bus);
+                            if iy {
+                                self.iy = v;
+                            } else {
+                                self.ix = v;
+                            }
+                        } else {
+                            let addr = self.imm16(bus);
+                            let lo = bus.read(addr);
+                            let hi = bus.read(addr.wrapping_add(1));
+                            if iy {
+                                self.iy = ((hi as u16) << 8) | lo as u16;
+                            } else {
+                                self.ix = ((hi as u16) << 8) | lo as u16;
+                            }
+                        }
+                        Some(if sub == 0x21 { 14 } else { 20 })
+                    }
+                    0x22 => {
+                        // LD (nn),ix: little-endian store.
+                        self.pc = self.pc.wrapping_add(1);
+                        let addr = self.imm16(bus);
+                        bus.write(addr, (base & 0xFF) as u8);
+                        bus.write(addr.wrapping_add(1), (base >> 8) as u8);
+                        Some(20)
+                    }
+                    0x23 | 0x2B => {
+                        // INC ix / DEC ix: no flag effect.
+                        self.pc = self.pc.wrapping_add(1);
+                        let v = if sub == 0x23 {
+                            base.wrapping_add(1)
+                        } else {
+                            base.wrapping_sub(1)
+                        };
+                        if iy {
+                            self.iy = v;
+                        } else {
+                            self.ix = v;
+                        }
+                        Some(10)
+                    }
+                    0x24 | 0x25 | 0x2C | 0x2D => {
+                        // INC/DEC ixh/ixl: the documented S/Z/H(bit-3)/
+                        // P-V(overflow) flags, C untouched, N the
+                        // hardwired bit until M7.
+                        self.pc = self.pc.wrapping_add(1);
+                        let half = (base >> 8) as u8;
+                        let low = base as u8;
+                        let (new_half, new_low) = if sub == 0x24 || sub == 0x25 {
+                            let r = if sub == 0x24 {
+                                half.wrapping_add(1)
+                            } else {
+                                half.wrapping_sub(1)
+                            };
+                            self.flags_incdec(half, r, sub == 0x24);
+                            (r, low)
+                        } else {
+                            let r = if sub == 0x2C {
+                                low.wrapping_add(1)
+                            } else {
+                                low.wrapping_sub(1)
+                            };
+                            self.flags_incdec(low, r, sub == 0x2C);
+                            (half, r)
+                        };
+                        let new_base = (u16::from(new_half) << 8) | u16::from(new_low);
+                        if iy {
+                            self.iy = new_base;
+                        } else {
+                            self.ix = new_base;
+                        }
+                        Some(8)
+                    }
+                    0x26 | 0x2E => {
+                        // LD h,(ix+d) / LD l,(ix+d) (the 0x26/0x2E slot).
+                        self.pc = self.pc.wrapping_add(1);
+                        let d = self.disp(bus);
+                        let addr = base.wrapping_add(d as i16 as u16);
+                        let v = bus.read(addr);
+                        if sub == 0x26 {
+                            self.h = v;
+                        } else {
+                            self.l = v;
+                        }
+                        Some(19)
+                    }
+                    0x34 | 0x35 => {
+                        // INC/DEC (ix+d): the documented flags.
+                        self.pc = self.pc.wrapping_add(1);
+                        let d = self.disp(bus);
+                        let addr = base.wrapping_add(d as i16 as u16);
+                        let v = bus.read(addr);
+                        let r = if sub == 0x34 {
+                            v.wrapping_add(1)
+                        } else {
+                            v.wrapping_sub(1)
+                        };
+                        bus.write(addr, r);
+                        self.flags_incdec(v, r, sub == 0x34);
+                        Some(23)
+                    }
+                    0x36 => {
+                        // LD (ix+d),n.
+                        self.pc = self.pc.wrapping_add(1);
+                        let d = self.disp(bus);
+                        let addr = base.wrapping_add(d as i16 as u16);
+                        let n = bus.read(self.pc);
+                        self.pc = self.pc.wrapping_add(1);
+                        bus.write(addr, n);
+                        Some(19)
+                    }
+                    0x40..=0xBF if (sub & 7 == 6 || sub & 0x38 == 0x30) && sub != 0x76 => {
+                        // The mod-rm group with rm = 6. Two encodings:
+                        // rm in bits 2-0 (0x46+: LD r,(ix+d) with dest =
+                        // bits 5-3, and the eight ALU ops on (ix+d) —
+                        // the 8080 ALU flag rules) and rm in bits 5-3
+                        // (0x70-0x77: LD (ix+d),r with src = bits 2-0;
+                        // ZEXDOC's st8ix1 `<0ddh,070h,1>` = LD
+                        // (IX+1),B). 0x76 stays HALT via the 8080 path;
+                        // 0x26/0x2E/0x34/0x35/0x36 are handled above.
+                        self.pc = self.pc.wrapping_add(1);
+                        let d = self.disp(bus);
+                        let addr = base.wrapping_add(d as i16 as u16);
+                        if sub < 0x80 && sub & 7 == 6 {
+                            // LD r,(ix+d)
+                            let v = bus.read(addr);
+                            self.set_r(bus, (sub >> 3) & 7, v);
+                            Some(19)
+                        } else if sub < 0x80 {
+                            // LD (ix+d),r (src = bits 2-0; 6 is 0x76,
+                            // excluded above)
+                            let v = self.get_r(bus, sub & 7);
+                            bus.write(addr, v);
+                            Some(19)
+                        } else {
+                            let v = bus.read(addr);
+                            match (sub >> 3) & 7 {
+                                0 => self.add(v, false),
+                                1 => self.add(v, self.cy),
+                                2 => self.sub(v, false),
+                                3 => self.sub(v, self.cy),
+                                4 => {
+                                    let a = self.a;
+                                    self.logic(a & v, v, true)
+                                }
+                                5 => {
+                                    let a = self.a;
+                                    self.logic(a ^ v, v, false)
+                                }
+                                6 => {
+                                    let a = self.a;
+                                    self.logic(a | v, v, false)
+                                }
+                                _ => self.cmp(v),
+                            }
+                            Some(19)
+                        }
+                    }
+                    0xCB => {
+                        // DD CB d op: the CB computation on the (ix+d)
+                        // byte (the displacement's operand, then the op).
+                        self.pc = self.pc.wrapping_add(1);
+                        let d = self.disp(bus);
+                        let sub2 = bus.read(self.pc);
+                        self.pc = self.pc.wrapping_add(1);
+                        let addr = base.wrapping_add(d as i16 as u16);
+                        let v = bus.read(addr);
+                        let (res, mem_cyc) = self.cb_calc(sub2, v);
+                        if let Some(res) = res {
+                            bus.write(addr, res);
+                        }
+                        Some(mem_cyc + 8)
+                    }
+                    0xE1 | 0xE3 => {
+                        // POP ix / PUSH ix: the high byte lands first
+                        // (the 8080 PUSH order).
+                        self.pc = self.pc.wrapping_add(1);
+                        if sub == 0xE3 {
+                            self.push(bus, (base >> 8) as u8);
+                            self.push(bus, base as u8);
+                            Some(15)
+                        } else {
+                            let lo = self.pop(bus);
+                            let hi = self.pop(bus);
+                            if iy {
+                                self.iy = ((hi as u16) << 8) | lo as u16;
+                            } else {
+                                self.ix = ((hi as u16) << 8) | lo as u16;
+                            }
+                            Some(14)
+                        }
+                    }
+                    0xE9 => {
+                        // JP (ix): pc <- the index.
+                        self.pc = self.pc.wrapping_add(1);
+                        if iy {
+                            self.pc = self.iy;
+                        } else {
+                            self.pc = self.ix;
+                        }
+                        Some(8)
+                    }
+                    0xF9 => {
+                        // LD SP,ix.
+                        self.pc = self.pc.wrapping_add(1);
+                        self.sp = base;
+                        Some(10)
+                    }
+                    _ => None, // unknown sub: 8080 path, pc on it
                 }
             }
             _ => None,

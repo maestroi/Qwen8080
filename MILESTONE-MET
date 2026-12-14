@@ -1,6 +1,6 @@
-M5 — the ED prefix group executes (z80_ed).
+M6 — the DD/FD index-register group executes (z80_ixiy).
 
-Command: cargo test -p i8080-core --test z80_ed
-Output: test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+Command: cargo test -p i8080-core --test z80_ixiy
+Output: test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 
-All ED groups (8-bit NEG/RETN/RETI/RLD/RRD/LD I,R,A/IM, 16-bit ADD/ADC/SBC/LD (nn), 8-bit I-O, and the block group) with documented flags per the CPCWiki table + ZEXDOC-pinned opcode map; ./verify.sh -> verify: OK.
+LD IX/IY,nn, LD (nn),rr / LD rr,(nn), the documented indexed forms (LD r,(ix+d) both encodings, LD (ix+d),r/n, ALU (ix+d), INC/DEC ixh/ixl/(ix+d), ADD ix,rr, PUSH/POP ix, JP (ix), LD SP,ix, DD CB d op) with displacements, flags per the documented table; this increment also fixed M4's CB quadrant rotation (BIT 40-7F / RES 80-BF / SET C0-FF, ZEXDOC-pinned) and re-recorded z80_cb's quadrant bytes; ./verify.sh -> verify: OK.

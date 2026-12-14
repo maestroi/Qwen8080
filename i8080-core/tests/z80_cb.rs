@@ -156,7 +156,7 @@ fn set_res_all_registers_flags_untouched() {
     for r in 0..8u8 {
         let mut setup = p2();
         setup.extend_from_slice(&setup_reg(r, 0x00));
-        let (a, f) = run_body(&setup, 0x40 | (3 << 3) | r, 0x78 + r);
+        let (a, f) = run_body(&setup, 0xC0 | (3 << 3) | r, 0x78 + r);
         assert_eq!(a, 0x08, "SET 3 of 00h, reg {r}");
         assert_eq!(f, 0x83, "SET 3 must leave flags untouched, reg {r}");
 
@@ -178,7 +178,7 @@ fn bit_all_registers_all_bits() {
             // v=80h, preset P3: bit 7 -> Z=0,PV=0,S=1; bits 0-6 -> Z=1,PV=1,S=0.
             let mut setup = p3();
             setup.extend_from_slice(&setup_reg(r, 0x80));
-            let (a, f) = run_body(&setup, 0xC0 | (b << 3) | r, 0x78 + r);
+            let (a, f) = run_body(&setup, 0x40 | (b << 3) | r, 0x78 + r);
             assert_eq!(a, 0x80, "BIT {b} must not change the register, reg {r}");
             let want = 0x10 // H=1 (N bit masked out of both sides)
                 + u8::from(b != 7) * 0x44 // Z=1, P/V=1 for the zero bits
@@ -189,7 +189,7 @@ fn bit_all_registers_all_bits() {
             // bit 7 clears S, bits 0-6 keep S=1; C stays 1 everywhere.
             let mut setup = p2();
             setup.extend_from_slice(&setup_reg(r, 0x00));
-            let (a, f) = run_body(&setup, 0xC0 | (b << 3) | r, 0x78 + r);
+            let (a, f) = run_body(&setup, 0x40 | (b << 3) | r, 0x78 + r);
             assert_eq!(a, 0x00, "BIT {b} of 00h, reg {r}");
             let want = 0xD5 // S(kept for b<7), H, Z, P/V, C kept
                 - u8::from(b == 7) * 0x80; // S = the tested bit (0 here)
