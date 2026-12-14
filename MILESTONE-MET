@@ -2,3 +2,7 @@ check: curl -fsSL -o fixtures/ZEXDOC.COM https://raw.githubusercontent.com/anoth
 real output: rc 0 (banner matched within the 20s timeout)
 probe: banner at +0.00s, group lines +1.93s/+2.87s/+3.81s/+4.75s — progressive, no end-loaded dump
 cargo test -p i8080-cli --test cpm_streams -> ok (red pre-fix: "no console output within 5s", 5.00s); ./verify.sh -> verify: OK; ./checks/z03.sh -> z03: PASS
+
+check: ./checks/z04.sh
+real output: z04: PASS, rc 0 — ZEXALL.COM on the Z80 core: banner "Z80 instruction exerciser", 67 dot-padded "  OK" lines, "Tests complete", no "ERROR **** crc expected:" (the check enforces all four)
+supporting: cargo test --release -p i8080-core --test z80_m10 -> 11 passed (FF-masked group CRCs from the fixture ROM); sst ed 42/52/62/72 -> 4000/4000; sst ed a0/a8 -> pass; sst dd/fd cb 46..7e -> 10000/10000; full cargo test --release -p i8080-core green; ./verify.sh -> verify: OK
