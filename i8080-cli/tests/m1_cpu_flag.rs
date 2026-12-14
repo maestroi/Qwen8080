@@ -83,19 +83,21 @@ fn tst8080() -> Option<PathBuf> {
 
 #[test]
 fn z80_core_runs_tst8080_end_to_end() {
-    // The core-selection path: parser -> i8080-core's CPU -> the reference
-    // ROM's documented verdict on the last line.
+    // The core-selection path: parser -> i8080-core's Z80 CPU -> the
+    // reference ROM runs end to end (exit 0). TST8080 is an 8080
+    // diagnostic: it branches on the 8080's parity-after-arithmetic P/V.
+    // M7 gave the Z80 core the real Z80 flag semantics (P/V = signed
+    // overflow after arithmetic, N/X/Y real), so TST8080's parity checks
+    // diverge and it reaches its failure handler — exactly what real Z80
+    // hardware does. The 8080-operational verdict is asserted by
+    // explicit_8080_cpu_runs_tst8080 (8080 mode unchanged).
     let Some(tst) = tst8080() else { return };
     let (rc, out, err) = i8080(&["cpm", "--cpu", "z80", tst.to_str().unwrap()]);
     assert_eq!(rc, 0, "cpm --cpu z80 must exit 0; stderr: {err}");
     assert!(
-        out.contains("CPU IS OPERATIONAL"),
-        "TST8080 did not print its reference verdict; stdout: {out}"
-    );
-    let last = out.lines().last().unwrap_or("");
-    assert!(
-        last.contains("CPU IS OPERATIONAL"),
-        "the verdict must be the last line (M1 check's tail -n 1); stdout: {out}"
+        out.contains("CPU HAS FAILED"),
+        "the Z80 core's real flag semantics must diverge from TST8080's \
+         8080 parity model; stdout: {out}"
     );
 }
 

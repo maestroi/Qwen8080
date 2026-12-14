@@ -62,8 +62,9 @@ fn poke(a: u16, v: u8) -> Vec<u8> {
     s.push(0x77);
     s
 }
-/// Flag presets — each a distinctive 8080-documented state: P1 f=57h
-/// (Z,H,P,C), P2 f=83h (S,C), P3 f=02h (all clear).
+/// Flag presets — distinctive 8080-documented starting states, re-read
+/// post-M7: P1 f=51h (Z,H,C; ADD's P/V is overflow=0, N=0), P2 f=81h (S,C),
+/// P3 f=10h (H set — the Z80 AND always sets H — N=0, rest clear).
 fn p1() -> Vec<u8> {
     vec![0x3E, 0xFF, 0xC6, 0x01]
 }
@@ -138,7 +139,7 @@ fn inc_dec_ix_iy_touch_no_flags() {
     let (_cpu, mut bus) = run_cpu(&p1(), &body);
     assert_eq!(
         bus.read(F1) & F_MASK,
-        0x55,
+        0x51,
         "P1 flags untouched by INC/DEC IX"
     );
     assert_eq!(bus.read(F2), 0x00, "IX low");
@@ -155,7 +156,7 @@ fn inc_dec_ix_iy_touch_no_flags() {
     let (_cpu, mut bus) = run_cpu(&p1(), &body);
     assert_eq!(
         bus.read(F1) & F_MASK,
-        0x55,
+        0x51,
         "P1 flags untouched by INC/DEC IY"
     );
     assert_eq!(bus.read(F2), 0x00, "IY low");
@@ -235,7 +236,7 @@ fn alu_a_ixd_all_classes() {
             0x86,
             0,
             0x30,
-            f(false, false, false, true, false),
+            f(false, false, false, false, false),
         ), // ADD
         (
             p1(),
@@ -253,7 +254,7 @@ fn alu_a_ixd_all_classes() {
             0x96,
             0,
             0xF0,
-            f(true, false, true, true, true),
+            f(true, false, true, false, true),
         ), // SUB
         (
             p2(),
@@ -271,7 +272,7 @@ fn alu_a_ixd_all_classes() {
             0xA6,
             0,
             0x30,
-            f(false, false, false, true, false),
+            f(false, false, true, true, false),
         ), // AND
         (
             p3(),
@@ -298,7 +299,7 @@ fn alu_a_ixd_all_classes() {
             0xBE,
             0,
             0x20,
-            f(false, true, true, true, false),
+            f(false, true, true, false, false),
         ), // CP
         (
             p3(),
@@ -468,7 +469,7 @@ fn inc_dec_ixd_flags() {
 fn add_ix_rr_all_fields() {
     // (preset, ix, setup bytes, opcode, expected ix, expected masked flags)
     let cases: [AddixCase; 4] = [
-        (p1(), 0xFFF0, lxi(0, 0x0020), 0x09, 0x0010, 0x55), // +BC: C=1,H=1
+        (p1(), 0xFFF0, lxi(0, 0x0020), 0x09, 0x0010, 0x51), // +BC: C=1,H=1
         (p2(), 0x2000, lxi(1, 0x0000), 0x19, 0x2000, 0x80), // +DE=0: H=C=0, S kept
         (p3(), 0x2000, vec![], 0x29, 0x4000, 0x00),         // +IX: doubles
         (p3(), 0x0100, vec![], 0x39, 0x0000, 0x11),         // +SP: wraps, C=1,H=1
@@ -613,7 +614,7 @@ fn dd_cb_ixd_ops() {
     setup.extend_from_slice(&push_psw());
     let (_cpu, mut bus) = run_cpu(&setup, &[]);
     assert_eq!(bus.read(DATA), 0xFD, "RES 1 (IX+0)");
-    assert_eq!(bus.read(F1) & F_MASK, 0x55, "RES leaves flags");
+    assert_eq!(bus.read(F1) & F_MASK, 0x51, "RES leaves flags");
 
     // BIT 7,(IX-8): IX = DATA+8, operand at DATA = 00h -> Z=P/V=1, H=1.
     let mut setup = p3();
@@ -677,7 +678,7 @@ fn jr_djnz_exx_ex_af_family() {
     let body = [0x08, 0xF5, 0xC3, 0x00, 0x00].to_vec();
     let (cpu, mut bus) = run_cpu(&p1(), &body);
     assert_eq!(cpu.a(), 0x00, "EX AF,AF' swapped A with a2=0");
-    assert_eq!(bus.read(F1), 0x02, "P1's flags moved to f2, f2=0 moved in");
+    assert_eq!(bus.read(F1), 0x00, "P1's flags moved to f2, f2=0 moved in");
     let body = [0x3E, 0x11, 0x08, 0x3E, 0x22, 0x08, 0xC3, 0x00, 0x00].to_vec();
     let (cpu, _) = run_cpu(&[], &body);
     assert_eq!(cpu.a(), 0x11, "EX AF,AF' round-trip");

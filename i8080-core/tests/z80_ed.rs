@@ -130,8 +130,11 @@ fn poke(a: u16, v: u8) -> Vec<u8> {
     s.push(0x77);
     s
 }
-/// Flag presets — each a distinctive 8080-documented state (as in z80_cb):
-/// P1 f=57h (Z,H,P,C set), P2 f=83h (S,C set), P3 f=02h (all clear).
+/// Flag presets — distinctive 8080-documented starting states (as in
+/// z80_cb), re-read post-M7: P1 f=51h (Z,H,C set; ADD's P/V is overflow=0,
+/// N=0), P2 f=81h (S,C set), P3 f=10h (H set — the Z80 AND always sets H —
+/// N=0, rest clear). The preset is only observed by the "flags untouched"
+/// full-byte compares below.
 fn p1() -> Vec<u8> {
     vec![0x3E, 0xFF, 0xC6, 0x01]
 }
@@ -348,7 +351,7 @@ fn ld_nn_rr_and_rr_nn() {
     );
     assert_eq!(bus.read(NN), 0x34, "LD (nn),HL lo");
     assert_eq!(bus.read(NN + 1), 0x12, "LD (nn),HL hi");
-    assert_eq!(bus.read(F1), 0x83, "LD (nn),HL flags untouched");
+    assert_eq!(bus.read(F1), 0x81, "LD (nn),HL flags untouched");
     // ED 43: LD (nn),BC with BC=ABCDh.
     let mut setup = p3();
     setup.extend_from_slice(&lxi(0, 0xABCD));
@@ -359,7 +362,7 @@ fn ld_nn_rr_and_rr_nn() {
     );
     assert_eq!(bus.read(NN), 0xCD, "LD (nn),BC lo");
     assert_eq!(bus.read(NN + 1), 0xAB, "LD (nn),BC hi");
-    assert_eq!(bus.read(F1), 0x02, "LD (nn),BC flags untouched");
+    assert_eq!(bus.read(F1), 0x10, "LD (nn),BC flags untouched");
     // ED 73: LD (nn),SP (SP = 0FF00h).
     let (_, mut bus) = run_cpu(&p3(), &[0xED, 0x73, NN as u8, (NN >> 8) as u8], &[]);
     assert_eq!(bus.read(NN), 0x00, "LD (nn),SP lo");
@@ -396,7 +399,7 @@ fn ld_nn_rr_and_rr_nn() {
         &push_psw(),
     );
     assert_eq!(bus.read(0x0122), 0x5A, "LD SP,(nn) moved the stack (A)");
-    assert_eq!(bus.read(0x0121), 0x02, "LD SP,(nn) moved the stack (F)");
+    assert_eq!(bus.read(0x0121), 0x10, "LD SP,(nn) moved the stack (F)");
 }
 
 /// IN r,(C) (ED 40/78), IN 0,(C) (ED 70, discard) and OUT (C),r /
@@ -434,11 +437,11 @@ fn in_out_c_flags_and_data() {
     setup.extend_from_slice(&mvi(0, 0x77));
     let (_, mut bus) = run_io(&setup, &[0xED, 0x41], &push_psw(), 0);
     assert_eq!(bus.outs, vec![(0x56, 0x77)], "OUT (C),B wrote port 56h");
-    assert_eq!(bus.cpm.read(F1), 0x57, "OUT (C),B flags untouched");
+    assert_eq!(bus.cpm.read(F1), 0x51, "OUT (C),B flags untouched");
     // OUT (C),0: the byte 00h goes out; no flags, no registers.
     let (_, mut bus) = run_io(&p3(), &[0xED, 0x71], &push_psw(), 0);
     assert_eq!(bus.outs, vec![(0x00, 0x00)], "OUT (C),0 wrote 00h");
-    assert_eq!(bus.cpm.read(F1), 0x02, "OUT (C),0 flags untouched");
+    assert_eq!(bus.cpm.read(F1), 0x10, "OUT (C),0 flags untouched");
 }
 
 /// LDI/LDD (+ LDIR/LDDR): the byte moves (HL) -> (DE), HL/DE step, BC

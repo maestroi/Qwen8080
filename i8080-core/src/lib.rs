@@ -57,6 +57,14 @@ pub struct Cpu {
     ac: bool,
     p: bool,
     cy: bool,
+    // Z80 flag semantics (M7): N = bit 1 — set by subtraction, cleared by
+    // addition/logic (INC 0, DEC 1, per the CPCWiki table); X/Y = bits 3/5
+    // — copies of bits 3/5 of the result byte (Young's paper). The 8080
+    // path never reads them: `psw` hardwires bit 1 to 1 and bits 3/5 to 0
+    // there, as before.
+    n: bool,
+    x: bool,
+    y: bool,
     // Z80 register set (M3): the alternate accumulator plus its flag byte
     // snapshot and the alternate BC/DE/HL, swapped by `EX AF,AF'` / `EXX`.
     // The 8080 path never touches them; `reset` clears them like the rest.
@@ -246,11 +254,16 @@ impl Cpu {
         }
     }
 
-    /// S/Z/P from a result — the three flags every arithmetic/logic op sets.
+    /// S/Z/P from a result — the three flags every arithmetic/logic op
+    /// sets — plus X/Y, the copies of the result's bits 3/5 (M7, the
+    /// CPCWiki legend: "5 = bit 5 of the result byte, 3 = bit 3 of the
+    /// result byte"; the 8080 path ignores them).
     fn flags_szp(&mut self, r: u8) {
         self.z = r == 0;
         self.s = r & 0x80 != 0;
         self.p = r.count_ones().is_multiple_of(2);
+        self.x = r & 0x08 != 0;
+        self.y = r & 0x20 != 0;
     }
 
     /// The signed displacement byte at pc; pc advances by 1 (the DD/FD
@@ -262,9 +275,9 @@ impl Cpu {
     }
 
     /// INC/DEC register-byte flags (documented Z80): S/Z from the result,
-    /// H = bit-3 carry (INC) / no borrow (DEC), P/V = signed overflow, C
-    /// untouched; N is the flag byte's hardwired bit until M7 (DEC's 1
-    /// matches, INC's 0 cannot be expressed).
+    /// H = bit-3 carry (INC) / borrow (DEC), P/V = signed overflow, C
+    /// untouched; N = 0 for INC and 1 for DEC (the CPCWiki table's N
+    /// column — M7 replaces the hardwired bit), X/Y from the result.
     fn flags_incdec(&mut self, v: u8, res: u8, inc: bool) {
         self.z = res == 0;
         self.s = res & 0x80 != 0;
@@ -274,6 +287,9 @@ impl Cpu {
             v & 0xF == 0
         };
         self.p = if inc { v == 0x7F } else { v == 0x80 };
+        self.n = !inc;
+        self.x = res & 0x08 != 0;
+        self.y = res & 0x20 != 0;
     }
 
     /// The CB group's computation for operand byte `v` under sub-opcode
@@ -301,16 +317,20 @@ impl Cpu {
                 };
                 self.ac = false;
                 self.cy = cout != 0;
+                self.n = false; // the CPCWiki table: N = 0 for the shifts
                 self.flags_szp(res);
                 (Some(res), 15)
             }
             1 => {
                 // BIT b,r: Z/P-V = (!bit), H=1, C untouched, S only on
-                // bit 7; the operand itself is never written.
+                // bit 7, N = 0; the operand itself is never written.
+                // (X/Y keep their values — the table's BIT f5/f3 entries
+                // are internal-register leaks ZEXDOC masks out.)
                 let bit = v & (1u8 << ((sub >> 3) & 7));
                 self.z = bit == 0;
                 self.p = bit == 0;
                 self.ac = true;
+                self.n = false;
                 if (sub >> 3) & 7 == 7 {
                     self.s = bit != 0;
                 }
@@ -332,25 +352,36 @@ impl Cpu {
     /// S/Z/P/V for a 16-bit ADC/SBC result: S/Z from the 16-bit result,
     /// P/V = signed overflow — the operands' signs must be equal (ADC) or
     /// different (SBC), and the result's sign must differ from the first
-    /// operand's. H/C are the caller's (bit-11 carry / borrow).
+    /// operand's. N = 0/1 (the CPCWiki column; ZEXDOC masks it out). X/Y
+    /// from the result's high byte, bits 3/5 (the legend's "result byte"
+    /// for 16-bit ops is the high byte, as for S). H/C are the caller's
+    /// (bit-11 carry / borrow).
     fn flags16(&mut self, x: u16, y: u16, r: u16, is_add: bool) {
         self.z = r == 0;
         self.s = r & 0x8000 != 0;
         let signs_differ = (x ^ y) & 0x8000 != 0;
         let need_differ = if is_add { !signs_differ } else { signs_differ };
         self.p = need_differ && (x ^ r) & 0x8000 != 0;
+        self.n = !is_add;
+        let hi = (r >> 8) as u8;
+        self.x = hi & 0x08 != 0;
+        self.y = hi & 0x20 != 0;
     }
 
     /// The block-I-O flag model (CPCWiki's measured formulas): S/Z from
     /// the decremented B, P/V = parity of (tmp2 & 7) ^ B_new, H = C =
-    /// (tmp2 > 255). N would be tmp's bit 7 — the flag byte's bit 1 is
-    /// hardwired 1 here until M7, so it needs no write.
-    fn block_io_flags(&mut self, b_new: u8, tmp2: u16) {
+    /// (tmp2 > 255), N = tmp.7 (the byte the instruction moved). X/Y from
+    /// the decremented B's bits 3/5 (the table gives no formula here;
+    /// ZEXDOC masks bits 3/5 out).
+    fn block_io_flags(&mut self, b_new: u8, tmp2: u16, tmp: u8) {
         self.z = b_new == 0;
         self.s = b_new & 0x80 != 0;
         self.p = ((tmp2 & 7) as u8 ^ b_new).count_ones().is_multiple_of(2);
         self.ac = tmp2 > 255;
         self.cy = tmp2 > 255;
+        self.n = tmp & 0x80 != 0;
+        self.x = b_new & 0x08 != 0;
+        self.y = b_new & 0x20 != 0;
     }
 
     /// The ccc condition of a branch opcode (8080a-table.html CCC field).
@@ -388,38 +419,59 @@ impl Cpu {
         v
     }
 
-    /// A += operand (+ carry-in). The 8080 hardware flag model, one
-    /// behaviour: CY = carry out of bit 7, AC = carry out of bit 3 (the
-    /// lower-nibble sum + carry-in), S/Z/P from the result.
+    /// A += operand (+ carry-in). CY = carry out of bit 7, AC = carry out
+    /// of bit 3 (the lower-nibble sum + carry-in), S/Z from the result,
+    /// X/Y from the result's bits 3/5. P/V: the 8080's parity of the
+    /// result; the Z80's signed overflow (M7 — the operands' signs must be
+    /// equal and the result's sign must differ). N = 0.
     fn add(&mut self, operand: u8, cin: bool) {
-        let (a, b, ci) = (self.a as u16, operand as u16, cin as u16);
-        let sum = a + b + ci;
+        let (a, b, ci) = (self.a, operand, cin as u8);
+        let sum = u16::from(a) + u16::from(b) + u16::from(ci);
         self.a = sum as u8;
         self.cy = sum > 0xFF;
         self.ac = (a & 0xF) + (b & 0xF) + ci > 0xF;
+        self.n = false;
         self.flags_szp(self.a);
+        if self.kind == CpuKind::Z80 {
+            self.p = (a ^ b) & 0x80 == 0 && (a ^ self.a) & 0x80 != 0;
+        }
     }
 
     /// A -= operand (- borrow-in). Subtraction is two's-complement addition
     /// on the hardware, so AC = carry out of bit 3 of that addition = NO
     /// borrow out of bit 3 (the complement of the CY convention below).
+    /// P/V: the 8080's parity; the Z80's signed overflow (operands' signs
+    /// differ and the result's sign differs from the first operand's).
+    /// N = 1.
     fn sub(&mut self, operand: u8, bin: bool) {
         let a = self.a;
         let bi = bin as u8;
         self.a = a.wrapping_sub(operand).wrapping_sub(bi);
         self.cy = (a as u16) < (operand as u16) + u16::from(bi);
         self.ac = (a & 0xF) >= (operand & 0xF) + bi;
+        self.n = true;
         self.flags_szp(self.a);
+        if self.kind == CpuKind::Z80 {
+            self.p = (a ^ operand) & 0x80 != 0 && (a ^ self.a) & 0x80 != 0;
+        }
     }
 
     /// Compare: A - operand, flags set, A unchanged (CMP/CPI). Same
-    /// no-borrow AC model as `sub`.
+    /// no-borrow AC model as `sub`; the same P/V split and N = 1. X/Y come
+    /// from the OPERAND's bits 3/5 (the CPCWiki CP row: "f5 := R.5, f3 :=
+    /// R.3" — not the result's).
     fn cmp(&mut self, operand: u8) {
         let a = self.a;
         let result = a.wrapping_sub(operand);
         self.cy = (a as u16) < operand as u16;
         self.ac = (a & 0xF) >= (operand & 0xF);
+        self.n = true;
         self.flags_szp(result);
+        if self.kind == CpuKind::Z80 {
+            self.p = (a ^ operand) & 0x80 != 0 && (a ^ result) & 0x80 != 0;
+        }
+        self.x = operand & 0x08 != 0;
+        self.y = operand & 0x20 != 0;
     }
 
     /// Logic result into A: CY and AC reset, S/Z/P set (ANA/ORA/XRA + imm).
@@ -441,15 +493,37 @@ impl Cpu {
     /// `operand` is the pre-op register/immediate byte; `self.a` is still
     /// the pre-op accumulator when this is called.
     fn logic(&mut self, result: u8, operand: u8, is_and: bool) {
-        self.ac = is_and && ((self.a & 0x08) | (operand & 0x08)) != 0;
+        // AND's H: the 8080's bit-3 model (CPUTEST-verified) on the 8080;
+        // the Z80's H = 1 always (the CPCWiki table's "1" column), OR/XOR
+        // reset it in both. N = 0 (M7).
+        self.ac = if self.kind == CpuKind::Z80 {
+            is_and
+        } else {
+            is_and && ((self.a & 0x08) | (operand & 0x08)) != 0
+        };
         self.a = result;
         self.cy = false;
+        self.n = false;
         self.flags_szp(result);
     }
 
-    /// The PSW flags byte for PUSH PSW: S Z 0 AC 0 P 1 CY.
+    /// The PSW flags byte for PUSH PSW. The 8080's: S Z 0 AC 0 P 1 CY —
+    /// bit 1 hardwired to 1, bits 3/5 zero, as TST8080's records pin. The
+    /// Z80's (M7): bit 1 = N, bits 3/5 = X/Y, the real flag bits.
     fn psw(&self) -> u8 {
-        let mut f = 0x02u8; // bit 1 is hardwired to 1
+        let mut f = 0x02u8; // bit 1 is hardwired to 1 on the 8080
+        if self.kind == CpuKind::Z80 {
+            f &= !0x02;
+            if self.n {
+                f |= 0x02;
+            }
+            if self.x {
+                f |= 0x08;
+            }
+            if self.y {
+                f |= 0x20;
+            }
+        }
         if self.s {
             f |= 0x80;
         }
@@ -474,6 +548,12 @@ impl Cpu {
         self.ac = f & 0x10 != 0;
         self.p = f & 0x04 != 0;
         self.cy = f & 0x01 != 0;
+        if self.kind == CpuKind::Z80 {
+            // The Z80's POP PSW / EX AF,AF' carry the real N and X/Y.
+            self.n = f & 0x02 != 0;
+            self.x = f & 0x08 != 0;
+            self.y = f & 0x20 != 0;
+        }
     }
 
     /// Instructions executed since the CPU was created or `reset` last.
@@ -610,7 +690,7 @@ impl Cpu {
                     // ---- 16-bit arithmetic ----
                     0x09 | 0x19 | 0x29 | 0x39 => {
                         // ADD HL,rr: H = carry from bit 11, C = carry out;
-                        // S/Z/P untouched, N = 0 (hardwired bit here).
+                        // S/Z/P untouched, N = 0 (M7).
                         self.pc = self.pc.wrapping_add(1);
                         let (hl, q) = (self.hl(), self.get_rp((sub >> 4) & 3));
                         let sum32 = u32::from(hl) + u32::from(q);
@@ -618,6 +698,11 @@ impl Cpu {
                         self.ac = (hl & 0xFFF) + (q & 0xFFF) > 0xFFF;
                         self.cy = sum32 > 0xFFFF;
                         self.set_rp(2, sum);
+                        // M7: N = 0; X/Y from the result's high byte.
+                        self.n = false;
+                        let hi = (sum >> 8) as u8;
+                        self.x = hi & 0x08 != 0;
+                        self.y = hi & 0x20 != 0;
                         Some(11)
                     }
                     0x4A | 0x5A | 0x6A | 0x7A => {
@@ -636,8 +721,7 @@ impl Cpu {
                     }
                     0x42 | 0x52 | 0x62 | 0x72 => {
                         // SBC HL,rr: hl -= q + carry; P/V = overflow,
-                        // H = no borrow from bit 11, C = borrow, N = 1
-                        // (hardwired bit here).
+                        // H = no borrow from bit 11, C = borrow, N = 1 (M7).
                         self.pc = self.pc.wrapping_add(1);
                         let (hl, q) = (self.hl(), self.get_rp((sub >> 4) & 3));
                         let d = i32::from(hl) - i32::from(q) - i32::from(self.cy);
@@ -672,8 +756,7 @@ impl Cpu {
                     // ---- 8-bit I/O ----
                     0x40 | 0x48 | 0x50 | 0x58 | 0x60 | 0x68 | 0x70 | 0x78 => {
                         // IN r,(C) (70 = IN 0,(C): the byte is discarded):
-                        // S/Z/P from the input byte, H = 0, N = 0
-                        // (hardwired), C untouched.
+                        // S/Z/P from the input byte, H = 0, N = 0 (M7), C untouched.
                         self.pc = self.pc.wrapping_add(1);
                         let v = bus.in_port(self.get_rp(0) as u8);
                         if sub != 0x70 {
@@ -681,6 +764,7 @@ impl Cpu {
                         }
                         self.flags_szp(v);
                         self.ac = false;
+                        self.n = false;
                         Some(12)
                     }
                     0x41 | 0x49 | 0x51 | 0x59 | 0x61 | 0x69 | 0x71 | 0x79 => {
@@ -708,6 +792,7 @@ impl Cpu {
                         self.cy = a != 0;
                         self.flags_szp(r);
                         self.p = a == 0x80;
+                        self.n = true;
                         Some(8)
                     }
                     0x45 | 0x4D => {
@@ -749,6 +834,7 @@ impl Cpu {
                         self.flags_szp(self.a);
                         self.ac = false;
                         self.p = self.iff2;
+                        self.n = false;
                         Some(9)
                     }
                     0x67 => {
@@ -761,6 +847,7 @@ impl Cpu {
                         self.a = (a & 0xF0) | (m >> 4);
                         self.flags_szp(self.a);
                         self.ac = false;
+                        self.n = false;
                         Some(18)
                     }
                     0x6F => {
@@ -772,6 +859,7 @@ impl Cpu {
                         self.a = (a & 0xF0) | (m & 0x0F);
                         self.flags_szp(self.a);
                         self.ac = false;
+                        self.n = false;
                         Some(18)
                     }
                     // ---- block moves / compares ----
@@ -804,6 +892,7 @@ impl Cpu {
                         }
                         self.ac = false;
                         self.p = self.get_rp(0) != 0;
+                        self.n = false;
                         Some(if sub >= 0xB0 {
                             u8::try_from(5 + 16 * count).unwrap_or(u8::MAX)
                         } else {
@@ -813,7 +902,7 @@ impl Cpu {
                     0xA1 | 0xA9 | 0xB1 | 0xB9 => {
                         // CPI/CPD (+ CPIR/CPDR): tmp = A-(HL) -> S/Z/H
                         // (the core's no-borrow AC model, as for CMP),
-                        // N = 1 (hardwired), P/V = BC != 0 after the
+                        // N = 1 (M7), P/V = BC != 0 after the
                         // decrement, C untouched; HL steps, BC--; the
                         // repeats stop on a match or BC = 0.
                         self.pc = self.pc.wrapping_add(1);
@@ -826,6 +915,7 @@ impl Cpu {
                             let r = a.wrapping_sub(m);
                             self.flags_szp(r);
                             self.ac = (a & 0xF) >= (m & 0xF);
+                            self.n = true;
                             self.set_rp(2, self.hl().wrapping_add(step));
                             self.set_rp(0, self.get_rp(0).wrapping_sub(1));
                             self.p = self.get_rp(0) != 0;
@@ -863,7 +953,7 @@ impl Cpu {
                                 (bc as u8).wrapping_add(1)
                             };
                             let tmp2 = u16::from(tmp) + u16::from(c1);
-                            self.block_io_flags(b_new, tmp2);
+                            self.block_io_flags(b_new, tmp2, tmp);
                             if !repeat || b_new == 0 {
                                 break;
                             }
@@ -891,7 +981,7 @@ impl Cpu {
                             bus.out_port(bc as u8, tmp);
                             self.set_rp(2, self.hl().wrapping_add(step));
                             let tmp2 = u16::from(tmp) + u16::from(self.l);
-                            self.block_io_flags(b_new, tmp2);
+                            self.block_io_flags(b_new, tmp2, tmp);
                             if !repeat || b_new == 0 {
                                 break;
                             }
@@ -1147,15 +1237,13 @@ impl Cpu {
                         }
                         Some(mem_cyc + 8)
                     }
-                    0xE1 | 0xE3 => {
-                        // POP ix / PUSH ix: the high byte lands first
-                        // (the 8080 PUSH order).
+                    0xE1 | 0xE3 | 0xE5 => {
+                        // POP ix / EX (SP),ix / PUSH ix: the high byte
+                        // lands first (the 8080 PUSH order). E5 was an M6
+                        // gap — it fell through to the 8080's PUSH HL;
+                        // z80_undoc's DD/FD probes caught it.
                         self.pc = self.pc.wrapping_add(1);
-                        if sub == 0xE3 {
-                            self.push(bus, (base >> 8) as u8);
-                            self.push(bus, base as u8);
-                            Some(15)
-                        } else {
+                        if sub == 0xE1 {
                             let lo = self.pop(bus);
                             let hi = self.pop(bus);
                             if iy {
@@ -1164,6 +1252,10 @@ impl Cpu {
                                 self.ix = ((hi as u16) << 8) | lo as u16;
                             }
                             Some(14)
+                        } else {
+                            self.push(bus, (base >> 8) as u8);
+                            self.push(bus, base as u8);
+                            Some(15)
                         }
                     }
                     0xE9 => {
@@ -1275,37 +1367,56 @@ impl Cpu {
                 let r = (op >> 3) & 7; // INR r (carry untouched)
                 let v = self.get_r(bus, r);
                 let result = v.wrapping_add(1);
-                self.ac = (v & 0xF) + 1 > 0xF;
+                if self.kind == CpuKind::Z80 {
+                    // M7: the documented Z80 flags (overflow P/V, N=0).
+                    self.flags_incdec(v, result, true);
+                } else {
+                    self.ac = (v & 0xF) + 1 > 0xF;
+                    self.flags_szp(result);
+                }
                 self.set_r(bus, r, result);
-                self.flags_szp(result);
                 5
             }
             0x34 => {
                 // INR M
                 let v = bus.read(self.hl());
                 let result = v.wrapping_add(1);
-                self.ac = (v & 0xF) + 1 > 0xF;
+                if self.kind == CpuKind::Z80 {
+                    self.flags_incdec(v, result, true);
+                } else {
+                    self.ac = (v & 0xF) + 1 > 0xF;
+                    self.flags_szp(result);
+                }
                 bus.write(self.hl(), result);
-                self.flags_szp(result);
                 10
             }
             0x05 | 0x0D | 0x15 | 0x1D | 0x25 | 0x2D | 0x3D => {
                 let r = (op >> 3) & 7; // DCR r (carry untouched)
                 let v = self.get_r(bus, r);
                 let result = v.wrapping_sub(1);
-                // Hardware model: AC = no borrow out of bit 3.
-                self.ac = v & 0xF != 0;
+                if self.kind == CpuKind::Z80 {
+                    // M7: the documented Z80 flags (overflow P/V, N=1,
+                    // H = the borrow — not the 8080's no-borrow AC).
+                    self.flags_incdec(v, result, false);
+                } else {
+                    // Hardware model: AC = no borrow out of bit 3.
+                    self.ac = v & 0xF != 0;
+                    self.flags_szp(result);
+                }
                 self.set_r(bus, r, result);
-                self.flags_szp(result);
                 5
             }
             0x35 => {
                 // DCR M
                 let v = bus.read(self.hl());
                 let result = v.wrapping_sub(1);
-                self.ac = v & 0xF != 0;
+                if self.kind == CpuKind::Z80 {
+                    self.flags_incdec(v, result, false);
+                } else {
+                    self.ac = v & 0xF != 0;
+                    self.flags_szp(result);
+                }
                 bus.write(self.hl(), result);
-                self.flags_szp(result);
                 10
             }
             // ---- 16-bit add ----
@@ -1338,6 +1449,13 @@ impl Cpu {
                 let bit = self.a >> 7;
                 self.a = (self.a << 1) | bit;
                 self.cy = bit != 0;
+                if self.kind == CpuKind::Z80 {
+                    // M7: N=0, H=0, X/Y from the result; S/Z/P untouched.
+                    self.n = false;
+                    self.ac = false;
+                    self.x = self.a & 0x08 != 0;
+                    self.y = self.a & 0x20 != 0;
+                }
                 4
             }
             0x0F => {
@@ -1345,6 +1463,12 @@ impl Cpu {
                 let bit = self.a & 1;
                 self.a = (self.a >> 1) | (bit << 7);
                 self.cy = bit != 0;
+                if self.kind == CpuKind::Z80 {
+                    self.n = false;
+                    self.ac = false;
+                    self.x = self.a & 0x08 != 0;
+                    self.y = self.a & 0x20 != 0;
+                }
                 4
             }
             0x17 => {
@@ -1353,6 +1477,12 @@ impl Cpu {
                 let cin = self.cy as u8;
                 self.a = (self.a << 1) | cin;
                 self.cy = bit != 0;
+                if self.kind == CpuKind::Z80 {
+                    self.n = false;
+                    self.ac = false;
+                    self.x = self.a & 0x08 != 0;
+                    self.y = self.a & 0x20 != 0;
+                }
                 4
             }
             0x1F => {
@@ -1361,19 +1491,45 @@ impl Cpu {
                 let cin = self.cy as u8;
                 self.a = (self.a >> 1) | (cin << 7);
                 self.cy = bit != 0;
+                if self.kind == CpuKind::Z80 {
+                    self.n = false;
+                    self.ac = false;
+                    self.x = self.a & 0x08 != 0;
+                    self.y = self.a & 0x20 != 0;
+                }
                 4
             }
             0x27 => self.daa(),
             0x2F => {
-                self.a = !self.a; // CMA (no flags)
+                self.a = !self.a; // CMA (no flags on the 8080)
+                if self.kind == CpuKind::Z80 {
+                    // M7: the CPCWiki column — H=1, N=1, X/Y from ~A.
+                    self.ac = true;
+                    self.n = true;
+                    self.x = self.a & 0x08 != 0;
+                    self.y = self.a & 0x20 != 0;
+                }
                 4
             }
             0x37 => {
                 self.cy = true; // STC
+                if self.kind == CpuKind::Z80 {
+                    // M7: the CPCWiki column — H=0, N=0.
+                    self.ac = false;
+                    self.n = false;
+                }
                 4
             }
             0x3F => {
-                self.cy = !self.cy; // CMC
+                if self.kind == CpuKind::Z80 {
+                    // M7: H := old C, C := ~C, N=0 (the CPCWiki row).
+                    let old = self.cy;
+                    self.ac = old;
+                    self.cy = !old;
+                    self.n = false;
+                } else {
+                    self.cy = !self.cy; // CMC
+                }
                 4
             }
             // ---- MOV r1,r2 (01dddsss); 0x76 is HLT ----
@@ -1667,37 +1823,64 @@ impl Cpu {
         }
     }
 
-    /// DAA: adjust A to packed BCD (Intel manual 3-19, 8080a-table.html).
+    /// DAA: adjust A to packed BCD. The Z80 (M7) follows the CPCWiki
+    /// Effect column: with N, subtract 6 when H or (A & 0F) > 9 and 0x60
+    /// when C or A > 0x99; without N, add instead; then C := C OR (A >
+    /// 0x99), H := A.4 XOR tmp.4, S/Z/P-V/X/Y from tmp, N untouched. The
+    /// 8080 keeps its own algorithm (Intel manual 3-19, verified against
+    /// the 8080EXM `<daa,cma,stc,cmc>` group oracle in tests/m6_daa.rs):
     /// (1) lower nibble > 9 or AC set -> add 6; (2) upper nibble now > 9,
     /// or CY set, or that first addition carried out of bit 7 -> add 0x60
-    /// and set CY. AC is rewritten as the carry out of bit 3 of the first
-    /// correction step (hardware model: no bit-3 carry -> AC cleared, which
-    /// is what CPUTEST 0067H expects).
-    ///
-    /// The upper test takes the first addition's carry-out of bit 7, not
-    /// its half-carry: with only a half-carry (e.g. A=0Fh, AC=CY=0 ->
-    /// 15h) no upper correction runs. Verified against the 8080EXM
-    /// `<daa,cma,stc,cmc>` group oracle (expected crc bb3f030c, which
-    /// covers every (A, AC, CY) input state) in tests/m6_daa.rs.
+    /// and set CY; AC is rewritten as the carry out of bit 3 of the first
+    /// correction step (no bit-3 carry -> AC cleared, which is what
+    /// CPUTEST 0067H expects). The upper test takes the first addition's
+    /// carry-out of bit 7, not its half-carry: with only a half-carry
+    /// (e.g. A=0Fh, AC=CY=0 -> 15h) no upper correction runs.
     fn daa(&mut self) -> u8 {
-        let mut a = self.a;
-        let mut cy = self.cy;
-        let mut kc = false;
-        let mut c7 = false; // carry out of bit 7 of the first addition
-        if (a & 0x0F) > 9 || self.ac {
-            kc = (a & 0x0F) + 6 > 0x0F;
-            c7 = a >= 0xFA; // a + 6 overflows 8 bits
-            a = a.wrapping_add(6);
+        if self.kind == CpuKind::Z80 {
+            let a = self.a;
+            let (h, c, n) = (self.ac, self.cy, self.n);
+            let mut tmp = a;
+            if n {
+                if h || (a & 0x0F) > 9 {
+                    tmp = tmp.wrapping_sub(6);
+                }
+                if c || a > 0x99 {
+                    tmp = tmp.wrapping_sub(0x60);
+                }
+            } else {
+                if h || (a & 0x0F) > 9 {
+                    tmp = tmp.wrapping_add(6);
+                }
+                if c || a > 0x99 {
+                    tmp = tmp.wrapping_add(0x60);
+                }
+            }
+            self.a = tmp;
+            self.cy = c || a > 0x99;
+            self.ac = (a ^ tmp) & 0x10 != 0; // A.4 XOR tmp.4
+            self.flags_szp(tmp); // S/Z/P-V (parity)/X/Y from tmp; N stays
+            4
+        } else {
+            let mut a = self.a;
+            let mut cy = self.cy;
+            let mut kc = false;
+            let mut c7 = false; // carry out of bit 7 of the first addition
+            if (a & 0x0F) > 9 || self.ac {
+                kc = (a & 0x0F) + 6 > 0x0F;
+                c7 = a >= 0xFA; // a + 6 overflows 8 bits
+                a = a.wrapping_add(6);
+            }
+            if (a & 0xF0) > 0x90 || cy || c7 {
+                a = a.wrapping_add(0x60);
+                cy = true;
+            }
+            self.a = a;
+            self.cy = cy;
+            self.ac = kc;
+            self.flags_szp(a);
+            4
         }
-        if (a & 0xF0) > 0x90 || cy || c7 {
-            a = a.wrapping_add(0x60);
-            cy = true;
-        }
-        self.a = a;
-        self.cy = cy;
-        self.ac = kc;
-        self.flags_szp(a);
-        4
     }
 }
 

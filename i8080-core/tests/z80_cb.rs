@@ -63,7 +63,8 @@ fn setup_reg(r: u8, v: u8) -> Vec<u8> {
 
 // Flag presets — each a distinctive 8080-documented flag state:
 // P1: f=57h (Z,AC,P,CY set, S=0) — MVI A,0FFh / ADI 01h (0FFh+01h=100h).
-// P2: f=83h (S,CY set, Z=0,AC=0,P=0) — MVI A,0C0h / ADI 0C0h (=180h).
+// P2: f=81h post-M7 (S,CY set, Z=0,AC=0,P=0; ADD leaves N=0, X/Y=0) —
+// MVI A,0C0h / ADI 0C0h (=180h). (Pre-M7 the hardwired bit 1 made it 83h.)
 // P3: f=02h (everything clear, C=0, AC=0) — MVI A,01h / ANI 01h.
 fn p1() -> Vec<u8> {
     vec![0x3E, 0xFF, 0xC6, 0x01]
@@ -150,7 +151,8 @@ fn rotate_through_carry_in() {
 }
 
 /// SET/RES on all eight registers: the bit flips, EVERY flag is untouched
-/// (preset P2 leaves the full byte 83h — compared unmasked).
+/// (preset P2 leaves the full byte 81h post-M7 — ADD left N=0, X/Y=0 —
+/// compared unmasked).
 #[test]
 fn set_res_all_registers_flags_untouched() {
     for r in 0..8u8 {
@@ -158,13 +160,13 @@ fn set_res_all_registers_flags_untouched() {
         setup.extend_from_slice(&setup_reg(r, 0x00));
         let (a, f) = run_body(&setup, 0xC0 | (3 << 3) | r, 0x78 + r);
         assert_eq!(a, 0x08, "SET 3 of 00h, reg {r}");
-        assert_eq!(f, 0x83, "SET 3 must leave flags untouched, reg {r}");
+        assert_eq!(f, 0x81, "SET 3 must leave flags untouched, reg {r}");
 
         let mut setup = p2();
         setup.extend_from_slice(&setup_reg(r, 0xFF));
         let (a, f) = run_body(&setup, 0x80 | (3 << 3) | r, 0x78 + r);
         assert_eq!(a, 0xF7, "RES 3 of 0FFh, reg {r}");
-        assert_eq!(f, 0x83, "RES 3 must leave flags untouched, reg {r}");
+        assert_eq!(f, 0x81, "RES 3 must leave flags untouched, reg {r}");
     }
 }
 
