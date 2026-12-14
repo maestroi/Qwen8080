@@ -1,0 +1,4 @@
+cargo build --release -> Finished `release` profile [optimized]; ./verify.sh -> verify: OK
+/home/openloop/.local/bin/openloop gate
+gate: every acceptance check passes
+GATE_RC=0
