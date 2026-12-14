@@ -1,0 +1,3 @@
+Check: /home/openloop/.local/bin/openloop gate (run ONCE in the background; fresh `cargo build --release` Finished rc 0 and `./verify.sh` -> "verify: OK" rc 0 beforehand; outcome recorded in .git/openloop-gate-run.txt)
+gate: every acceptance check passes
+GATE_RC=0
