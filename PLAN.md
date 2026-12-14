@@ -27,7 +27,7 @@ session works on its item until that check passes and may take several sessions.
 
 - [x] M5 The ED prefix groups execute: 8-bit (NEG, RETN, RETI, RLD, RRD, LD I/A, LD A/I, …), 16-bit (ADC HL, SBC HL, ADD HL, rr, SBC HL, rr, LD (nn), HL, …) and the block/I-O group (LDI/LDDR/LDD/LDIR, CPI/CPIR/CPD/CPDR, INI/INIR/INDR/IND, OUTI/OTIR/OUTD/OTDR, …) with their flag effects, asserted in the new i8080-core/tests/z80_ed.rs. (check: cargo test -p i8080-core --test z80_ed)
 
-- [ ] M6 IX/IY, relative jumps and the alternate register set execute: DD/FD-prefixed instructions with displacements on IX and IY, JR/JR Z/JR NZ/JR C/JR NC, DJNZ, EXX, EX AF,AF', 16-bit PUSH/POP of IX/IY and LD SP,IX, asserted in the new i8080-core/tests/z80_ixiy.rs. (check: cargo test -p i8080-core --test z80_ixiy)
+- [x] M6 IX/IY, relative jumps and the alternate register set execute: DD/FD-prefixed instructions with displacements on IX and IY, JR/JR Z/JR NZ/JR C/JR NC, DJNZ, EXX, EX AF,AF', 16-bit PUSH/POP of IX/IY and LD SP,IX, asserted in the new i8080-core/tests/z80_ixiy.rs. (check: cargo test -p i8080-core --test z80_ixiy)
 
 - [ ] M7 Z80 flag semantics and the undocumented duplicates: flag bit 1 N set by subtraction (and used by DAA after a subtraction as well as an addition), P/V as overflow after arithmetic vs parity after logic, bits 3 and 5 copying result bits (Young's paper), and the opcodes that are 8080 duplicates (08, 10, 18, 20, 28, 30, 38, CB, DD, ED, FD) executing as Z80 instructions — asserted in the new i8080-core/tests/z80_undoc.rs; in 8080 mode nothing changes. (check: cargo test -p i8080-core --test z80_undoc)
 
