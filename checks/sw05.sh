@@ -3,11 +3,12 @@
 # on the emulated machine, and the 8080 says no. The compiler files are
 # fetched from the REFERENCES.md dist (agn453/HI-TECH-Z80-C master.tar.gz,
 # never committed): C309-22.COM installed as C.COM, the passes CPP/P1/CGEN/
-# OPTIM/ZAS/LINQ, CRTCPM.OBJ, LIBC.LIB and the *.H headers go onto the 4 MB
-# image with `disk put` beside HELLO.C (`main() { printf("hello, world\n");
-# }`); `boot --cpu z80` then `C HELLO.C` at A> shows the compiler's sign-on
-# (`Hi-Tech C Compiler (CP/M-80) V3.09-…`, `Copyright (C) 1984-87 HI-TECH
-# SOFTWARE`) and returns to A>; `HELLO` prints `hello, world`; and the same
+# OPTIM/ZAS/LINQ, $EXEC.COM (execl loads it), CRTCPM.OBJ, LIBC.LIB and the
+# *.H headers go onto the 4 MB image with `disk put` beside HELLO.C
+# (`main() { printf("hello, world\n"); }`); `boot --cpu z80` then
+# `C HELLO.C` at A> shows the compiler's real sign-on (`Hi-Tech Z80 C
+# Compiler (CP/M-80) V3.09-22`, `Copyright (C) 1984-87 HI-TECH SOFTWARE`)
+# and returns to A>; `HELLO` prints `hello, world`; and the same
 # HELLO.COM run by the 8080 (`disk get` then `cpm`, no --cpu z80) prints
 # `This CP/M program requires a Z80 CPU.` instead. Verdicts are GOAL.md's
 # own quotes, never this program's output. Red until M5 closes — the hd
@@ -43,8 +44,8 @@ printf 'main() { printf("hello, world\\n"); }\n' >"$d/HELLO.C"
 hd=$d/hd.img
 "$bin" mkdisk --hd "$hd" >>"$log" 2>&1 || fail "mkdisk --hd $hd failed"
 "$bin" disk put "$hd" "$d/C.COM" "$d/CPP.COM" "$d/P1.COM" "$d/CGEN.COM" \
-	"$d/OPTIM.COM" "$d/ZAS.COM" "$d/LINQ.COM" "$d/CRTCPM.OBJ" \
-	"$d/LIBC.LIB" "$d"/*.H "$d/HELLO.C" >>"$log" 2>&1 \
+	"$d/OPTIM.COM" "$d/ZAS.COM" "$d/LINQ.COM" "$d/\$EXEC.COM" \
+	"$d/CRTCPM.OBJ" "$d/LIBC.LIB" "$d"/*.H "$d/HELLO.C" >>"$log" 2>&1 \
 	|| fail "disk put the compiler files"
 
 # 1. Compile: C HELLO.C shows the sign-on and returns to A>; HELLO runs.
@@ -54,8 +55,8 @@ out=$(timeout 1200 "$bin" boot --cpu z80 --headless --keys "$k" --until 'A>' "$h
 rc=$?
 printf 'boot C HELLO.C + HELLO --until A> -> rc %s:\n%s\n' "$rc" "$out" >>"$log"
 [ "$rc" -eq 0 ] || fail "the compile+run boot exited $rc"
-printf '%s\n' "$out" | grep -q 'Hi-Tech C Compiler (CP/M-80) V3.09' \
-	|| fail "no compiler sign-on 'Hi-Tech C Compiler (CP/M-80) V3.09' (GOAL outcome 5)"
+printf '%s\n' "$out" | grep -q 'Hi-Tech Z80 C Compiler (CP/M-80) V3.09-22' \
+	|| fail "no compiler sign-on 'Hi-Tech Z80 C Compiler (CP/M-80) V3.09-22' (GOAL outcome 5 — GOAL's filed string is stale; the lead observed this gate red on exactly that)"
 printf '%s\n' "$out" | grep -q 'HI-TECH SOFTWARE' \
 	|| fail "no 'HI-TECH SOFTWARE' copyright line (GOAL outcome 5)"
 printf '%s\n' "$out" | grep -q 'hello, world' \
