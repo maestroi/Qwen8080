@@ -1,4 +1,0 @@
-M16 — v0.3.0 GitHub Release published (PR #5 merged to main as 2fac1d5; tag v0.3.0 pushed; release.yml run 49411087260 success in 19s; asset i8080-linux-x86_64 1088064B; notes = CHANGELOG [0.3.0]).
-$ gh release view v0.3.0 --json tagName,assets --jq '"\(.tagName) \([.assets[].name] | join(","))"' | grep -q 'v0.3.0.*i8080-linux-x86_64'; echo rc=$?
-v0.3.0 i8080-linux-x86_64
-rc=0
