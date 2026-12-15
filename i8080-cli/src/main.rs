@@ -82,6 +82,10 @@ fn main() -> ExitCode {
         // <img> [b.img]`: boot the real CP/M 2.2 (M4) — a terminal session,
         // or the headless proof that prints the console output.
         ["boot", rest @ ..] => run_boot(rest),
+        // `basic [--headless --keys keys.txt] [work.img]` (M2a): BBC BASIC
+        // (Z80) at once — the embedded unmodified BBCBASIC.COM on the Z80
+        // core with no CP/M prompt first; BYE is the exit-to-CP/M command.
+        ["basic", rest @ ..] => run_basic(rest),
         // Bare `cpm` is the edges rung's missing-argument case: exactly one
         // line on stderr, exit 1 — not the 4-line usage block (usage stays
         // available via --help and bare i8080).
@@ -108,6 +112,8 @@ fn usage_text() -> String {
     s.push_str("  disk ls <img>                list the files of a CP/M disk image\n");
     s.push_str("  boot [--cpu 8080|z80] [--headless --keys keys.txt --until 'A>'] [--trace-keys] <img> [b.img]\n");
     s.push_str("             boot a CP/M 2.2 disk image and work at its A> prompt\n");
+    s.push_str("  basic [--headless --keys keys.txt] [work.img]\n");
+    s.push_str("             run BBC BASIC (Z80) at once; BYE returns to CP/M\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
     s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
     s.push_str("             --headless --frames N --screenshot out.png [--keys keys.txt]:\n");
@@ -331,6 +337,94 @@ fn run_boot(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
         boot_tty(&mut machine, &signon, trace_keys)
+    }
+}
+
+/// `basic`: BBC BASIC (Z80) at once (M2a) — the embedded unmodified
+/// BBCBASIC.COM loaded at 0100h on the Z80 core, with a blank CP/M system
+/// in memory (no image) or the given image; no CP/M prompt first. The
+/// headless run plays the keys file and ends when the keys are exhausted
+/// (the guest's console-status polling counts toward `blocked`); the
+/// terminal session is the boot tty driver (Ctrl-] quits, Ctrl-C
+/// warm-boots). Every failure path is one line on stderr, exit 1.
+fn run_basic(args: &[&str]) -> ExitCode {
+    let mut headless = false;
+    let mut keys: Option<&str> = None;
+    let mut trace_keys = false;
+    let mut pos: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "--headless" => {
+                headless = true;
+                i += 1;
+            }
+            "--trace-keys" => {
+                trace_keys = true;
+                i += 1;
+            }
+            "--keys" => {
+                if i + 1 >= args.len() {
+                    eprintln!("i8080: basic: --keys needs a value (see i8080 --help)");
+                    return ExitCode::FAILURE;
+                }
+                keys = Some(args[i + 1]);
+                i += 2;
+            }
+            other => {
+                pos.push(other);
+                i += 1;
+            }
+        }
+    }
+    let image = match pos.as_slice() {
+        [] => None,
+        [a] => Some(std::path::Path::new(a)),
+        _ => {
+            eprintln!("i8080: basic: expected at most one image (see i8080 --help)");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut machine = match i8080_cli::basic::machine(image) {
+        Ok(m) => m,
+        Err(why) => {
+            eprintln!("{why}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if headless {
+        let keys = match keys {
+            Some(k) => match i8080_cli::boot::parse_keys_file(std::path::Path::new(k)) {
+                Ok(k) => k,
+                Err(why) => {
+                    eprintln!("{why}");
+                    return ExitCode::FAILURE;
+                }
+            },
+            None => Vec::new(),
+        };
+        if trace_keys {
+            for (_, bytes) in &keys {
+                eprintln!("i8080: key: {}", hex_bytes(bytes));
+            }
+        }
+        let stdout = std::io::stdout();
+        let mut sink = stdout.lock();
+        match i8080_cli::boot::run_headless(&mut machine, None, &keys, &mut sink) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(why) => {
+                eprintln!("{why}");
+                ExitCode::FAILURE
+            }
+        }
+    } else {
+        if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            eprintln!(
+                "i8080: basic: a terminal session needs a terminal (see i8080 --help for --headless)"
+            );
+            return ExitCode::FAILURE;
+        }
+        boot_tty(&mut machine, "", trace_keys)
     }
 }
 

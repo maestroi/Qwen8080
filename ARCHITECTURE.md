@@ -56,10 +56,16 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String>; /* store 
 pub fn get_file(image: &Path, file: &Path, out: Option<&Path>) -> Result<(), String>; /* extract the named file (case-insensitive) to `out` or the normalized NAME.TYPE in the cwd; the file's exact bytes when the entry pins the length (byte 13: 0x80 = whole records, 1..=127 = tail length — put_files/mkdisk), else record-aligned rc*128 with the trailing 1Ah run stripped (byte 13 = 0: a guest-written entry — ED's <ENDFILE> record padding — so the typed text comes back, GOAL 6); one-line Err on every failure, no output file written */
 // i8080-cli lib (src/disk.rs — CP/M goal phase M8)
 pub fn list_files(image: &Path) -> Result<Vec<String>, String>; /* list the image's directory files as NAME.TYPE, one per line in directory order (multi-extent files once, as CP/M's DIR shows them); one-line Err on a missing/invalid image, never modified */
+// i8080-cli lib (src/basic.rs — M2a)
+pub const BBCBASIC: &[u8]; /* the unmodified 18944-byte BBCBASIC.COM, include_bytes! from the committed i8080-cli/bbc/BBCBASIC.COM (licence in LICENSES.md) */
+pub fn machine(image: Option<&Path>) -> Result<BootMachine, String>; /* boot CP/M (the image, or a blank one in RAM) on the Z80 core, load BBCBASIC at 0100h, enter it — no CP/M prompt first; BYE is the exit-to-CP/M command */
 // i8080-cli lib (src/boot.rs — CP/M goal phase M4; M11 adds --cpu)
 pub struct BootMachine { pub cpu: Cpu, pub bus: BootBus; /* + instruction budget */ }
 impl BootMachine { pub fn new(image: &Path, second: Option<&Path>) -> Result<BootMachine, String>; /* = new_with_kind(.., CpuKind::I8080) */
     pub fn new_with_kind(image: &Path, second: Option<&Path>, kind: CpuKind) -> Result<BootMachine, String>; /* M11: `boot --cpu 8080|z80` — opens the image(s), cold-boot loads the 50 system sectors skewed into E400h, JMP FA00h at 0, on the selected core (the Z80 core runs the 8080 system unchanged) */
+    pub fn new_mem(kind: CpuKind) -> Result<BootMachine, String>; /* M2a: a blank CP/M system image in RAM (mkdisk's layout; sector writes stay in RAM — saved programs are lost on exit), cold-booted, on the selected core — the `basic` machine without an image */
+    pub fn load_com(&mut self, code: &[u8]) -> Result<(), String>; /* M2a: load a .COM at 0100h the way the CCP does; a program that does not fit the TPA is a one-line Err, never a panic */
+    pub fn enter_program(&mut self); /* M2a: start the CPU at the loaded program's 0100h (the JMP FA00h vector at 0 stays for the warm boot the program's exit jumps to) */
     pub fn step(&mut self) -> Result<(), String>; /* one instruction; Err at the budget; while `bus.editing`, a CONIN that hit the open bus rolls back (the guest blocks and re-executes it — console idle never ends an edited line) */ pub fn note_activity(&mut self); /* tty session: input resets the budget */ }
 pub struct BootBus { /* 64K memory, the disk image(s) behind the port protocol, console queue, headless keys schedule */ pub blocked: bool, pub quit: bool, pub editing: bool } /* impl Bus; `editing`: a Backspace (08h) was pushed since the last line-ending key (<cr>/<lf>/^Z/^C) — push_input tracks it */ /* the open bus never ends a fn-10 line — real CP/M's line ends only on <cr> (T3: ending it on idle ran every key typed with a pause as its own command). One exception, host-side: the line AFTER an ^Z-ended one (`zf_arm`, armed by the ^Z byte, disarmed by a line-ending key or by the flush) flushes on the first console idle with buffered chars — the bus answers the <cr> the user's Enter would have sent, so ED's bare `E` saves and exits (GOAL 6) while the guest still ends its line only on a real CR */
 pub type Key = (u64, Vec<u8>); /* GOAL outcome 7: delay-ms + bytes */
@@ -70,7 +76,9 @@ pub fn run_headless(m: &mut BootMachine, until: Option<&str>, keys: &[Key], sink
    BDOS readn0 checks it before the parity mask and keeps waiting for the line's <cr> —
    idle never ends a fn-10 line, T3; the session withholds it entirely while `editing` —
    step rolls the CONIN back), in 3 console status (0FFh ready, 0 none — ready only for already-fed
-   input, so a scheduled-but-unfed key never shows up in CP/M's break poll),
+   input, so a scheduled-but-unfed key never shows up in CP/M's break poll; the M2a `basic`
+   machine sets `feed_on_status`, whose status-polling guest (BBC BASIC's INKEY, BDOS fn 6)
+   gets the schedule fed here too),
    in 8 disk data byte, in 9 disk status (0 ok); out 1 console char, out 4 drive, out 5 track,
    out 6 sector (1-based), out 7 command (0 read, 1 write), out 8 disk data byte. The emulator
    latches (drive, track, sector) from the OUTs and serves the image at (track*26+sector-1)*128;

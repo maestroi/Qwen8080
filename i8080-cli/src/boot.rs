@@ -45,8 +45,11 @@ const P_STA: u8 = 0x09;
 
 /// One disk image, read and written in place (a sector write hits the file
 /// at once, so a killed emulator loses nothing already written — GOAL).
-struct Disk {
-    file: File,
+/// `Mem` is the M2a `basic` machine without an image: the system image
+/// lives in a Vec and writes stay in RAM (saved programs are lost on exit).
+enum Disk {
+    File(File),
+    Mem(Vec<u8>),
 }
 
 impl Disk {
@@ -68,7 +71,19 @@ impl Disk {
                 IMAGE_SIZE
             ));
         }
-        Ok(Disk { file })
+        Ok(Disk::File(file))
+    }
+
+    /// The in-memory image (M2a): must be exactly one system image.
+    fn mem(image: Vec<u8>) -> Result<Disk, String> {
+        if image.len() != IMAGE_SIZE {
+            return Err(format!(
+                "i8080: boot: in-memory image is {} bytes — not a {}-byte CP/M image",
+                image.len(),
+                IMAGE_SIZE
+            ));
+        }
+        Ok(Disk::Mem(image))
     }
 
     fn sector_off(track: u8, sector: u8) -> Option<usize> {
@@ -79,24 +94,41 @@ impl Disk {
     }
 
     fn read(&mut self, off: usize) -> Result<[u8; SECTOR], String> {
-        self.file
-            .seek(SeekFrom::Start(off as u64))
-            .map_err(|e| format!("i8080: boot: disk read seek: {e}"))?;
         let mut b = [0u8; SECTOR];
-        self.file
-            .read_exact(&mut b)
-            .map_err(|e| format!("i8080: boot: disk read: {e}"))?;
+        match self {
+            Disk::File(file) => {
+                file.seek(SeekFrom::Start(off as u64))
+                    .map_err(|e| format!("i8080: boot: disk read seek: {e}"))?;
+                file.read_exact(&mut b)
+                    .map_err(|e| format!("i8080: boot: disk read: {e}"))?;
+            }
+            Disk::Mem(m) => {
+                if off + SECTOR > m.len() {
+                    return Err("i8080: boot: disk read past the image".into());
+                }
+                b.copy_from_slice(&m[off..off + SECTOR]);
+            }
+        }
         Ok(b)
     }
 
     fn write(&mut self, off: usize, data: &[u8; SECTOR]) -> Result<(), String> {
-        self.file
-            .seek(SeekFrom::Start(off as u64))
-            .map_err(|e| format!("i8080: boot: disk write seek: {e}"))?;
-        self.file
-            .write_all(data)
-            .and_then(|()| self.file.flush())
-            .map_err(|e| format!("i8080: boot: disk write: {e}"))
+        match self {
+            Disk::File(file) => {
+                file.seek(SeekFrom::Start(off as u64))
+                    .map_err(|e| format!("i8080: boot: disk write seek: {e}"))?;
+                file.write_all(data)
+                    .and_then(|()| file.flush())
+                    .map_err(|e| format!("i8080: boot: disk write: {e}"))
+            }
+            Disk::Mem(m) => {
+                if off + SECTOR > m.len() {
+                    return Err("i8080: boot: disk write past the image".into());
+                }
+                m[off..off + SECTOR].copy_from_slice(data);
+                Ok(())
+            }
+        }
     }
 }
 
@@ -121,6 +153,22 @@ pub struct BootBus {
     /// the guest a spurious 0.
     keys: Vec<Key>,
     ki: usize,
+    /// The schedule's wall-clock deadlines (GOAL outcome 7's "<delay-ms>" is
+    /// real time): `due[i]` is when event i may be typed, measured from
+    /// `set_keys`. The `basic` machine's status feeds gate on these (a
+    /// polling guest must not see a key before its delay has elapsed — BBC
+    /// BASIC's OSWRCH polls the keyboard while it prints the sign-on, and an
+    /// ungated feed would let the sign-on swallow the keys meant for the
+    /// line reader). Empty for the tty sessions and the `boot` schedule
+    /// (which sleeps each event's delay inside the blocked CONIN instead).
+    due: Vec<std::time::Instant>,
+    /// The guest polls console status instead of blocking (BBC BASIC's
+    /// INKEY: BDOS fn 6 checks status before reading, so a scheduled key
+    /// must show up as "ready" when its delay arrives). The `boot` sessions
+    /// keep the T2 rule — status only for already-fed input, so CP/M's
+    /// break poll never sees a scheduled-but-unfed key. Set by the M2a
+    /// `basic` machine (basic.rs); false everywhere else.
+    pub feed_on_status: bool,
     /// The user is editing the console line (a Backspace / Ctrl-H was passed
     /// since the last line-ending key): the session withholds console idle
     /// (CONIN rolls back) so the edited line survives until Enter.
@@ -153,7 +201,17 @@ impl BootBus {
         if let Some(p) = second {
             disks.push(Disk::open(p)?);
         }
-        Ok(BootBus {
+        Ok(BootBus::from_disks(disks))
+    }
+
+    /// The M2a `basic` machine without an image: the system image lives in
+    /// RAM (writes stay in RAM — saved programs are lost on exit, GOAL).
+    pub fn new_mem(image: Vec<u8>) -> Result<BootBus, String> {
+        Ok(BootBus::from_disks(vec![Disk::mem(image)?]))
+    }
+
+    fn from_disks(disks: Vec<Disk>) -> BootBus {
+        BootBus {
             mem: vec![0u8; 65536],
             disks,
             drive: 0,
@@ -167,6 +225,8 @@ impl BootBus {
             out: Vec::new(),
             keys: Vec::new(),
             ki: 0,
+            due: Vec::new(),
+            feed_on_status: false,
             editing: false,
             idle_hit: false,
             blocked: false,
@@ -174,7 +234,18 @@ impl BootBus {
             zf_arm: false,
             zf_pending: 0,
             quit: false,
-        })
+        }
+    }
+
+    /// The page-zero BDOS vector — BIOS.ASM's gocpm ("jmp wboot at 0, jmp
+    /// bdos at 5"): mem[5] = JMP EC06h, the BDOS entry the system's own
+    /// cold boot sets when the BIOS runs. A machine entered directly at a
+    /// program (M2a `basic`: no CCP, no BIOS cold start) needs it host-side,
+    /// or the program's `CALL 0005` lands in the zero sled.
+    pub fn set_bdos_vector(&mut self) {
+        self.mem[5] = 0xC3; // JMP
+        self.mem[6] = 0x06; // EC06h — the BDOS entry (ccp+806h)
+        self.mem[7] = 0xEC;
     }
 
     /// Cold boot, the way the hardware bootstrap does it: load the 50
@@ -247,10 +318,20 @@ impl BootBus {
         }
     }
 
-    /// Install the headless keys schedule (empty for a tty session).
+    /// Install the headless keys schedule (empty for a tty session), with
+    /// each event's wall-clock deadline (the delays are cumulative real time
+    /// from now — GOAL outcome 7's "<delay-ms>").
     pub fn set_keys(&mut self, keys: &[Key]) {
         self.keys = keys.to_vec();
         self.ki = 0;
+        let mut t = std::time::Instant::now();
+        self.due = keys
+            .iter()
+            .map(|(ms, _)| {
+                t += std::time::Duration::from_millis(*ms);
+                t
+            })
+            .collect();
     }
 
     /// True once every scheduled key event has been consumed.
@@ -260,6 +341,40 @@ impl BootBus {
 
     pub fn take_output(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.out)
+    }
+
+    /// Feed the next scheduled key event (sleeping its delay) when the
+    /// input buffer is empty and the schedule is not exhausted.
+    fn feed_next_key(&mut self) {
+        if self.input.is_empty() && self.ki < self.keys.len() {
+            let delay = self.keys[self.ki].0;
+            let bytes = self.keys[self.ki].1.clone();
+            self.ki += 1;
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            self.input.extend(bytes.iter().copied());
+            self.note_input(&bytes);
+        }
+    }
+
+    /// Feed the next scheduled key event whose wall-clock delay has elapsed
+    /// (no sleep — the delay is real time; the guest's polls bridge the gap).
+    /// The `basic` machine's console surface: BBC BASIC polls status while it
+    /// prints (OSWRCH checks the keyboard), and an ungated feed would let the
+    /// sign-on consume the keys meant for the line reader — the sign-on is
+    /// instant in step time, the typing arrives when its delay says (GOAL
+    /// outcome 7). The `boot` sessions keep the sleep-and-feed rule inside
+    /// the blocked CONIN (T2).
+    fn feed_due_key(&mut self) {
+        if self.input.is_empty() && self.ki < self.keys.len() {
+            if let Some(&t) = self.due.get(self.ki) {
+                if std::time::Instant::now() >= t {
+                    let bytes = self.keys[self.ki].1.clone();
+                    self.ki += 1;
+                    self.input.extend(bytes.iter().copied());
+                    self.note_input(&bytes);
+                }
+            }
+        }
     }
 
     /// Read the latched (drive, track, sector) into the transfer buffer.
@@ -295,13 +410,10 @@ impl Bus for BootBus {
     fn in_port(&mut self, port: u8) -> u8 {
         match port {
             P_CIN => {
-                if self.input.is_empty() && self.ki < self.keys.len() {
-                    let delay = self.keys[self.ki].0;
-                    let bytes = self.keys[self.ki].1.clone();
-                    self.ki += 1;
-                    std::thread::sleep(std::time::Duration::from_millis(delay));
-                    self.input.extend(bytes.iter().copied());
-                    self.note_input(&bytes);
+                if self.feed_on_status {
+                    self.feed_due_key();
+                } else {
+                    self.feed_next_key();
                 }
                 match self.input.pop_front() {
                     Some(c) => {
@@ -337,16 +449,34 @@ impl Bus for BootBus {
                 }
             }
             P_CST => {
-                // Only an already-fed key is "ready": a scheduled-but-unfed
-                // key must NOT show up here, or CP/M's break$key poll (fn 11)
-                // would consume and echo the first character of the next
-                // command. Scheduled keys arrive via P_CIN when the guest
-                // blocks on CONIN.
-                if self.input.is_empty() {
-                    0
-                } else {
-                    0xFF
+                // Only an already-fed key is "ready" — unless the guest
+                // polls status for input (M2a `basic`: BBC BASIC's INKEY
+                // reads via fn 6's status check, so the schedule feeds
+                // here too — gated on each event's wall-clock delay, so
+                // the sign-on's own keyboard poll cannot swallow the keys
+                // meant for the line reader). A scheduled-but-unfed key
+                // must NOT show up in the `boot` sessions' break poll
+                // (fn 11), or CP/M's polling would consume and echo the
+                // first character of the next command; scheduled keys
+                // arrive via P_CIN when the guest blocks on CONIN.
+                if self.feed_on_status {
+                    self.feed_due_key();
                 }
+                let r = if self.input.is_empty() { 0 } else { 0xFF };
+                if self.feed_on_status
+                    && !self.keys.is_empty()
+                    && self.keys_done()
+                    && self.input.is_empty()
+                {
+                    // Keys exhausted and the guest polls for input: count
+                    // the idle toward `blocked` like a CONIN idle does —
+                    // BBC BASIC's line reader polls status and never blocks
+                    // on CONIN, so without this the until=None run would
+                    // spin to the budget instead of ending at the prompt.
+                    self.consec_idle += 1;
+                    self.blocked = self.consec_idle >= 2;
+                }
+                r
             }
             P_DAT => {
                 let b = self.sec[self.off.min(SECTOR - 1)];
@@ -418,6 +548,39 @@ impl BootMachine {
             bus,
             steps: 0,
         })
+    }
+
+    /// The M2a `basic` machine with no image: a blank CP/M system image in
+    /// RAM (mkdisk's layout), cold-booted, on the selected core.
+    pub fn new_mem(kind: i8080_core::CpuKind) -> Result<BootMachine, String> {
+        let mut bus = BootBus::new_mem(crate::mkdisk::build_image())?;
+        bus.cold_boot()?;
+        Ok(BootMachine {
+            cpu: i8080_core::Cpu::with_kind(kind),
+            bus,
+            steps: 0,
+        })
+    }
+
+    /// Load a .COM program at 0100h (the way the CCP loads one) — M2a's
+    /// `basic` enters the embedded BBC BASIC this way. A program that does
+    /// not fit in the TPA is a one-line Err, never a panic.
+    pub fn load_com(&mut self, code: &[u8]) -> Result<(), String> {
+        if code.is_empty() || code.len() > LOAD_BASE - 0x100 {
+            return Err(format!(
+                "i8080: boot: program is {} bytes — it does not fit in the TPA (max {})",
+                code.len(),
+                LOAD_BASE - 0x100
+            ));
+        }
+        self.bus.mem[0x100..0x100 + code.len()].copy_from_slice(code);
+        Ok(())
+    }
+
+    /// Start the CPU at the loaded program's 0100h entry (the cold-boot
+    /// vector at 0 stays for the warm boot a program's exit jumps to).
+    pub fn enter_program(&mut self) {
+        self.cpu.set_pc(0x100);
     }
 
     /// One instruction; Err when the budget is exhausted. While the session

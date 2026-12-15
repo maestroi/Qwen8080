@@ -1,4 +1,6 @@
-check: ls checks/sw0*.sh | wc -l | grep -qx 7 && ./checks/sw01.sh | grep -q ': PASS'
-real output: 7
-sw01: PASS
-(check rc=0; 2026-12-15 — sw01 is the M1 old-behaviour gate: verify: OK + cpm01–cpm09 each PASS; probe with a truncated TST8080.COM via Z_FIXTURES → sw01: FAIL rc 1)
+check: cargo build -q -p i8080-cli --release && k=$(mktemp) && printf '100 BYE\n100 \n' >"$k" && { out=$(./target/release/i8080 basic --headless --keys "$k" 2>&1); rc=$?; } && [ $rc -eq 0 ] && printf '%s\n' "$out" | grep -q 'BBC BASIC (Z80) Version 5.00' && printf '%s\n' "$out" | grep -q 'Copyright R.T.Russell 2025' && printf '%s\n' "$out" | grep -q '>'
+real output: rc=0; the session's 69 bytes, verbatim:
+BBC BASIC (Z80) Version 5.00  
+(C) Copyright R.T.Russell 2025
+>BYE
+(check rc=0 — all three greps match; 2026-12-15 — M2a: the unmodified 18944-byte BBCBASIC.COM (CRC-32 0xa1fe886a, committed at i8080-cli/bbc/ with its licence.txt in LICENSES.md) is embedded in the binary and BBC BASIC (Z80) starts at once on the Z80 core over an in-memory blank CP/M, no CP/M prompt first: the sign-on, the copyright and the `>` prompt print, exit 0, no panic. `cargo test -p i8080-cli --test basic_m2a` → 2 passed; ./verify.sh → verify: OK; cpm04/05/07 PASS. Typed-line execution and BYE's warm boot are M2/sw02's check, not this thin rung's.)

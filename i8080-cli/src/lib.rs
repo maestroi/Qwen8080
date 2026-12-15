@@ -15,6 +15,7 @@
 
 use std::path::Path;
 
+pub mod basic;
 pub mod boot;
 pub mod disk;
 pub mod mkdisk;
