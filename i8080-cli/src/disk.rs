@@ -2,47 +2,141 @@
 //! image so they run from the A> prompt (ACCEPTANCE.md M5); M6 adds
 //! `disk get <img> <file> [-o out]`, the inverse (the M6 gate pulls the
 //! produced DUMP.COM off the image with it), and M8 `disk ls <img>`, the
-//! image's directory listing without booting. The layout is
-//! the one mkdisk.rs writes and every reference agrees on (DRI OS3BDOS
-//! entry constants, the real 22srcimg disks, checks/cpm03_image.py): the
-//! directory lives at track 2 stored skewed like all data, entry i at
-//! logical sector i//4 byte (i%4)*32 — byte 0 the disk/user byte 00h (BDOS's
-//! search compares it with the FCB), name 1-8, type 9-11, extent 12, reccnt
-//! 15 = ceil(len/128), the 16-block map from block 2 (the directory owns
-//! blocks 0-1), empty marker 0E5h; data block b holds arecords 8b..8b+7,
-//! arecord r at track 2+r/26 logical r%26 (the 8" skew).
+//! image's directory listing without booting. M4a makes every disk command
+//! work on BOTH image kinds: the kind is known from the file size (GOAL —
+//! "the kind is known from the file size, and an image of any other size
+//! gives a one-line error"), so [`Kind::of`] dispatches the geometry below
+//! and any other size is a one-line Err.
+//!
+//! The 8" layout is the one mkdisk.rs writes and every reference agrees on
+//! (DRI OS3BDOS entry constants, the real 22srcimg disks,
+//! checks/cpm03_image.py): the directory lives at track 2 stored skewed like
+//! all data, entry i at logical sector i//4 byte (i%4)*32 — byte 0 the
+//! disk/user byte 00h (BDOS's search compares it with the FCB), name 1-8,
+//! type 9-11, extent 12, reccnt 15 = ceil(len/128), the 16-block map from
+//! block 2 (the directory owns blocks 0-1), empty marker 0E5h; data block b
+//! holds arecords 8b..8b+7, arecord r at track 2+r/26 logical r%26 (the 8"
+//! skew). The z80pack-hd layout (GOAL.md's facts, cpmtools' `z80pack-hd`
+//! diskdef): 2K blocks, no system tracks and no skew — the directory at
+//! block 0 (1024 entries, entry i at byte 32*i, DRM 1023), data from block
+//! 16 with block b at byte 2048*b (DSM 2039), same entry layout, one extent
+//! = the 16-entry map = 32K.
 
 use std::path::Path;
 
-use crate::mkdisk::IMAGE_SIZE;
-
-const SPT: usize = 26;
 const SECS: usize = 128;
 /// The 8" skew table: logical sector l (0-based) sits at physical
 /// TRANS[l] (1-based), GOAL.md / CBIOS.ASM / DISKDEF.LIB.
 const TRANS: [u8; 26] = [
     1, 7, 13, 19, 25, 5, 11, 17, 23, 3, 9, 15, 21, 2, 8, 14, 20, 26, 6, 12, 18, 24, 4, 10, 16, 22,
 ];
-/// The data area's block count (mkdisk's bound: DSM=242 blocks +1).
-const DATA_BLOCKS: usize = 243;
-/// One extent holds 128 records of 128 bytes; the entry's extent byte stays
-/// 0, so a file larger than that is refused (multi-extent files are not
-/// part of M5).
-const MAX_ONE_EXTENT: usize = 128 * SECS;
+const SPT8: usize = 26;
 
-/// Offset of logical sector `l` (0-based) on track `t` (skew applied).
-fn phys(track: usize, logical: usize) -> usize {
-    (track * SPT + TRANS[logical] as usize - 1) * SECS
+/// The image kinds a disk command understands — known from the file size
+/// (GOAL). M4a: the 8" IBM 3740 image and the z80pack-hd 4 MB image.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// `mkdisk`'s 8" image: 256,256 bytes, 1K blocks, skewed, 64 entries.
+    Floppy8,
+    /// `mkdisk --hd`'s z80pack-hd image: 4,177,920 bytes, 2K blocks,
+    /// linear, 1024 entries, no system tracks.
+    Hd4mb,
 }
 
-/// Offset of data-area arecord `r` (arecord 0 = track 2 logical 0).
-fn data_off(arecord: usize) -> usize {
-    phys(2 + arecord / SPT, arecord % SPT)
+impl Kind {
+    /// The kind of an image of `len` bytes — None for any other size.
+    pub fn of(len: usize) -> Option<Kind> {
+        match len {
+            crate::mkdisk::IMAGE_SIZE => Some(Kind::Floppy8),
+            crate::mkdisk::HD_IMAGE_SIZE => Some(Kind::Hd4mb),
+            _ => None,
+        }
+    }
+
+    /// The one-line error every disk command shares for an image that is
+    /// not one of the two kinds.
+    pub fn size_error(op: &str, path: &std::path::Path, len: usize) -> String {
+        format!(
+            "i8080: {op}: {}: {} bytes — not a CP/M image ({}- or {}-byte; see i8080 mkdisk)",
+            path.display(),
+            len,
+            crate::mkdisk::IMAGE_SIZE,
+            crate::mkdisk::HD_IMAGE_SIZE
+        )
+    }
+
+    /// Bytes per block (BLM+1 sectors: 8 or 16).
+    fn block_size(self) -> usize {
+        match self {
+            Kind::Floppy8 => 1024,
+            Kind::Hd4mb => 2048,
+        }
+    }
+
+    /// Directory entries (DRM+1).
+    fn dir_entries(self) -> usize {
+        match self {
+            Kind::Floppy8 => 64,
+            Kind::Hd4mb => 1024,
+        }
+    }
+
+    /// The first allocatable data block (the directory owns 0..this).
+    fn first_data_block(self) -> usize {
+        match self {
+            Kind::Floppy8 => 2,
+            Kind::Hd4mb => 16,
+        }
+    }
+
+    /// The highest block number (DSM) — the allocation bound.
+    fn max_block(self) -> usize {
+        match self {
+            Kind::Floppy8 => 242, // mkdisk's bound: DSM=242 blocks +1
+            Kind::Hd4mb => 2039,  // GOAL: 2040 blocks, DSM 2039
+        }
+    }
+
+    /// One extent = the 16-entry block map; the extent byte stays 0, so a
+    /// file larger than one map is refused (multi-extent files are not
+    /// part of M5). 16K on the 8", 32K on the hard disk.
+    fn max_one_extent(self) -> usize {
+        16 * self.block_size()
+    }
 }
 
-/// Offset of directory entry `i` (0..64).
-fn entry_off(i: usize) -> usize {
-    phys(2, i / 4) + (i % 4) * 32
+/// Offset of logical sector `l` (0-based) on track `t` of the 8" image
+/// (skew applied).
+fn phys8(track: usize, logical: usize) -> usize {
+    (track * SPT8 + TRANS[logical] as usize - 1) * SECS
+}
+
+/// Offset of directory entry `i` of the image `kind`.
+fn entry_off(kind: Kind, i: usize) -> usize {
+    match kind {
+        // The 8" directory lives at track 2, stored skewed like all data.
+        Kind::Floppy8 => phys8(2, i / 4) + (i % 4) * 32,
+        // The hard disk: skew 0, directory at block 0 — entry i at 32*i.
+        Kind::Hd4mb => i * 32,
+    }
+}
+
+/// Offset of data-area arecord `r` (arecord 0 = the first data record:
+/// track 2 logical 0 on the 8", block 16 byte 0 on the hard disk).
+fn data_off(kind: Kind, arecord: usize) -> usize {
+    match kind {
+        Kind::Floppy8 => phys8(2 + arecord / SPT8, arecord % SPT8),
+        Kind::Hd4mb => crate::mkdisk::HD_DIR_BLOCK_BYTES + arecord * SECS,
+    }
+}
+
+/// Offset of byte `j` of a file whose 16-block map is `map`: the map entry
+/// `j/block_size` holds the block, the byte sits at record
+/// `(j%block_size)/128` of it.
+fn file_byte_off(kind: Kind, map: &[u8], j: usize) -> usize {
+    let blk = map[j / kind.block_size()] as usize;
+    let rec = (j % kind.block_size()) / SECS;
+    data_off(kind, blk * (kind.block_size() / SECS) + rec) + j % SECS
 }
 
 /// Split a host file name into the CP/M name (space-padded to 8) and type
@@ -71,25 +165,25 @@ fn name_type(op: &str, path: &Path) -> Result<([u8; 8], [u8; 3]), String> {
     Ok((nm, tp))
 }
 
+/// Read the image `image` in full and dispatch its kind by size (GOAL: the
+/// kind is known from the file size); any other size is a one-line Err.
+fn read_image(op: &str, image: &Path) -> Result<(Kind, Vec<u8>), String> {
+    let img = std::fs::read(image).map_err(|e| format!("i8080: {op}: {}: {e}", image.display()))?;
+    let kind = Kind::of(img.len()).ok_or_else(|| Kind::size_error(op, image, img.len()))?;
+    Ok((kind, img))
+}
+
 /// Store every `files` entry in the image `image` (read in full, written
 /// back once). A name already in the directory is replaced (its old blocks
 /// freed); otherwise the first 0E5h-empty entry is used. Every failure is a
 /// single-line Err; the image is never touched on failure.
 pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
-    let mut img =
-        std::fs::read(image).map_err(|e| format!("i8080: disk put: {}: {e}", image.display()))?;
-    if img.len() != IMAGE_SIZE {
-        return Err(format!(
-            "i8080: disk put: {}: {} bytes — not a {}-byte CP/M image (see i8080 mkdisk)",
-            image.display(),
-            img.len(),
-            IMAGE_SIZE
-        ));
-    }
+    let (kind, mut img) = read_image("disk put", image)?;
+    let dir_entries = kind.dir_entries();
     // Blocks the directory already references stay allocated.
-    let mut used = [false; DATA_BLOCKS];
-    for i in 0..64 {
-        let o = entry_off(i);
+    let mut used = vec![false; kind.max_block() + 1];
+    for i in 0..dir_entries {
+        let o = entry_off(kind, i);
         if img[o] != 0xE5 {
             for b in &img[o + 16..o + 32] {
                 if *b != 0 {
@@ -102,24 +196,24 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
         let data =
             std::fs::read(f).map_err(|e| format!("i8080: disk put: {}: {e}", f.display()))?;
         let (name, ext) = name_type("disk put", f)?;
-        if data.len() > MAX_ONE_EXTENT {
+        if data.len() > kind.max_one_extent() {
             return Err(format!(
                 "i8080: disk put: {}: {} bytes — more than one extent ({}), not supported",
                 f.display(),
                 data.len(),
-                MAX_ONE_EXTENT
+                kind.max_one_extent()
             ));
         }
         let rc = data.len().div_ceil(SECS);
-        let blocks = data.len().div_ceil(1024);
+        let blocks = data.len().div_ceil(kind.block_size());
         // Replace an existing entry of the same name+type, or take an empty one.
-        let slot = (0..64).find(|i| {
-            let o = entry_off(*i);
+        let slot = (0..dir_entries).find(|i| {
+            let o = entry_off(kind, *i);
             img[o] != 0xE5 && img[o + 1..o + 9] == name[..] && img[o + 9..o + 12] == ext[..]
         });
         let i = match slot {
             Some(i) => {
-                let o = entry_off(i);
+                let o = entry_off(kind, i);
                 for b in &img[o + 16..o + 32] {
                     if *b != 0 {
                         used[*b as usize] = false;
@@ -127,31 +221,31 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
                 }
                 i
             }
-            None => (0..64)
-                .find(|i| img[entry_off(*i)] == 0xE5)
+            None => (0..dir_entries)
+                .find(|i| img[entry_off(kind, *i)] == 0xE5)
                 .ok_or_else(|| "i8080: disk put: directory is full".to_string())?,
         };
-        if used.iter().filter(|b| **b).count() + blocks > DATA_BLOCKS {
+        if used.iter().filter(|b| **b).count() + blocks > kind.max_block() + 1 {
             return Err(format!(
                 "i8080: disk put: {}: {} bytes — does not fit the disk",
                 f.display(),
                 data.len()
             ));
         }
-        // Allocate the lowest free blocks (2 and up).
+        // Allocate the lowest free blocks from the first data block up.
         let mut map = [0u8; 16];
         for m in map.iter_mut().take(blocks) {
             let b = used
                 .iter()
-                .skip(2)
+                .skip(kind.first_data_block())
                 .position(|free| !*free)
-                .map(|p| p + 2)
+                .map(|p| p + kind.first_data_block())
                 .ok_or_else(|| "i8080: disk put: no free blocks".to_string())?;
             *m = b as u8;
             used[b] = true;
         }
         // The entry, then the data at the mapped blocks.
-        let o = entry_off(i);
+        let o = entry_off(kind, i);
         img[o] = 0;
         img[o + 1..o + 9].copy_from_slice(&name);
         img[o + 9..o + 12].copy_from_slice(&ext);
@@ -172,9 +266,7 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
         };
         img[o + 16..o + 32].copy_from_slice(&map);
         for (j, &b) in data.iter().enumerate() {
-            // Block map[j/1024] holds the (j%1024)-th byte's record:
-            // arecord = block*8 + (j%1024)/128 (blocks need not be adjacent).
-            img[data_off(map[j / 1024] as usize * 8 + (j % 1024) / SECS) + j % SECS] = b;
+            img[file_byte_off(kind, &map, j)] = b;
         }
     }
     std::fs::write(image, img).map_err(|e| format!("i8080: disk put: {}: {e}", image.display()))
@@ -187,20 +279,11 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
 /// CP/M's DIR shows a file, not its directory records. Every failure is a
 /// single-line Err; the image is never modified.
 pub fn list_files(image: &Path) -> Result<Vec<String>, String> {
-    let img =
-        std::fs::read(image).map_err(|e| format!("i8080: disk ls: {}: {e}", image.display()))?;
-    if img.len() != IMAGE_SIZE {
-        return Err(format!(
-            "i8080: disk ls: {}: {} bytes — not a {}-byte CP/M image (see i8080 mkdisk)",
-            image.display(),
-            img.len(),
-            IMAGE_SIZE
-        ));
-    }
+    let (kind, img) = read_image("disk ls", image)?;
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
-    for i in 0..64 {
-        let o = entry_off(i);
+    for i in 0..kind.dir_entries() {
+        let o = entry_off(kind, i);
         if img[o] == 0xE5 {
             continue;
         }
@@ -227,31 +310,22 @@ pub fn list_files(image: &Path) -> Result<Vec<String>, String> {
 /// against the directory) from the image `image` back to the host. Without
 /// `out` the normalized `NAME.TYPE` is written in the current directory.
 /// The entry's record count and block map read the records back through the
-/// same skew put_files wrote them with; the output is the file's exact bytes
-/// when the entry pins the length (byte 13: 0x80 = whole records, 1..=127 =
-/// tail length — put_files/mkdisk), else record-aligned rc*128 with the
-/// trailing 1Ah run stripped (a guest-written entry — ED pads the last
-/// record with <ENDFILE> — gets the typed text back, GOAL 6). Every
+/// same mapping put_files wrote them with; the output is the file's exact
+/// bytes when the entry pins the length (byte 13: 0x80 = whole records,
+/// 1..=127 = tail length — put_files/mkdisk), else record-aligned rc*128
+/// with the trailing 1Ah run stripped (a guest-written entry — ED pads the
+/// last record with <ENDFILE> — gets the typed text back, GOAL 6). Every
 /// failure is a single-line Err; the image is never modified.
 pub fn get_file(image: &Path, file: &Path, out: Option<&Path>) -> Result<(), String> {
-    let img =
-        std::fs::read(image).map_err(|e| format!("i8080: disk get: {}: {e}", image.display()))?;
-    if img.len() != IMAGE_SIZE {
-        return Err(format!(
-            "i8080: disk get: {}: {} bytes — not a {}-byte CP/M image (see i8080 mkdisk)",
-            image.display(),
-            img.len(),
-            IMAGE_SIZE
-        ));
-    }
+    let (kind, img) = read_image("disk get", image)?;
     let (name, ext) = name_type("disk get", file)?;
-    let i = (0..64)
+    let i = (0..kind.dir_entries())
         .find(|i| {
-            let o = entry_off(*i);
+            let o = entry_off(kind, *i);
             img[o] != 0xE5 && img[o + 1..o + 9] == name[..] && img[o + 9..o + 12] == ext[..]
         })
         .ok_or_else(|| format!("i8080: disk get: {}: not in the image", file.display()))?;
-    let o = entry_off(i);
+    let o = entry_off(kind, i);
     let rc = img[o + 15] as usize;
     let map = &img[o + 16..o + 32];
     // Byte 13 pins the exact length (put_files/mkdisk): r == 0x80 → len =
@@ -273,10 +347,9 @@ pub fn get_file(image: &Path, file: &Path, out: Option<&Path>) -> Result<(), Str
     };
     let mut data = vec![0u8; total];
     for (j, byte) in data.iter_mut().enumerate() {
-        // Same arecord formula as put_files: block map[j/1024] holds the
-        // (j%1024)-th byte's record, at track 2+r/26 logical r%26.
-        let off = data_off(map[j / (8 * SECS)] as usize * 8 + (j % (8 * SECS)) / SECS) + j % SECS;
-        *byte = img[off];
+        // Same mapping as put_files: the map entry j/block_size holds the
+        // block, byte j%128 of its record (j%block_size)/128.
+        *byte = img[file_byte_off(kind, map, j)];
     }
     if r == 0 && rc != 0 {
         let end = data.iter().rposition(|&b| b != 0x1A).map_or(0, |p| p + 1);

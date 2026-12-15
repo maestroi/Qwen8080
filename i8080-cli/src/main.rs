@@ -66,15 +66,11 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        // `mkdisk [--force] <img>`: write the CP/M 2.2 system disk image.
+        // `mkdisk [--force] [--hd] <img>`: write the CP/M 2.2 system disk
+        // image; `--hd` writes the 4 MB z80pack hard-disk image instead (M4a).
         // Without --force an existing image is a one-line error, exit 1 —
         // the image is never overwritten by accident.
-        ["mkdisk", "--force", path] => run_mkdisk(path, true),
-        ["mkdisk", path] => run_mkdisk(path, false),
-        ["mkdisk"] => {
-            eprintln!("i8080: mkdisk: missing image argument (see i8080 --help)");
-            ExitCode::FAILURE
-        }
+        ["mkdisk", rest @ ..] => run_mkdisk(rest),
         // `disk put <img> <file>...`: store host files in a CP/M image (M5),
         // so they run from the A> prompt.
         ["disk", rest @ ..] => run_disk(rest),
@@ -107,7 +103,9 @@ fn usage_text() -> String {
     let mut s = String::new();
     s.push_str("usage: i8080 <command>\n");
     s.push_str("  cpm [--cpu 8080|z80] <file.com>  run a CP/M program (default 8080)\n");
-    s.push_str("  mkdisk [--force] <img>        write a CP/M 2.2 system disk image\n");
+    s.push_str(
+        "  mkdisk [--force] [--hd] <img>  write a CP/M 2.2 system disk image; --hd: the 4 MB one\n",
+    );
     s.push_str("  disk put <img> <file>...      store host files in a CP/M disk image\n");
     s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image\n");
     s.push_str("  disk ls <img>                list the files of a CP/M disk image\n");
@@ -142,10 +140,39 @@ fn usage() -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// `mkdisk [--force] <img>`: write the system disk image. Every failure
-/// path is a single line on stderr and exit 1; success is silent.
-fn run_mkdisk(path: &str, force: bool) -> ExitCode {
-    match i8080_cli::mkdisk::mkdisk_file(std::path::Path::new(path), force) {
+/// `mkdisk [--force] [--hd] <img>`: write the system disk image — the 8"
+/// IBM 3740 one by default, the 4 MB z80pack-hd one with `--hd` (M4a).
+/// Every failure path is a single line on stderr and exit 1; success is
+/// silent. The flags may come in any order; a second image argument is a
+/// one-line error.
+fn run_mkdisk(args: &[&str]) -> ExitCode {
+    let mut force = false;
+    let mut hd = false;
+    let mut path: Option<&str> = None;
+    for arg in args {
+        match *arg {
+            "--force" => force = true,
+            "--hd" => hd = true,
+            other => {
+                if path.is_some() {
+                    eprintln!("i8080: mkdisk: unexpected argument '{other}' (see i8080 --help)");
+                    return ExitCode::FAILURE;
+                }
+                path = Some(other);
+            }
+        }
+    }
+    let Some(path) = path else {
+        eprintln!("i8080: mkdisk: missing image argument (see i8080 --help)");
+        return ExitCode::FAILURE;
+    };
+    let path = std::path::Path::new(path);
+    let result = if hd {
+        i8080_cli::mkdisk::mkdisk_hd_file(path, force)
+    } else {
+        i8080_cli::mkdisk::mkdisk_file(path, force)
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("{why}");

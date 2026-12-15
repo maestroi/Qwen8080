@@ -1,7 +1,9 @@
 //! M3: `i8080 mkdisk <img>` — build and write a bootable 256,256-byte
 //! 8" IBM 3740 image: the CP/M 2.2 system (DRI OS2CCP/OS3BDOS + this
 //! project's BIOS, assembled from `cpm/`) on its two system tracks and
-//! the nine Digital Research tools as files.
+//! the nine Digital Research tools as files. M4a adds `mkdisk --hd`:
+//! the 4,177,920-byte z80pack-hd image (below) — the same tools as files,
+//! no system tracks.
 //!
 //! Layout, grounded in the DRI sources (cpm2-plm.zip) and the real
 //! 22srcimg disks:
@@ -177,5 +179,74 @@ pub fn mkdisk_file(path: &Path, force: bool) -> Result<(), String> {
         ));
     }
     std::fs::write(path, build_image())
+        .map_err(|e| format!("i8080: mkdisk: {}: {e}", path.display()))
+}
+
+/// M4a: `i8080 mkdisk --hd <img>` — the 4 MB z80pack hard-disk image, from
+/// GOAL.md's facts: 128-byte sectors x 128 sectors x 255 tracks, 2K blocks,
+/// DSM 2039 / DRM 1023, no system tracks (track offset 0) and no skew —
+/// the `z80pack-hd` diskdef of cpmtools' diskdefs (REFERENCES.md).
+pub const HD_IMAGE_SIZE: usize = 4_177_920; // 255 * 128 * 128
+
+const HD_BLOCK: usize = 2048; // 2K blocks (block shift 4, mask 15)
+const HD_DIR_ENTRIES: usize = 1024; // DRM 1023
+const HD_DIR_BLOCKS: usize = 16; // 1024 * 32 / 2048 — the directory owns 0..15
+/// The first data byte: the directory owns blocks 0..15, so data starts at
+/// byte 32768 (disk.rs reads it).
+pub const HD_DIR_BLOCK_BYTES: usize = HD_DIR_BLOCKS * HD_BLOCK;
+const HD_MAX_BLOCK: usize = 2039; // DSM: 2040 blocks, numbers 0..2039
+
+/// The hard-disk image: the directory at block 0 (linear — skew 0), the
+/// nine DRI tools as files from block 16, block `b` at byte `2048*b`. No
+/// system tracks: the emulator loads CP/M itself (M4c).
+pub fn build_hd_image() -> Vec<u8> {
+    let mut img = vec![0u8; HD_IMAGE_SIZE];
+
+    // Directory: nine tool entries, then the empty marker 0E5h — the same
+    // entry layout as the 8" image (OS3BDOS.ASM's constants): disk/user byte
+    // 00h, name 1-8, type 9-11, extent 12, byte 13 = 0x80 pins the exact
+    // length, modnum 14 = 0, record count 15, 16-block map from block 16.
+    let mut block = HD_DIR_BLOCKS;
+    for (i, (name, ext)) in TOOLS.iter().enumerate() {
+        let data = tool_bytes(name);
+        let blocks = data.len().div_ceil(HD_BLOCK);
+        let o = i * 32;
+        img[o] = 0;
+        img[o + 1..o + 9].fill(b' ');
+        img[o + 1..o + 1 + name.len()].copy_from_slice(name.as_bytes());
+        img[o + 9..o + 12].copy_from_slice(ext.as_bytes());
+        img[o + 12..o + 16].copy_from_slice(&[0, 0x80, 0, data.len().div_ceil(SECS) as u8]);
+        for (j, b) in img[o + 16..o + 32].iter_mut().enumerate() {
+            *b = if j < blocks { (block + j) as u8 } else { 0 };
+        }
+        block += blocks;
+    }
+    assert!(block <= HD_MAX_BLOCK + 1, "tools do not fit the disk");
+    for i in TOOLS.len()..HD_DIR_ENTRIES {
+        img[i * 32..i * 32 + 32].fill(0xE5);
+    }
+
+    // Tool data at the mapped blocks: block b at byte 2048*b (linear).
+    let mut block = HD_DIR_BLOCKS;
+    for (name, _) in TOOLS.iter() {
+        let data = tool_bytes(name);
+        let off = block * HD_BLOCK;
+        img[off..off + data.len()].copy_from_slice(data);
+        block += data.len().div_ceil(HD_BLOCK);
+    }
+
+    img
+}
+
+/// Write the hard-disk image to `path`, refusing to overwrite without
+/// `force` — the same contract as [`mkdisk_file`].
+pub fn mkdisk_hd_file(path: &Path, force: bool) -> Result<(), String> {
+    if path.exists() && !force {
+        return Err(format!(
+            "i8080: mkdisk: {}: image exists (use --force to replace)",
+            path.display()
+        ));
+    }
+    std::fs::write(path, build_hd_image())
         .map_err(|e| format!("i8080: mkdisk: {}: {e}", path.display()))
 }
