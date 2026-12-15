@@ -1379,18 +1379,26 @@ impl Cpu {
                         Some(19)
                     }
                     0x40..=0x7F if sub != 0x76 => {
-                        // mod=01, the displacement forms. rm in bits 2-0
-                        // selects the source of the 0x70-0x77 stores (src
-                        // 4/5 = H/L, pinned by st8ix2's CRC). reg == 6 with
+                        // mod=01 LD group. rm in bits 2-0 selects the
+                        // source of the 0x70-0x77 stores (src 4/5 =
+                        // H/L, pinned by st8ix2's CRC). reg == 6 with
                         // rm != 6: LD (ix+d),r. rm == 6 otherwise: LD
                         // r,(ix+d) with dest 4/5 = H/L (pinned by ld8ix2's
                         // CRC). Everything else (reg != 6, rm != 6): LD
                         // r,r' with 4/5 = IXH/IXL on both sides (the
                         // ld8rrx CRC 478ba36b pins it; the fixture's
                         // hardware keeps the index halves only for the
-                        // reg-to-reg move).
+                        // reg-to-reg move). A displacement byte follows
+                        // ONLY when one of the two operands is (ix+d)
+                        // (reg == 6 or rm == 6): the register-direct
+                        // cells (e.g. FD 6F = LD L,A, DD 44 = LD B,IXH)
+                        // are two bytes and must not swallow the next
+                        // instruction's first byte — HI-TECH CPP's
+                        // sign-extend idiom `FD 6F 17 9F 67` desynced
+                        // the stream on the phantom byte (M5a-4).
                         self.pc = self.pc.wrapping_add(1);
-                        let d = self.disp(bus);
+                        let has_disp = sub & 0x38 == 0x30 || sub & 7 == 6;
+                        let d = if has_disp { self.disp(bus) } else { 0 };
                         let addr = base.wrapping_add(d as i16 as u16);
                         if sub & 0x38 == 0x30 {
                             // LD (ix+d),r
