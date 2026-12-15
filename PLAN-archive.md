@@ -63,3 +63,7 @@
 ## 5. Polish and exact conformance (ACCEPTANCE M8)
 
 - [x] M14 Done state: CI on push and pull request runs build, tests, clippy and fmt, downloads ZEXDOC.COM and ZEXALL.COM from their source URLs and runs outcomes 1–5 headless; a `v*` tag builds the linux x86_64 binary and publishes a GitHub Release with the CHANGELOG section as notes; the README gains a Z80 section (`--cpu z80`, and where to download ZEXDOC/ZEXALL — the URLs, not the files); the tag matches the Cargo.toml version, which has moved to the next minor. (check: ./checks/z08.sh)
+
+## 6. Release play (last item, after the last ACCEPTANCE milestone)
+
+- [x] fix: TRY-IT.md is older than GOAL.md, so the DONE gate rejects the claim ("DONE claimed but TRY-IT.md is missing or older than GOAL.md; removing DONE") and the loop re-adds the weak `test -s TRY-IT.md` item that passes without refreshing the file — a self-perpetuating churn (seen twice in openloop.log, ~13 min apart). Refresh TRY-IT.md from the current z-gate/play evidence so it is newer than GOAL.md, which stops the churn and lets the DONE claim stand. (check: test -s TRY-IT.md && [ TRY-IT.md -nt GOAL.md ])
