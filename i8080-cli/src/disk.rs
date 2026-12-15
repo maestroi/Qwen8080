@@ -19,8 +19,11 @@
 //! skew). The z80pack-hd layout (GOAL.md's facts, cpmtools' `z80pack-hd`
 //! diskdef): 2K blocks, no system tracks and no skew — the directory at
 //! block 0 (1024 entries, entry i at byte 32*i, DRM 1023), data from block
-//! 16 with block b at byte 2048*b (DSM 2039), same entry layout, one extent
-//! = the 16-entry map = 32K.
+//! 16 with block b at byte 2048*b (DSM 2039), same entry layout — but the
+//! map is eight little-endian word entries per extent (double mode: maxall
+//! 2039 >= 256 clears BDOS's `single`), and a file larger than one extent
+//! (8 blocks = 16K) spans consecutive extent entries (M5a — the HI-TECH C
+//! dist's LIBC.LIB is 85,376 bytes).
 
 use std::path::Path;
 
@@ -97,11 +100,47 @@ impl Kind {
         }
     }
 
-    /// One extent = the 16-entry block map; the extent byte stays 0, so a
-    /// file larger than one map is refused (multi-extent files are not
-    /// part of M5). 16K on the 8", 32K on the hard disk.
-    fn max_one_extent(self) -> usize {
-        16 * self.block_size()
+    /// Blocks one extent covers. The 8" map is sixteen single-byte entries
+    /// (single mode — maxall 242 < 256, so selectdisk keeps `single`); the
+    /// hard disk's map is eight little-endian word entries (double mode —
+    /// maxall 2039 >= 256 clears `single`, and getdm reads the word at
+    /// dm+2*position), so one extent is eight 2K blocks. Both are 16K per
+    /// extent; a larger file spans consecutive extent entries (M5a — the
+    /// HI-TECH C dist's LIBC.LIB is 85,376 bytes).
+    fn blocks_per_extent(self) -> usize {
+        match self {
+            Kind::Floppy8 => 16,
+            Kind::Hd4mb => 8,
+        }
+    }
+}
+
+/// The block numbers a directory entry's 16-byte map field holds, in the
+/// kind's mode: sixteen single bytes on the 8", eight little-endian words
+/// on the hard disk (BDOS's getdm).
+fn map_blocks(kind: Kind, map: &[u8; 16]) -> Vec<u16> {
+    match kind {
+        Kind::Floppy8 => map.iter().map(|&b| u16::from(b)).collect(),
+        Kind::Hd4mb => (0..8)
+            .map(|j| u16::from_le_bytes([map[2 * j], map[2 * j + 1]]))
+            .collect(),
+    }
+}
+
+/// Write an extent's block numbers into its 16-byte map field, in the
+/// kind's mode.
+fn set_map_blocks(kind: Kind, map: &mut [u8; 16], blocks: &[u16]) {
+    match kind {
+        Kind::Floppy8 => {
+            for (m, &b) in map.iter_mut().zip(blocks) {
+                *m = b as u8;
+            }
+        }
+        Kind::Hd4mb => {
+            for (j, &b) in blocks.iter().enumerate() {
+                map[2 * j..2 * j + 2].copy_from_slice(&b.to_le_bytes());
+            }
+        }
     }
 }
 
@@ -130,13 +169,23 @@ fn data_off(kind: Kind, arecord: usize) -> usize {
     }
 }
 
-/// Offset of byte `j` of a file whose 16-block map is `map`: the map entry
-/// `j/block_size` holds the block, the byte sits at record
-/// `(j%block_size)/128` of it.
-fn file_byte_off(kind: Kind, map: &[u8], j: usize) -> usize {
-    let blk = map[j / kind.block_size()] as usize;
+/// Offset of byte `j` of a file extent whose block numbers are `blocks`:
+/// block `j/block_size` holds the block, the byte sits at record
+/// `(j%block_size)/128` of it. The two kinds count arecords differently
+/// (data_off): on the 8" an arecord is an absolute sector index from track
+/// 2 — the directory's 16 sectors (blocks 0-1) come first, so the block
+/// number times the sectors-per-block lands right after them; on the hard
+/// disk an arecord is relative to the data area (arecord 0 = block 16,
+/// byte 32768), so the directory's 16 blocks come off the block number
+/// first.
+fn file_byte_off(kind: Kind, blocks: &[u16], j: usize) -> usize {
+    let blk = blocks[j / kind.block_size()] as usize;
     let rec = (j % kind.block_size()) / SECS;
-    data_off(kind, blk * (kind.block_size() / SECS) + rec) + j % SECS
+    let base = match kind {
+        Kind::Floppy8 => blk,
+        Kind::Hd4mb => blk - kind.first_data_block(),
+    };
+    data_off(kind, base * (kind.block_size() / SECS) + rec) + j % SECS
 }
 
 /// Split a host file name into the CP/M name (space-padded to 8) and type
@@ -174,9 +223,13 @@ fn read_image(op: &str, image: &Path) -> Result<(Kind, Vec<u8>), String> {
 }
 
 /// Store every `files` entry in the image `image` (read in full, written
-/// back once). A name already in the directory is replaced (its old blocks
-/// freed); otherwise the first 0E5h-empty entry is used. Every failure is a
-/// single-line Err; the image is never touched on failure.
+/// back once). A name already in the directory is replaced (every extent
+/// entry of the old file is freed and cleared); otherwise the first
+/// 0E5h-empty entry is used. A file larger than one extent (16K) spans
+/// consecutive extent entries with extent numbers — the layout BDOS's
+/// open$reel walks and the hard disk's double-mode map demands (M5a: the
+/// compiler's LIBC.LIB is 85,376 bytes). Every failure is a single-line
+/// Err; the image is never touched on failure.
 pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
     let (kind, mut img) = read_image("disk put", image)?;
     let dir_entries = kind.dir_entries();
@@ -185,9 +238,9 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
     for i in 0..dir_entries {
         let o = entry_off(kind, i);
         if img[o] != 0xE5 {
-            for b in &img[o + 16..o + 32] {
-                if *b != 0 {
-                    used[*b as usize] = true;
+            for b in map_blocks(kind, img[o + 16..o + 32].try_into().unwrap()) {
+                if b != 0 && (b as usize) < used.len() {
+                    used[b as usize] = true;
                 }
             }
         }
@@ -196,35 +249,47 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
         let data =
             std::fs::read(f).map_err(|e| format!("i8080: disk put: {}: {e}", f.display()))?;
         let (name, ext) = name_type("disk put", f)?;
-        if data.len() > kind.max_one_extent() {
+        let blocks = data.len().div_ceil(kind.block_size());
+        let bpe = kind.blocks_per_extent();
+        let extents = blocks.div_ceil(bpe);
+        if extents > 32 {
             return Err(format!(
-                "i8080: disk put: {}: {} bytes — more than one extent ({}), not supported",
+                "i8080: disk put: {}: {} bytes — more than 32 extents, not supported",
                 f.display(),
-                data.len(),
-                kind.max_one_extent()
+                data.len()
             ));
         }
-        let rc = data.len().div_ceil(SECS);
-        let blocks = data.len().div_ceil(kind.block_size());
-        // Replace an existing entry of the same name+type, or take an empty one.
-        let slot = (0..dir_entries).find(|i| {
-            let o = entry_off(kind, *i);
-            img[o] != 0xE5 && img[o + 1..o + 9] == name[..] && img[o + 9..o + 12] == ext[..]
-        });
-        let i = match slot {
-            Some(i) => {
-                let o = entry_off(kind, i);
-                for b in &img[o + 16..o + 32] {
-                    if *b != 0 {
-                        used[*b as usize] = false;
+        // Replace an existing file of the same name+type: free and clear
+        // every one of its extent entries, write the new ones from the
+        // first slot so a file's extents stay consecutive.
+        let mut slot: Option<usize> = None;
+        for i in 0..dir_entries {
+            let o = entry_off(kind, i);
+            if img[o] != 0xE5 && img[o + 1..o + 9] == name[..] && img[o + 9..o + 12] == ext[..] {
+                for b in map_blocks(kind, img[o + 16..o + 32].try_into().unwrap()) {
+                    if b != 0 && (b as usize) < used.len() {
+                        used[b as usize] = false;
                     }
                 }
-                i
+                img[o..o + 32].fill(0xE5);
+                if slot.is_none() {
+                    slot = Some(i);
+                }
             }
+        }
+        let first = match slot {
+            Some(i) => i,
             None => (0..dir_entries)
                 .find(|i| img[entry_off(kind, *i)] == 0xE5)
                 .ok_or_else(|| "i8080: disk put: directory is full".to_string())?,
         };
+        if first + extents > dir_entries {
+            return Err(format!(
+                "i8080: disk put: {}: {} bytes — directory is full",
+                f.display(),
+                data.len()
+            ));
+        }
         if used.iter().filter(|b| **b).count() + blocks > kind.max_block() + 1 {
             return Err(format!(
                 "i8080: disk put: {}: {} bytes — does not fit the disk",
@@ -232,41 +297,55 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
                 data.len()
             ));
         }
-        // Allocate the lowest free blocks from the first data block up.
-        let mut map = [0u8; 16];
-        for m in map.iter_mut().take(blocks) {
-            let b = used
-                .iter()
-                .skip(kind.first_data_block())
-                .position(|free| !*free)
-                .map(|p| p + kind.first_data_block())
-                .ok_or_else(|| "i8080: disk put: no free blocks".to_string())?;
-            *m = b as u8;
-            used[b] = true;
-        }
-        // The entry, then the data at the mapped blocks.
-        let o = entry_off(kind, i);
-        img[o] = 0;
-        img[o + 1..o + 9].copy_from_slice(&name);
-        img[o + 9..o + 12].copy_from_slice(&ext);
-        img[o + 12..o + 16].copy_from_slice(&[0, 0, 0, rc as u8]);
-        // The file's length mod 128 in the entry's byte 13 (the ubytes field
-        // BDOS's search skips): together with the record count it pins the
-        // exact length — r == 0x80 means len = rc*128 (a whole number of
-        // records), r == 0 means the entry is NOT pinned (guest-written, see
-        // get), else len = (rc-1)*128+r — so get gives the file back
-        // byte-exact instead of padded, and the 1Ah strip for unpinned
-        // entries cannot eat the tail of a 128-multiple ending in 1Ah. Bytes
-        // 14-15 stay real CP/M's (modnum 0, reccnt): BDOS's search compares
-        // byte 14 against the FCB's, so it must stay 0.
-        img[o + 13] = if data.len().is_multiple_of(SECS) {
-            0x80
-        } else {
-            (data.len() & 0x7F) as u8
-        };
-        img[o + 16..o + 32].copy_from_slice(&map);
-        for (j, &b) in data.iter().enumerate() {
-            img[file_byte_off(kind, &map, j)] = b;
+        // The extent entries, then the data at the mapped blocks.
+        let mut done = 0usize; // blocks written so far
+        for e in 0..extents {
+            let o = entry_off(kind, first + e);
+            let n = (blocks - done).min(bpe); // blocks in this extent
+                                              // Allocate the lowest free blocks from the first data block up.
+            let mut map = [0u8; 16];
+            let mut here: Vec<u16> = Vec::with_capacity(n);
+            for _ in 0..n {
+                let b = used
+                    .iter()
+                    .skip(kind.first_data_block())
+                    .position(|free| !*free)
+                    .map(|p| p + kind.first_data_block())
+                    .ok_or_else(|| "i8080: disk put: no free blocks".to_string())?;
+                here.push(b as u16);
+                used[b] = true;
+            }
+            set_map_blocks(kind, &mut map, &here);
+            let start = done * kind.block_size();
+            let len = (data.len() - start).min(bpe * kind.block_size());
+            img[o] = 0;
+            img[o + 1..o + 9].copy_from_slice(&name);
+            img[o + 9..o + 12].copy_from_slice(&ext);
+            img[o + 12] = e as u8; // the extent number
+                                   // Byte 13 pins the file's exact length — only the LAST extent
+                                   // entry carries it (0x80 = whole records, 1..=127 = the tail's
+                                   // used bytes); the intermediate extents are whole records.
+                                   // Together with the record counts it pins the length, so get
+                                   // gives the file back byte-exact instead of padded, and the 1Ah
+                                   // strip for unpinned entries cannot eat the tail of a
+                                   // 128-multiple ending in 1Ah. Byte 14 stays 0 (the modnum BDOS's
+                                   // search compares against the FCB's).
+            img[o + 13] = if e + 1 == extents {
+                if data.len().is_multiple_of(SECS) {
+                    0x80
+                } else {
+                    (data.len() & 0x7F) as u8
+                }
+            } else {
+                0x80
+            };
+            img[o + 14] = 0;
+            img[o + 15] = len.div_ceil(SECS) as u8; // this extent's record count
+            img[o + 16..o + 32].copy_from_slice(&map);
+            for (j, &byte) in data[start..start + len].iter().enumerate() {
+                img[file_byte_off(kind, &here, j)] = byte;
+            }
+            done += n;
         }
     }
     std::fs::write(image, img).map_err(|e| format!("i8080: disk put: {}: {e}", image.display()))
@@ -309,6 +388,9 @@ pub fn list_files(image: &Path) -> Result<Vec<String>, String> {
 /// M6: extract the file `file` (`NAME[.TYPE]`, matched case-insensitively
 /// against the directory) from the image `image` back to the host. Without
 /// `out` the normalized `NAME.TYPE` is written in the current directory.
+/// A multi-extent file's consecutive extent entries are walked in directory
+/// order (put_files writes them so, and BDOS's open$reel reads them so);
+/// the last entry's record count and ubytes field pin the exact length.
 /// The entry's record count and block map read the records back through the
 /// same mapping put_files wrote them with; the output is the file's exact
 /// bytes when the entry pins the length (byte 13: 0x80 = whole records,
@@ -319,39 +401,59 @@ pub fn list_files(image: &Path) -> Result<Vec<String>, String> {
 pub fn get_file(image: &Path, file: &Path, out: Option<&Path>) -> Result<(), String> {
     let (kind, img) = read_image("disk get", image)?;
     let (name, ext) = name_type("disk get", file)?;
-    let i = (0..kind.dir_entries())
-        .find(|i| {
+    let ents: Vec<usize> = (0..kind.dir_entries())
+        .filter(|i| {
             let o = entry_off(kind, *i);
             img[o] != 0xE5 && img[o + 1..o + 9] == name[..] && img[o + 9..o + 12] == ext[..]
         })
-        .ok_or_else(|| format!("i8080: disk get: {}: not in the image", file.display()))?;
-    let o = entry_off(kind, i);
-    let rc = img[o + 15] as usize;
-    let map = &img[o + 16..o + 32];
-    // Byte 13 pins the exact length (put_files/mkdisk): r == 0x80 → len =
-    // rc*128, 1..=127 → len = (rc-1)*128+r. r == 0 means the entry was NOT
-    // pinned by this tool — a guest-written file (ED's BDOS close leaves the
-    // ubytes field zeroed, ED.PLM's DFUB count never reaches the directory) —
-    // so the data is record-aligned rc*128 and its trailing 1Ah run is ED's
-    // <ENDFILE> record padding (ED.PLM FINIS): get gives the typed text back,
-    // not the padding (GOAL 6's ED-then-get workflow diffs against the host
-    // copy). A real-CP/M entry whose last record legitimately ends in 1Ah
-    // loses that tail — the unpinned contract's one trade.
-    let r = img[o + 13] as usize;
-    let total = if rc == 0 {
+        .collect();
+    let Some(&first) = ents.first() else {
+        return Err(format!(
+            "i8080: disk get: {}: not in the image",
+            file.display()
+        ));
+    };
+    let mut total_recs = 0usize;
+    let mut last_o = entry_off(kind, first);
+    for &i in &ents {
+        let o = entry_off(kind, i);
+        total_recs += img[o + 15] as usize;
+        last_o = o;
+    }
+    // Byte 13 of the LAST extent entry pins the exact length (put_files/
+    // mkdisk): r == 0x80 → len = recs*128, 1..=127 → len = (recs-1)*128+r.
+    // r == 0 means the entry was NOT pinned by this tool — a guest-written
+    // file (ED's BDOS close leaves the ubytes field zeroed, ED.PLM's DFUB
+    // count never reaches the directory) — so the data is record-aligned
+    // recs*128 and its trailing 1Ah run is ED's <ENDFILE> record padding
+    // (ED.PLM FINIS): get gives the typed text back, not the padding
+    // (GOAL 6's ED-then-get workflow diffs against the host copy). A
+    // real-CP/M entry whose last record legitimately ends in 1Ah loses that
+    // tail — the unpinned contract's one trade.
+    let r = img[last_o + 13] as usize;
+    let total = if total_recs == 0 {
         0
     } else if r == 0 || r == 0x80 {
-        rc * SECS
+        total_recs * SECS
     } else {
-        (rc - 1) * SECS + r
+        (total_recs - 1) * SECS + r
     };
     let mut data = vec![0u8; total];
-    for (j, byte) in data.iter_mut().enumerate() {
-        // Same mapping as put_files: the map entry j/block_size holds the
-        // block, byte j%128 of its record (j%block_size)/128.
-        *byte = img[file_byte_off(kind, map, j)];
+    // Same mapping as put_files, per extent: the entry's map holds the
+    // extent's block numbers, byte j of the extent sits at record
+    // (j%block_size)/128 of block j/block_size.
+    let mut off = 0usize;
+    for &i in &ents {
+        let o = entry_off(kind, i);
+        let rc = img[o + 15] as usize;
+        let blocks = map_blocks(kind, img[o + 16..o + 32].try_into().unwrap());
+        let n = (rc * SECS).min(data.len() - off);
+        for j in 0..n {
+            data[off + j] = img[file_byte_off(kind, &blocks, j)];
+        }
+        off += rc * SECS;
     }
-    if r == 0 && rc != 0 {
+    if r == 0 && total_recs != 0 {
         let end = data.iter().rposition(|&b| b != 0x1A).map_or(0, |p| p + 1);
         data.truncate(end);
     }
