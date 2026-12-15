@@ -1491,7 +1491,12 @@ impl Cpu {
                         // POP ix / EX (SP),ix / PUSH ix: the high byte
                         // lands first (the 8080 PUSH order). E5 was an M6
                         // gap — it fell through to the 8080's PUSH HL;
-                        // z80_undoc's DD/FD probes caught it.
+                        // z80_undoc's DD/FD probes caught it. E3 was in
+                        // the same fall-through (PUSH ix) until
+                        // SingleStepTests' `fd e3` caught it — and the
+                        // HI-TECH C driver's call trampoline (6000h:
+                        // `FD E3` ... `FD E9`) needs the real swap to
+                        // pull its return address into IY.
                         self.pc = self.pc.wrapping_add(1);
                         if sub == 0xE1 {
                             let lo = self.pop(bus);
@@ -1502,6 +1507,20 @@ impl Cpu {
                                 self.ix = ((hi as u16) << 8) | lo as u16;
                             }
                             Some(14)
+                        } else if sub == 0xE3 {
+                            // EX (SP),ix: the index swaps with the word
+                            // at (SP); SP does not move, flags untouched
+                            // (XTHL's shape with the index for HL).
+                            let lo = bus.read(self.sp);
+                            let hi = bus.read(self.sp.wrapping_add(1));
+                            bus.write(self.sp, base as u8);
+                            bus.write(self.sp.wrapping_add(1), (base >> 8) as u8);
+                            if iy {
+                                self.iy = ((hi as u16) << 8) | lo as u16;
+                            } else {
+                                self.ix = ((hi as u16) << 8) | lo as u16;
+                            }
+                            Some(23)
                         } else {
                             self.push(bus, (base >> 8) as u8);
                             self.push(bus, base as u8);

@@ -100,7 +100,7 @@ fn ld_ix_nn_and_nn_ix_round_trip() {
         0xDD, 0x2B, // DEC IX
         0xDD, 0x22, 0x00, 0x30, // LD (3000h),IX
         0xDD, 0x2A, 0x00, 0x30, // LD IX,(3000h)
-        0xDD, 0xE3, // PUSH IX
+        0xDD, 0xE5, // PUSH IX
     ]
     .to_vec();
     let (cpu, mut bus) = run_cpu(&[], &body);
@@ -115,7 +115,7 @@ fn ld_ix_nn_and_nn_ix_round_trip() {
         0xFD, 0x21, 0x34, 0x12, // LD IY,1234h
         0xFD, 0x23, // INC IY
         0xFD, 0x2B, // DEC IY
-        0xFD, 0xE3, // PUSH IY
+        0xFD, 0xE5, // PUSH IY
     ]
     .to_vec();
     let (cpu, mut bus) = run_cpu(&[], &body);
@@ -133,7 +133,7 @@ fn inc_dec_ix_iy_touch_no_flags() {
         0xDD, 0x23, // INC IX
         0xDD, 0x2B, // DEC IX
         0xF5, // PUSH PSW
-        0xDD, 0xE3, // PUSH IX
+        0xDD, 0xE5, // PUSH IX
     ]
     .to_vec();
     let (_cpu, mut bus) = run_cpu(&p1(), &body);
@@ -150,7 +150,7 @@ fn inc_dec_ix_iy_touch_no_flags() {
         0xFD, 0x23, // INC IY
         0xFD, 0x2B, // DEC IY
         0xF5, // PUSH PSW
-        0xFD, 0xE3, // PUSH IY
+        0xFD, 0xE5, // PUSH IY
     ]
     .to_vec();
     let (_cpu, mut bus) = run_cpu(&p1(), &body);
@@ -200,14 +200,14 @@ fn ld_r_ixd_and_ixd_r_all_registers() {
     let mut setup = poke(DATA, 0x00);
     setup.extend_from_slice(&[0xDD, 0x21, 0x00, 0x20]); // LD IX,DATA
     setup.extend_from_slice(&[0xDD, 0x26, 0xAB]); // LD IXH,ABh
-    setup.extend_from_slice(&[0xF5, 0xDD, 0xE3]); // PUSH PSW; PUSH IX
+    setup.extend_from_slice(&[0xF5, 0xDD, 0xE5]); // PUSH PSW; PUSH IX
     let (_cpu, mut bus) = run_cpu(&setup, &[]);
     assert_eq!(bus.read(F2), 0x00, "DD 26: IX low kept");
     assert_eq!(bus.read(F2 + 1), 0xAB, "DD 26: IXH = n");
     let mut setup = poke(DATA, 0x00);
     setup.extend_from_slice(&[0xDD, 0x21, 0x00, 0x20]); // LD IX,DATA
     setup.extend_from_slice(&[0xDD, 0x2E, 0xCD]); // LD IXL,CDh
-    setup.extend_from_slice(&[0xF5, 0xDD, 0xE3]); // PUSH PSW; PUSH IX
+    setup.extend_from_slice(&[0xF5, 0xDD, 0xE5]); // PUSH PSW; PUSH IX
     let (_cpu, mut bus) = run_cpu(&setup, &[]);
     assert_eq!(bus.read(F2), 0xCD, "DD 2E: IXL = n");
     assert_eq!(bus.read(F2 + 1), 0x20, "DD 2E: IX high kept");
@@ -379,7 +379,7 @@ fn inc_dec_ixh_ixl_flags() {
             op,   // INC/DEC IXH/IXL
             0xF5, // PUSH PSW
             0xDD,
-            0xE3, // PUSH IX
+            0xE5, // PUSH IX
         ]);
         let (_cpu, mut bus) = run_cpu(&setup, &[]);
         assert_eq!(
@@ -399,7 +399,7 @@ fn inc_dec_ixh_ixl_flags() {
     let setup = p3();
     let (_cpu, mut bus) = run_cpu(
         &setup,
-        &[0xFD, 0x21, 0x80, 0x00, 0xFD, 0x2D, 0xF5, 0xFD, 0xE3],
+        &[0xFD, 0x21, 0x80, 0x00, 0xFD, 0x2D, 0xF5, 0xFD, 0xE5],
     );
     assert_eq!(
         bus.read(F1) & F_MASK,
@@ -487,7 +487,7 @@ fn add_ix_rr_all_fields() {
         let mut setup = preset;
         setup.extend_from_slice(&extra);
         setup.extend_from_slice(&[0xDD, 0x21, ix as u8, (ix >> 8) as u8]);
-        setup.extend_from_slice(&[0xDD, op, 0xF5, 0xDD, 0xE3]);
+        setup.extend_from_slice(&[0xDD, op, 0xF5, 0xDD, 0xE5]);
         let (_cpu, mut bus) = run_cpu(&setup, &[]);
         assert_eq!(
             bus.read(F1) & F_MASK,
@@ -507,7 +507,7 @@ fn push_pop_ix_iy_ld_sp_jp() {
     // PUSH IX / POP IX round-trip; SP back to 0FF00h; IX still 1234h.
     let body = [
         0xDD, 0x21, 0x34, 0x12, // LD IX,1234h
-        0xDD, 0xE3, // PUSH IX
+        0xDD, 0xE5, // PUSH IX
         0xDD, 0xE1, // POP IX
         0xDD, 0x22, 0x00, 0x30, // LD (3000h),IX
     ]
@@ -520,7 +520,7 @@ fn push_pop_ix_iy_ld_sp_jp() {
     // Same for IY.
     let body = [
         0xFD, 0x21, 0x34, 0x12, // LD IY,1234h
-        0xFD, 0xE3, // PUSH IY
+        0xFD, 0xE5, // PUSH IY
         0xFD, 0xE1, // POP IY
         0xFD, 0x22, 0x00, 0x30, // LD (3000h),IY
     ]
