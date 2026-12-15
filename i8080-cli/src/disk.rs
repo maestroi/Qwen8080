@@ -388,9 +388,11 @@ pub fn list_files(image: &Path) -> Result<Vec<String>, String> {
 /// M6: extract the file `file` (`NAME[.TYPE]`, matched case-insensitively
 /// against the directory) from the image `image` back to the host. Without
 /// `out` the normalized `NAME.TYPE` is written in the current directory.
-/// A multi-extent file's consecutive extent entries are walked in directory
-/// order (put_files writes them so, and BDOS's open$reel reads them so);
-/// the last entry's record count and ubytes field pin the exact length.
+/// A multi-extent file's extent entries are walked in extent-NUMBER order
+/// (byte 12) — the order BDOS's open$reel/`search` reads them in, wherever
+/// the entries sit in the directory (put_files writes them consecutive, a
+/// guest's are scattered); the highest extent's record count and ubytes
+/// field pin the exact length.
 /// The entry's record count and block map read the records back through the
 /// same mapping put_files wrote them with; the output is the file's exact
 /// bytes when the entry pins the length (byte 13: 0x80 = whole records,
@@ -401,12 +403,20 @@ pub fn list_files(image: &Path) -> Result<Vec<String>, String> {
 pub fn get_file(image: &Path, file: &Path, out: Option<&Path>) -> Result<(), String> {
     let (kind, img) = read_image("disk get", image)?;
     let (name, ext) = name_type("disk get", file)?;
-    let ents: Vec<usize> = (0..kind.dir_entries())
+    let mut ents: Vec<usize> = (0..kind.dir_entries())
         .filter(|i| {
             let o = entry_off(kind, *i);
             img[o] != 0xE5 && img[o + 1..o + 9] == name[..] && img[o + 9..o + 12] == ext[..]
         })
         .collect();
+    // BDOS reads a file's extents BY EXTENT NUMBER, not by directory
+    // position: open$reel calls `search` for each next extent, and search
+    // scans the whole directory from the start matching name+ext+extnum
+    // (OS3BDOS.ASM) — and BDOS's `make` puts a new extent's entry in the
+    // first empty slot, so a guest-written multi-extent file's extents are
+    // scattered across the directory. Walk them in extent-number order
+    // (byte 12; stable, so a corrupt duplicate keeps directory order).
+    ents.sort_by_key(|&i| img[entry_off(kind, i) + 12]);
     let Some(&first) = ents.first() else {
         return Err(format!(
             "i8080: disk get: {}: not in the image",
