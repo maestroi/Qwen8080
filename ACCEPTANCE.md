@@ -18,7 +18,7 @@ M2: `i8080 basic` starts BBC BASIC with no CP/M prompt: black screen, white text
 `20 PRINT I*I`/`30 NEXT`/`RUN` → `1`,`4`,`9`; `LIST` echoes; the exit command `*BYE` (OSCLI — the unmodified COM has no bare `BYE` keyword, it answers "Mistake"; DIRECTION ruling) → clean shell prompt. Check:
 `i8080 basic --headless --keys <(printf '100 10 FOR I=1 TO 3\n100 \n100 20 PRINT I*I\n100 \n100 30 NEXT\n100 \n100 RUN\n100 \n100 LIST\n100 \n100 *BYE\n100 \n')` contains sign-on,
 1 4 9, the three LIST lines [known = GOAL's expected output; keys are GOAL outcome 6's `<delay-ms> <text>` format; the operative gate is `./checks/sw02.sh`].
-M3: persistence — `i8080 basic work.img`, `SAVE "SQUARES"`, `BYE`, restart, `LOAD "SQUARES"`, `RUN` prints 1/4/9
+M3: persistence — `i8080 basic work.img`, `SAVE "SQUARES"`, `*BYE`, restart, `LOAD "SQUARES"`, `RUN` prints 1/4/9
 again; `i8080 disk ls work.img` lists `SQUARES.BBC` (auto-extension per BBC manual) [known]; without an image a
 one-line warning that saves are lost on exit [known = GOAL].
 M4: hard disk — `i8080 mkdisk --hd work.img` writes 4,177,920 B (128B×128sec×255trk); `i8080 boot --cpu z80
