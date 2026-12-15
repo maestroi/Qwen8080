@@ -30,6 +30,11 @@ pub fn machine(image: Option<&Path>) -> Result<BootMachine, String> {
         None => BootMachine::new_mem(i8080_core::CpuKind::Z80)?,
     };
     m.bus.set_bdos_vector();
+    // M3a: the CCP init's disk reset (BDOS fn 13) — a directly-entered
+    // program never runs it, and every BDOS disk op needs the per-disk
+    // state it fills (sectpt included; without it BBC BASIC's SAVE spins
+    // in seek's zero-stride track loop).
+    m.init_bdos_disk()?;
     // BBC BASIC reads the keyboard by polling status (INKEY: BDOS fn 6),
     // so the keys schedule feeds on status polls too (the boot sessions
     // keep the T2 rule — this flag is the `basic` machine's only).

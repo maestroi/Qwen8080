@@ -642,6 +642,51 @@ impl BootMachine {
         self.cpu.set_pc(0x100);
     }
 
+    /// M3a: run BDOS fn 13 (reset disk system) — the call the CCP's init
+    /// makes at startup (`mvi c,initf! jmp bdos`, OS2CCP.ASM). It fills the
+    /// per-disk state every disk op needs: `selectdisk` copies the DPH
+    /// addresses (cdrmaxa..alloca) and the disk parameter block
+    /// (`sectpt`..offset), and `initialize` zeroes the allocation vector and
+    /// homes the drive. A machine entered straight at a program (the M2a
+    /// `basic` path) skips the BIOS cold start and the CCP, so without this
+    /// `sectpt` stays 0 and `seek`'s track loop (OS3BDOS's seek1) adds a
+    /// zero stride forever — BBC BASIC's SAVE spins to the budget. The call
+    /// runs from a trampoline at 0100h: a scratch stack at 0400h for the
+    /// call's own pushes (left under the program it would have BBC's first
+    /// CALL push through its code at 03FFh), then SP=0 and zeroed A–L
+    /// handed back — the reset state a directly-entered program starts in
+    /// (fn 13's epilogue leaves C=0FFh/E=03Fh, and BBC's entry chain
+    /// misbehaves on them: RUN answers "Mistake"). `load_com` puts the
+    /// program over the trampoline after.
+    pub fn init_bdos_disk(&mut self) -> Result<(), String> {
+        let tramp: [u8; 18] = [
+            0x31, 0x00, 0x04, // LXI SP,0400h — scratch stack for the call
+            0x0E, 0x0D, // MVI C,0Dh — BDOS fn 13
+            0xCD, 0x05, 0x00, // CALL 0005h — returns to 0108
+            0x31, 0x00, 0x00, // LXI SP,0000h — the cold-boot SP the program inherits
+            0xAF, // XOR A
+            0x47, // LD B,A
+            0x4F, // LD C,A
+            0x52, // LD D,A
+            0x5B, // LD E,A
+            0x67, // LD H,A
+            0x6F, // LD L,A
+        ];
+        self.bus.mem[0x100..0x100 + tramp.len()].copy_from_slice(&tramp);
+        self.cpu.set_pc(0x100);
+        for _ in 0..50_000_000 {
+            self.step()?;
+            // Exit only at 0112h, after fn 13's RET (0108h), the SP reset
+            // (0108h–010Ah) and the register zeroing (010Bh–0111h): a `>=`
+            // check matches the BDOS entry (EC06h) and exits before fn 13
+            // runs, a 0108h range exits before the resets.
+            if self.cpu.pc() == 0x112 {
+                return Ok(());
+            }
+        }
+        Err("i8080: boot: BDOS disk init (fn 13) did not return".into())
+    }
+
     /// One instruction; Err when the budget is exhausted. While the session
     /// is editing (a Backspace was passed), a CONIN that hit the open bus is
     /// rolled back: the guest blocks and re-executes it when a real key
@@ -735,8 +780,11 @@ pub fn run_headless(
         m.step()?;
         let out = m.bus.take_output();
         if !out.is_empty() {
-            sink.write_all(&out)
-                .map_err(|e| format!("i8080: boot: write error: {e}"))?;
+            // Sink write errors are ignored by design (the cpm path's rule,
+            // main.rs): a closed stdout — `grep -q` exiting on the sign-on —
+            // is the shell's problem; the guest session and its disk work
+            // are the product.
+            let _ = sink.write_all(&out);
             if m.bus.keys_done() {
                 post.push_str(&String::from_utf8_lossy(&out));
             }
