@@ -59,3 +59,7 @@
 ## 4. Deepen correctness and completeness (ACCEPTANCE M4–M7; the interrupt core M9 follows them — it serves no CP/M outcome, GOAL non-goals)
 
 - [x] M9 Interrupts as UM0080 describes, proven by unit tests (CP/M raises none; a later machine on this core — a Sega Master System — needs mode 1 and NMI): a maskable interrupt in IM 0/1/2 accepted when enabled (the DI/EI flip-flop, EI deferred one instruction), the non-maskable interrupt to 0066h, and I/R register behavior — new i8080-core/tests/z80_int.rs. (check: cargo test -p i8080-core --test z80_int)
+
+## 5. Polish and exact conformance (ACCEPTANCE M8)
+
+- [x] M14 Done state: CI on push and pull request runs build, tests, clippy and fmt, downloads ZEXDOC.COM and ZEXALL.COM from their source URLs and runs outcomes 1–5 headless; a `v*` tag builds the linux x86_64 binary and publishes a GitHub Release with the CHANGELOG section as notes; the README gains a Z80 section (`--cpu z80`, and where to download ZEXDOC/ZEXALL — the URLs, not the files); the tag matches the Cargo.toml version, which has moved to the next minor. (check: ./checks/z08.sh)

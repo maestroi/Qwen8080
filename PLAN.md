@@ -38,7 +38,6 @@ session works on its item until that check passes and may take several sessions.
 
 ## 5. Polish and exact conformance (ACCEPTANCE M8)
 
-- [x] M14 Done state: CI on push and pull request runs build, tests, clippy and fmt, downloads ZEXDOC.COM and ZEXALL.COM from their source URLs and runs outcomes 1–5 headless; a `v*` tag builds the linux x86_64 binary and publishes a GitHub Release with the CHANGELOG section as notes; the README gains a Z80 section (`--cpu z80`, and where to download ZEXDOC/ZEXALL — the URLs, not the files); the tag matches the Cargo.toml version, which has moved to the next minor. (check: ./checks/z08.sh)
 
 ## 6. Release play (last item, after the last ACCEPTANCE milestone)
 
