@@ -395,6 +395,13 @@ fn run_basic(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // GOAL outcome 3 / ACCEPTANCE M3: without an image BASIC runs on a
+    // blank in-memory disk — the ONE line before the sign-on says saved
+    // programs are lost on exit (host-side, stdout, in both modes: the tty
+    // path rides boot_tty's sign-on slot so it lands after the screen
+    // clear, ahead of the guest's sign-on).
+    const NO_IMAGE_WARNING: &str =
+        "i8080: basic: no disk image — programs you SAVE are lost on exit";
     if headless {
         let keys = match keys {
             Some(k) => match i8080_cli::boot::parse_keys_file(std::path::Path::new(k)) {
@@ -413,6 +420,9 @@ fn run_basic(args: &[&str]) -> ExitCode {
         }
         let stdout = std::io::stdout();
         let mut sink = stdout.lock();
+        if image.is_none() {
+            let _ = writeln!(sink, "{NO_IMAGE_WARNING}");
+        }
         match i8080_cli::boot::run_headless(&mut machine, None, &keys, &mut sink) {
             Ok(()) => ExitCode::SUCCESS,
             Err(why) => {
@@ -427,7 +437,14 @@ fn run_basic(args: &[&str]) -> ExitCode {
             );
             return ExitCode::FAILURE;
         }
-        boot_tty(&mut machine, "", trace_keys)
+        let signon = if image.is_none() {
+            // raw mode: `\n` alone keeps the column — the boot sign-on's
+            // `\r\n` (line 303) is the terminal's own convention.
+            format!("{NO_IMAGE_WARNING}\r\n")
+        } else {
+            String::new()
+        };
+        boot_tty(&mut machine, &signon, trace_keys)
     }
 }
 

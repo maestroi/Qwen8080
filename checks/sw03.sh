@@ -57,9 +57,13 @@ out=$(timeout 300 "$bin" basic --headless --keys "$k2" "$img" 2>&1)
 rc=$?
 printf 'basic work.img (LOAD "SQUARES", RUN, BYE) -> rc %s:\n%s\n' "$rc" "$out" >>"$log"
 [ "$rc" -eq 0 ] || fail "second basic exited $rc, want 0"
+# BBC BASIC's console is CRLF-terminated and right-aligns its integers
+# ("         1"); judge the lines as GOAL words them — three lines ending
+# in 1, 4 and 9 (the standing over-strict-grep ruling, as sw02).
+cr=$(printf '%s\n' "$out" | tr -d '\r')
 for v in 1 4 9; do
-	printf '%s\n' "$out" | grep -qx "$v" \
-		|| fail "loaded program's RUN has no line '$v' (GOAL outcome 3)"
+	printf '%s\n' "$cr" | grep -q "$v\$" \
+		|| fail "loaded program's RUN has no line ending in '$v' (GOAL outcome 3: 1, 4, 9)"
 done
 
 # 3. No-image warning: bare basic shows ONE line before the sign-on saying

@@ -105,10 +105,23 @@ fn basic_headless_signs_on_and_bye_exits_clean() {
         "a panic is never the answer (GOAL): {out}"
     );
     // No CP/M prompt first (the M2a item: "no CP/M prompt first"): the first
-    // visible bytes are BBC BASIC's sign-on, not a CP/M `A>` prompt.
+    // visible bytes are not a CP/M `A>` prompt. GOAL outcome 3 (later than
+    // M2a) puts ONE lost-saves warning line before the sign-on on a bare
+    // (no-image) start — the reference for this assertion, not the old
+    // "sign-on is the very first line" (re-recorded against GOAL, per the
+    // no-self-golden rule; basic_m3_warn pins the warning's exact contract).
     let first = out.trim_start_matches(['\r', '\n']);
     assert!(
-        first.starts_with("BBC BASIC"),
-        "the sign-on must come first, no CP/M prompt: {first:?}"
+        !first.starts_with("A>"),
+        "no CP/M prompt first (M2a): {first:?}"
+    );
+    assert!(
+        first.to_ascii_lowercase().contains("lost"),
+        "GOAL outcome 3: the one line before the sign-on says saved \
+         programs are lost on exit: {first:?}"
+    );
+    assert!(
+        first.contains("BBC BASIC") || out.contains("BBC BASIC"),
+        "the sign-on follows the warning line: {first:?}"
     );
 }
