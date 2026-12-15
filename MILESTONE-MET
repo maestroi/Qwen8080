@@ -1,4 +1,4 @@
-M16 — v0.3.0 GitHub Release published (PR #5 merged to main as 2fac1d5; tag v0.3.0 pushed; release.yml run 49411087260 success in 19s; asset i8080-linux-x86_64 1088064B; notes = CHANGELOG [0.3.0]).
-$ gh release view v0.3.0 --json tagName,assets --jq '"\(.tagName) \([.assets[].name] | join(","))"' | grep -q 'v0.3.0.*i8080-linux-x86_64'; echo rc=$?
-v0.3.0 i8080-linux-x86_64
-rc=0
+done-gate regression: burst-park fix (the tty run loop parked on the key read while input was buffered — one burst echoed only its first char and the command never ran; stale `blocked` now cleared when input is pending, tests/fix_burst_park.rs red-before/green-after), ux-game-attempt1.txt evidence regenerated (full game flow, drive rc 0, score_hud PASS, stty identical), stale M1 golden trimmed from PLAN-archive.md (superseded by z01 per GOAL.md L20; CHECKS.md bullet added).
+$ /home/openloop/.local/bin/openloop gate
+gate: every acceptance check passes
+rc=0 (the 7 previously failing checks: t2-repro/uxd/uxe/uxt2f/uxc verbatim rc 0 on the fixed build, `test -s .git/openloop-evidence/ux-game-attempt1.txt` ok, M1 check trimmed and re-run PASS)
