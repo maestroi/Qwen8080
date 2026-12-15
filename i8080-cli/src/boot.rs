@@ -218,6 +218,12 @@ impl BootBus {
         }
     }
 
+    /// True when no key bytes are buffered for the guest (the tty run loop
+    /// must not park on the key read while input is pending).
+    pub fn input_is_empty(&self) -> bool {
+        self.input.is_empty()
+    }
+
     /// Track the <ENDFILE> arm state of every byte passed (the tty path and
     /// the headless schedule feed both count): ^Z arms, a line-ending key
     /// disarms, ordinary bytes while armed buffer a line to flush.

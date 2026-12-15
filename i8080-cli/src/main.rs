@@ -418,6 +418,15 @@ fn boot_tty(
             ok = false;
             break;
         }
+        // The drain above may have fed the guest while it sat blocked: with
+        // bytes buffered the guest has not re-idled since, so `blocked` is
+        // stale — the next batch runs what is already in the bus. Parking on
+        // the key read with input pending would freeze the guest on its own
+        // keys (the burst-park defect: one burst echoed only its first
+        // character and the command never ran until the next key arrived).
+        if machine.bus.blocked && !machine.bus.input_is_empty() {
+            machine.bus.blocked = false;
+        }
         if machine.bus.blocked {
             machine.bus.blocked = false;
             // Block on the next key: the guest is waiting at its prompt.
