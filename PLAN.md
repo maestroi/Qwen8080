@@ -20,8 +20,6 @@ session works on its item until that check passes and may take several sessions.
 
 ## 3. MVP — real Z80 software in the terminal (ACCEPTANCE M2)
 
-- [x] fix: the exit command a person is told to use — `--help`'s basic line and GOAL.md outcome 2 say `BYE`, but the unmodified ROM answers bare `BYE` with "Mistake" and the session stays trapped at `>` (confirmed twice at a real terminal + headless; the real exit is `*BYE`/OSCLI, verified → clean `A>`): name `*BYE` as the exit in --help and GOAL.md, and mention `Ctrl-]` as the always-available escape on the basic line (check: ./target/release/i8080 --help | grep -q '\*BYE' && printf 'wait 30s >\ntype "*BYE\n"\nwait 10s A>\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 -- ./target/release/i8080 basic)
-  (check: ./target/release/i8080 --help | grep -q '\*BYE' && printf 'wait 30s >\ntype "*BYE\\n"\nwait 10s A>\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 -- ./target/release/i8080 basic)
 - [x] [ux] re-check: BBC BASIC at a real terminal after the exit-naming fix — a fresh blind tester runs `i8080 basic`, types the FOR/PRINT/NEXT program, `RUN`/`LIST`, exits with the command --help names and `Ctrl-]` from mid-session, and reports in the `## ux/reports/bbc-basic.md` section (check: grep -q '^## ux/reports/bbc-basic.md' NOTES.md)
 
 ## 4. Deepen correctness and completeness (ACCEPTANCE M3–M6)

@@ -20,3 +20,8 @@
 ## 3. MVP — real Z80 software in the terminal (ACCEPTANCE M2)
 
 - [x] [ux] First real use — BBC BASIC at a real terminal: a tester, blind to the author's notes (reading only GOAL.md, README.md, --help and program output first), runs `i8080 basic` in a real terminal over SSH, sees the sign-on and `>`, types the FOR/PRINT/NEXT program line by line the way a person types, `RUN` prints 1/4/9, `LIST` echoes the three lines, `BYE` leaves the terminal as it was on a clean shell prompt, and `Ctrl-]` quits from anywhere mid-session — judges the experience a person expects from a 1980s BASIC-in-a-terminal and reports; the report is the headed `## ux/reports/bbc-basic.md` section inside NOTES.md (the play is the real check). (check: grep -q '^## ux/reports/bbc-basic.md' NOTES.md)
+
+## 3. MVP — real Z80 software in the terminal (ACCEPTANCE M2)
+
+- [x] fix: the exit command a person is told to use — `--help`'s basic line and GOAL.md outcome 2 say `BYE`, but the unmodified ROM answers bare `BYE` with "Mistake" and the session stays trapped at `>` (confirmed twice at a real terminal + headless; the real exit is `*BYE`/OSCLI, verified → clean `A>`): name `*BYE` as the exit in --help and GOAL.md, and mention `Ctrl-]` as the always-available escape on the basic line (check: ./target/release/i8080 --help | grep -q '\*BYE' && printf 'wait 30s >\ntype "*BYE\n"\nwait 10s A>\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 -- ./target/release/i8080 basic)
+  (check: ./target/release/i8080 --help | grep -q '\*BYE' && printf 'wait 30s >\ntype "*BYE\\n"\nwait 10s A>\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 -- ./target/release/i8080 basic)
