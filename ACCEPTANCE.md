@@ -15,9 +15,9 @@ M1: old behaviour intact — `./verify.sh` ends `verify: OK`; `./checks/cpm01.sh
 (TST8080 says "CPU IS OPERATIONAL", invaders plays, 8" disk boots); zero BBC/hd code yet [known = CHECKS.md].
 M2: `i8080 basic` starts BBC BASIC with no CP/M prompt: black screen, white text, sign-on
 `BBC BASIC (Z80) Version 5.00` + `(C) Copyright R.T.Russell 2025`, then `>` [look = mem]; type `10 FOR I=1 TO 3`/
-`20 PRINT I*I`/`30 NEXT`/`RUN` → `1`,`4`,`9`; `LIST` echoes; `BYE` → clean shell prompt. Check:
-`i8080 basic --headless --keys <(printf '10 FOR I=1 TO 3\n20 PRINT I*I\n30 NEXT\nRUN\nBYE\n')` contains sign-on,
-1 4 9, the three LIST lines [known = GOAL's expected output].
+`20 PRINT I*I`/`30 NEXT`/`RUN` → `1`,`4`,`9`; `LIST` echoes; the exit command `*BYE` (OSCLI — the unmodified COM has no bare `BYE` keyword, it answers "Mistake"; DIRECTION ruling) → clean shell prompt. Check:
+`i8080 basic --headless --keys <(printf '100 10 FOR I=1 TO 3\n100 \n100 20 PRINT I*I\n100 \n100 30 NEXT\n100 \n100 RUN\n100 \n100 LIST\n100 \n100 *BYE\n100 \n')` contains sign-on,
+1 4 9, the three LIST lines [known = GOAL's expected output; keys are GOAL outcome 6's `<delay-ms> <text>` format; the operative gate is `./checks/sw02.sh`].
 M3: persistence — `i8080 basic work.img`, `SAVE "SQUARES"`, `BYE`, restart, `LOAD "SQUARES"`, `RUN` prints 1/4/9
 again; `i8080 disk ls work.img` lists `SQUARES.BBC` (auto-extension per BBC manual) [known]; without an image a
 one-line warning that saves are lost on exit [known = GOAL].
