@@ -1,0 +1,19 @@
+DONE — goal met (re-verified 2026-12-15 at 431dd21)
+
+PLAN.md: no `- [!]` items, no unchecked `- [ ]` items — all six plan items are [x]
+(M9 interrupts, M14 done state, M16 release, M15 release play, done-gate regression, try-it regression).
+
+Fresh evidence, each command run once this session:
+- ./verify.sh -> "verify: OK" rc=0 (fmt/clippy/build + all suites green, incl.
+  z80_int 8/8, z80_m8 15/15, z80_m10 11/11, z80_undoc 9/9, z08_done_state 4/4, m1_cpu_flag 4/4)
+- /home/openloop/.local/bin/openloop gate -> "gate: every acceptance check passes" rc=0
+  (covers ACCEPTANCE M1-M8 via checks/z01-z08: --cpu flag + one-line error; default 8080 untouched
+  TST8080 "CPU IS OPERATIONAL" + 8080EXM; ZEXDOC 67 OK + Tests complete on z80; ZEXALL same;
+  A> prompt boot --cpu z80 both ROMs; 8080-default ZEXDOC negative; headless --keys proof;
+  CI/README/release done state)
+- M16 release check: gh release view v0.3.0 ... | grep -q 'v0.3.0.*i8080-linux-x86_64' -> rc=0
+  (v0.3.0 GitHub Release published, linux x86_64 asset, CHANGELOG notes, tag == Cargo.toml 0.3.0)
+- regression [try-it]: test -s TRY-IT.md -> present (the guide a first-time person follows)
+
+GOAL.md "Success looks like" 1-6 and "Done means" (CI z80-exercisers job, v* release, README Z80
+section) all evidenced by the above gates and the MILESTONE-MET blocks.
