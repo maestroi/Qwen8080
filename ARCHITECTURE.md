@@ -52,6 +52,7 @@ pub const HD_IMAGE_SIZE: usize = 4_177_920; // M4a: 255 tracks x 128 sectors x 1
 pub const HD_DIR_BLOCK_BYTES: usize; // M4a: the first data byte — the directory owns blocks 0..15 (32768)
 pub fn build_image() -> Vec<u8>; /* the whole image in memory: system tracks (CCP E400h/BDOS EC00h/BIOS FA00h in wboot's load order), skewed directory at track 2 (nine tools from block 2, 0E5h empties; entry byte 13 = 0x80 pins the exact tool length — ED/LOAD/STAT/SUBMIT.COM end in a real 1Ah byte that `disk get` must not strip), tool data at their mapped blocks */
 pub fn build_hd_image() -> Vec<u8>; /* M4a: the 4 MB z80pack-hd image — no system tracks, directory at block 0 (1024 entries x 32 bytes, linear: skew 0), the nine DRI tools as files from block 16, block b at byte 2048*b (DSM 2039 / DRM 1023, GOAL's facts) */
+pub fn hd_system_bytes() -> Vec<u8>; /* M4c: the hard-disk system — CCP (E400h) + BDOS (EC00h) + cpm/HDBIOS.ASM (FA00h, the z80pack-hd geometry: identity sectran, no skew, alloc 0/1 FFh, chksiz 0, offset 0, 255-byte allocation vectors); the emulator loads it itself on cold and warm boot (7168 bytes fill E400h..FFFFh) */
 pub fn mkdisk_file(path: &Path, force: bool) -> Result<(), String>; /* write it; an existing image without `force` is a one-line Err, never overwritten */
 pub fn mkdisk_hd_file(path: &Path, force: bool) -> Result<(), String>; /* M4a: the same contract for the hard-disk image */
 // i8080-cli lib (src/disk.rs — CP/M goal phase M5; M4a: both image kinds)
@@ -85,8 +86,12 @@ pub fn run_headless(m: &mut BootMachine, until: Option<&str>, keys: &[Key], sink
    gets the schedule fed here too),
    in 8 disk data byte, in 9 disk status (0 ok); out 1 console char, out 4 drive, out 5 track,
    out 6 sector (1-based), out 7 command (0 read, 1 write), out 8 disk data byte. The emulator
-   latches (drive, track, sector) from the OUTs and serves the image at (track*26+sector-1)*128;
-   a sector write hits the file at once. */
+   latches (drive, track, sector) from the OUTs and serves the image at (track*sectors+sector-1)*128
+   (26 for the 8" kind, 128 for the hard-disk kind — M4c); a sector write hits the file at once.
+   in 10 (0Ah) the geometry of the latched drive — 0 = 8" image, 1 = hard-disk image, 0FFh = no
+   disk there: the hard-disk BIOS's seldsk (cpm/HDBIOS.ASM) asks it and picks the drive's disk
+   parameter header (both kinds live in that BIOS, so A: may be the hard disk and B: either);
+   the 8" BIOS never reads it. */
 /* M12 headless proof (GOAL success 7): run `frames` machine frames, queueing the port-1
    pulses from keys.txt ("<frame> <key> <press|release>" per line; press queues the pulse,
    release ends the one-shot tap), then write the final 224x256 grayscale PNG — each braille

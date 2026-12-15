@@ -68,6 +68,7 @@ fn sys_src(name: &str) -> &'static str {
         "OS2CCP.ASM" => include_str!("../../cpm/OS2CCP.ASM"),
         "OS3BDOS.ASM" => include_str!("../../cpm/OS3BDOS.ASM"),
         "BIOS.ASM" => include_str!("../../cpm/BIOS.ASM"),
+        "HDBIOS.ASM" => include_str!("../../cpm/HDBIOS.ASM"),
         _ => panic!("unknown system source {name}"),
     }
 }
@@ -107,6 +108,22 @@ fn system_bytes() -> Vec<u8> {
     let mut sys = slot("OS2CCP.ASM", 0xE400, 0x800);
     sys.extend(slot("OS3BDOS.ASM", 0xEC00, 0xE00));
     sys.extend(slot("BIOS.ASM", 0xFA00, 6 * SECS));
+    sys
+}
+
+/// M4c: the hard-disk system — CCP + BDOS + the hard-disk BIOS (cpm/
+/// HDBIOS.ASM: the z80pack-hd geometry, no skew, no system tracks). The
+/// emulator loads it itself on cold and warm boot (7168 bytes fill
+/// E400h..FFFFh exactly); the 8" image's system tracks keep the 8" BIOS.
+pub fn hd_system_bytes() -> Vec<u8> {
+    let mut sys = slot("OS2CCP.ASM", 0xE400, 0x800);
+    sys.extend(slot("OS3BDOS.ASM", 0xEC00, 0xE00));
+    sys.extend(slot("HDBIOS.ASM", 0xFA00, 0x600));
+    assert_eq!(
+        sys.len(),
+        0x1C00,
+        "the hard-disk system must fill E400h..FFFFh"
+    );
     sys
 }
 
@@ -205,7 +222,8 @@ pub fn build_hd_image() -> Vec<u8> {
     // Directory: nine tool entries, then the empty marker 0E5h — the same
     // entry layout as the 8" image (OS3BDOS.ASM's constants): disk/user byte
     // 00h, name 1-8, type 9-11, extent 12, byte 13 = 0x80 pins the exact
-    // length, modnum 14 = 0, record count 15, 16-block map from block 16.
+    // length, modnum 14 = 0, record count 15, map 16-31 as eight word
+    // entries (double mode — maxall 2039) from block 16.
     let mut block = HD_DIR_BLOCKS;
     for (i, (name, ext)) in TOOLS.iter().enumerate() {
         let data = tool_bytes(name);
@@ -216,8 +234,16 @@ pub fn build_hd_image() -> Vec<u8> {
         img[o + 1..o + 1 + name.len()].copy_from_slice(name.as_bytes());
         img[o + 9..o + 12].copy_from_slice(ext.as_bytes());
         img[o + 12..o + 16].copy_from_slice(&[0, 0x80, 0, data.len().div_ceil(SECS) as u8]);
-        for (j, b) in img[o + 16..o + 32].iter_mut().enumerate() {
-            *b = if j < blocks { (block + j) as u8 } else { 0 };
+        // maxall 2039 >= 256, so selectdisk sets single = false and BDOS
+        // reads the map as eight little-endian word entries (close's merge
+        // path spells this out). A tool larger than the 8-entry map cannot
+        // boot here — the DRI tools are all far below 8 blocks.
+        assert!(
+            blocks <= 8,
+            "{name} needs {blocks} blocks, the HD map holds 8"
+        );
+        for j in 0..blocks {
+            img[o + 16 + 2 * j] = (block + j) as u8;
         }
         block += blocks;
     }

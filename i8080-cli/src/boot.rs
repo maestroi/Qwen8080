@@ -10,10 +10,11 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use crate::mkdisk::IMAGE_SIZE;
+use crate::mkdisk::{HD_IMAGE_SIZE, IMAGE_SIZE};
 
 const SECTOR: usize = 128;
-const SPT: usize = 26;
+const SPT: usize = 26; // 8" sectors per track
+const HD_SPT: usize = 128; // hard-disk sectors per track (z80pack-hd)
 /// The 8" skew: logical sector l (0-based) sits at physical TRANS[l].
 const TRANS: [u8; 26] = [
     1, 7, 13, 19, 25, 5, 11, 17, 23, 3, 9, 15, 21, 2, 8, 14, 20, 26, 6, 12, 18, 24, 4, 10, 16, 22,
@@ -54,6 +55,10 @@ const P_SEC: u8 = 0x06;
 const P_CMD: u8 = 0x07;
 const P_DAT: u8 = 0x08;
 const P_STA: u8 = 0x09;
+/// IN: the geometry of the latched drive (cpm/HDBIOS.ASM's pgeo — the
+/// hard-disk BIOS's seldsk): 0 = 8" image, 1 = hard-disk image, 0FFh = no
+/// disk on that drive. The 8" BIOS never reads it.
+const P_GEO: u8 = 0x0A;
 
 /// One disk image, read and written in place (a sector write hits the file
 /// at once, so a killed emulator loses nothing already written — GOAL).
@@ -64,8 +69,17 @@ enum Disk {
     Mem(Vec<u8>),
 }
 
+/// One mounted drive: the image and its kind (M4c: `boot` takes either
+/// image kind on A: and B: — the kind decides the sector geometry).
+struct Drive {
+    disk: Disk,
+    hd: bool,
+}
+
 impl Disk {
-    fn open(path: &Path) -> Result<Disk, String> {
+    /// Open an image of either kind (M4c: the 8" 256,256-byte and the
+    /// hard-disk 4,177,920-byte); any other size is a one-line Err.
+    fn open(path: &Path) -> Result<(Disk, bool), String> {
         let file = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -75,15 +89,17 @@ impl Disk {
             .metadata()
             .map(|m| m.len())
             .map_err(|e| format!("i8080: boot: {}: {e}", path.display()))?;
-        if len != IMAGE_SIZE as u64 {
+        let hd = len == HD_IMAGE_SIZE as u64;
+        if len != IMAGE_SIZE as u64 && !hd {
             return Err(format!(
-                "i8080: boot: {}: {} bytes — not a {}-byte CP/M image (see i8080 mkdisk)",
+                "i8080: boot: {}: {} bytes — not a {}- or {}-byte CP/M image (see i8080 mkdisk)",
                 path.display(),
                 len,
-                IMAGE_SIZE
+                IMAGE_SIZE,
+                HD_IMAGE_SIZE
             ));
         }
-        Ok(Disk::File(file))
+        Ok((Disk::File(file), hd))
     }
 
     /// The in-memory image (M2a): must be exactly one system image.
@@ -96,13 +112,6 @@ impl Disk {
             ));
         }
         Ok(Disk::Mem(image))
-    }
-
-    fn sector_off(track: u8, sector: u8) -> Option<usize> {
-        if !(1..=26).contains(&sector) || track > 76 {
-            return None;
-        }
-        Some((track as usize * SPT + sector as usize - 1) * SECTOR)
     }
 
     fn read(&mut self, off: usize) -> Result<[u8; SECTOR], String> {
@@ -144,6 +153,26 @@ impl Disk {
     }
 }
 
+impl Drive {
+    /// The offset of the latched (track, sector) in this drive's image —
+    /// the guest translates the 8" skew itself (sectran), so the port
+    /// carries the physical sector on both kinds (M4c: the hard disk has
+    /// no skew; 128 sectors x 255 tracks).
+    fn sector_off(&self, track: u8, sector: u8) -> Option<usize> {
+        if self.hd {
+            if !(1..=HD_SPT as u8).contains(&sector) || track > 254 {
+                return None;
+            }
+            Some((track as usize * HD_SPT + sector as usize - 1) * SECTOR)
+        } else {
+            if !(1..=SPT as u8).contains(&sector) || track > 76 {
+                return None;
+            }
+            Some((track as usize * SPT + sector as usize - 1) * SECTOR)
+        }
+    }
+}
+
 /// The 64K machine: memory, the disks behind the port protocol, and the
 /// console queue. `blocked` is set when the guest asked for console input
 /// with nothing pending, every scheduled key is consumed, and the guest has
@@ -154,7 +183,15 @@ impl Disk {
 /// keys instead. `quit` when Ctrl-] was seen (the tty loop only).
 pub struct BootBus {
     mem: Vec<u8>,
-    disks: Vec<Disk>,
+    disks: Vec<Drive>,
+    /// M4c: drive A: is the hard-disk kind — the emulator loads the
+    /// hard-disk system itself (cold and warm boot; the image has no
+    /// system tracks). False on the 8" boot, whose wboot reloads the
+    /// system from the disk's own tracks.
+    hd: bool,
+    /// The hard-disk system (mkdisk::hd_system_bytes), kept for the warm
+    /// boot's reload; empty on the 8" boot.
+    hd_system: Vec<u8>,
     drive: usize,
     track: u8,
     sector: u8,
@@ -214,9 +251,11 @@ pub struct BootBus {
 
 impl BootBus {
     pub fn new(image: &Path, second: Option<&Path>) -> Result<BootBus, String> {
-        let mut disks = vec![Disk::open(image)?];
+        let (disk, hd) = Disk::open(image)?;
+        let mut disks = vec![Drive { disk, hd }];
         if let Some(p) = second {
-            disks.push(Disk::open(p)?);
+            let (disk, hd) = Disk::open(p)?;
+            disks.push(Drive { disk, hd });
         }
         Ok(BootBus::from_disks(disks))
     }
@@ -224,13 +263,19 @@ impl BootBus {
     /// The M2a `basic` machine without an image: the system image lives in
     /// RAM (writes stay in RAM — saved programs are lost on exit, GOAL).
     pub fn new_mem(image: Vec<u8>) -> Result<BootBus, String> {
-        Ok(BootBus::from_disks(vec![Disk::mem(image)?]))
+        Ok(BootBus::from_disks(vec![Drive {
+            disk: Disk::mem(image)?,
+            hd: false,
+        }]))
     }
 
-    fn from_disks(disks: Vec<Disk>) -> BootBus {
+    fn from_disks(disks: Vec<Drive>) -> BootBus {
+        let hd = disks[0].hd;
         BootBus {
             mem: vec![0u8; 65536],
             disks,
+            hd,
+            hd_system: Vec::new(),
             drive: 0,
             track: 0,
             sector: 1,
@@ -265,26 +310,46 @@ impl BootBus {
         self.mem[7] = 0xEC;
     }
 
-    /// Cold boot, the way the hardware bootstrap does it: load the 50
-    /// system sectors (skewed like all data — mkdisk's layout) into
-    /// E400h..FD00h, put `JMP FA00h` (the BIOS cold-start vector) at 0,
-    /// and let the CPU start at 0.
+    /// Cold boot, the way the hardware bootstrap does it. The 8" boot loads
+    /// the 50 system sectors (skewed like all data — mkdisk's layout) into
+    /// E400h..FD00h; the hard-disk boot (M4c) has no system tracks — the
+    /// emulator loads CP/M itself: the system (CCP/BDOS/HDBIOS, 7168 bytes
+    /// filling E400h..FFFFh) straight into memory, kept for the warm
+    /// boot's reload. Either way `JMP FA00h` (the BIOS cold-start vector)
+    /// goes at 0 and the CPU starts there.
     pub fn cold_boot(&mut self) -> Result<(), String> {
-        for s in 0..COLD_SECTORS {
-            let (track, logical) = if s < 25 {
-                (0u8, (s + 1) as u8)
-            } else {
-                (1u8, (s - 25) as u8)
-            };
-            let off = (track as usize * SPT + TRANS[logical as usize] as usize - 1) * SECTOR;
-            let sec = self.disks[0].read(off)?;
-            let base = LOAD_BASE + s * SECTOR;
-            self.mem[base..base + SECTOR].copy_from_slice(&sec);
+        if self.hd {
+            let sys = crate::mkdisk::hd_system_bytes();
+            self.mem[LOAD_BASE..LOAD_BASE + sys.len()].copy_from_slice(&sys);
+            self.hd_system = sys;
+        } else {
+            for s in 0..COLD_SECTORS {
+                let (track, logical) = if s < 25 {
+                    (0u8, (s + 1) as u8)
+                } else {
+                    (1u8, (s - 25) as u8)
+                };
+                let off = (track as usize * SPT + TRANS[logical as usize] as usize - 1) * SECTOR;
+                let sec = self.disks[0].disk.read(off)?;
+                let base = LOAD_BASE + s * SECTOR;
+                self.mem[base..base + SECTOR].copy_from_slice(&sec);
+            }
         }
         self.mem[0] = 0xC3; // JMP FA00h
         self.mem[1] = 0x00;
         self.mem[2] = 0xFA;
         Ok(())
+    }
+
+    /// M4c's warm boot: restore the system the emulator loaded itself —
+    /// the hard disk has no system tracks for wboot to reload (GOAL: "the
+    /// emulator loads CP/M itself on cold and warm boot"). No-op on the
+    /// 8" boot, whose wboot reads the system from the disk.
+    pub fn restore_system(&mut self) {
+        if self.hd && !self.hd_system.is_empty() {
+            let n = self.hd_system.len();
+            self.mem[LOAD_BASE..LOAD_BASE + n].copy_from_slice(&self.hd_system);
+        }
     }
 
     pub fn push_input(&mut self, bytes: &[u8]) {
@@ -404,24 +469,17 @@ impl BootBus {
 
     /// Read the latched (drive, track, sector) into the transfer buffer.
     fn load_sector(&mut self) -> Result<(), ()> {
-        let off = Disk::sector_off(self.track, self.sector).ok_or(())?;
-        self.sec = self
-            .disks
-            .get_mut(self.drive)
-            .ok_or(())?
-            .read(off)
-            .map_err(|_| ())?;
+        let d = self.disks.get_mut(self.drive).ok_or(())?;
+        let off = d.sector_off(self.track, self.sector).ok_or(())?;
+        self.sec = d.disk.read(off).map_err(|_| ())?;
         Ok(())
     }
 
     /// Flush the transfer buffer to the latched sector's file position.
     fn store_sector(&mut self) -> Result<(), ()> {
-        let off = Disk::sector_off(self.track, self.sector).ok_or(())?;
-        self.disks
-            .get_mut(self.drive)
-            .ok_or(())?
-            .write(off, &self.sec)
-            .map_err(|_| ())
+        let d = self.disks.get_mut(self.drive).ok_or(())?;
+        let off = d.sector_off(self.track, self.sector).ok_or(())?;
+        d.disk.write(off, &self.sec).map_err(|_| ())
     }
 }
 
@@ -529,6 +587,13 @@ impl Bus for BootBus {
                 self.err = false;
                 e as u8
             }
+            P_GEO => match self.disks.get(self.drive) {
+                // M4c: the hard-disk BIOS's seldsk asks the geometry of
+                // the drive it just latched (OUT pdrv) — 0 = 8" image,
+                // 1 = hard-disk image, 0FFh = no disk on that drive.
+                Some(d) => u8::from(d.hd),
+                None => 0xFF,
+            },
             _ => 0xFF,
         }
     }
@@ -693,6 +758,13 @@ impl BootMachine {
     /// arrives, so console idle never ends an edited line.
     pub fn step(&mut self) -> Result<(), String> {
         let pc0 = self.cpu.pc();
+        if self.bus.hd && pc0 == 0 {
+            // M4c: an execution at 0 is the warm boot (the JMP the BIOS's
+            // gocpm leaves there) — or the cold boot's first fetch: the
+            // hard disk has no system tracks, so the emulator restores the
+            // system it loaded itself before the jump runs.
+            self.bus.restore_system();
+        }
         self.bus.idle_hit = false;
         self.cpu.step(&mut self.bus);
         if self.bus.editing && self.bus.idle_hit {
