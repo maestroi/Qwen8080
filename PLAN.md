@@ -14,7 +14,7 @@ session works on its item until that check passes and may take several sessions.
 
 ## 1. Walking skeleton — the whole product runs end to end, old behaviour intact (ACCEPTANCE M1)
 
-- [ ] M1 The thinnest path through every module of ARCHITECTURE.md still runs from input to what the user sees, with zero BBC/hd code yet: `i8080 cpm` runs the fetched TST8080.COM on the 8080 core to `CPU IS OPERATIONAL` (i8080-core), the build.rs still assembles games/invaders.bin from games/*.asm (i8080-asm), `mkdisk` + `boot` still boot the 8" CP/M disk to `A>` with `DIR`/`STAT`/ED and the tools working (cpm/ system + i8080-cli), `disk ls/put/get`, the TUI game and every existing check still pass; `./verify.sh` ends `verify: OK` and `./checks/cpm01.sh` … `cpm09.sh` each print `<name>: PASS`. (check: ./verify.sh | grep -q 'verify: OK' && for i in 01 02 03 04 05 06 07 08 09; do ./checks/cpm$i.sh | grep -q ': PASS' || exit 1; done)
+- [x] M1 The thinnest path through every module of ARCHITECTURE.md still runs from input to what the user sees, with zero BBC/hd code yet: `i8080 cpm` runs the fetched TST8080.COM on the 8080 core to `CPU IS OPERATIONAL` (i8080-core), the build.rs still assembles games/invaders.bin from games/*.asm (i8080-asm), `mkdisk` + `boot` still boot the 8" CP/M disk to `A>` with `DIR`/`STAT`/ED and the tools working (cpm/ system + i8080-cli), `disk ls/put/get`, the TUI game and every existing check still pass; `./verify.sh` ends `verify: OK` and `./checks/cpm01.sh` … `cpm09.sh` each print `<name>: PASS`. (check: ./verify.sh | grep -q 'verify: OK' && for i in 01 02 03 04 05 06 07 08 09; do ./checks/cpm$i.sh | grep -q ': PASS' || exit 1; done)
 
 ## 2. Early increments — measurement and pipeline, before any MVP work
 
