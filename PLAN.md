@@ -35,7 +35,6 @@ session works on its item until that check passes and may take several sessions.
 
 
 
-- [x] M9 Interrupts as UM0080 describes, proven by unit tests (CP/M raises none; a later machine on this core — a Sega Master System — needs mode 1 and NMI): a maskable interrupt in IM 0/1/2 accepted when enabled (the DI/EI flip-flop, EI deferred one instruction), the non-maskable interrupt to 0066h, and I/R register behavior — new i8080-core/tests/z80_int.rs. (check: cargo test -p i8080-core --test z80_int)
 
 ## 5. Polish and exact conformance (ACCEPTANCE M8)
 
