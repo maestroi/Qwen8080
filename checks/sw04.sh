@@ -65,10 +65,12 @@ if ! command -v cpmls >/dev/null 2>&1; then
 fi
 command -v cpmls >/dev/null 2>&1 || fail "cpmls missing and not installable here (CI installs it)"
 norm_names() {
-	# cpmls pads name/ext into two columns; disk ls prints NAME.EXT — join
-	# and sort both into one comparable list.
+	# cpmls prints a "N:" user header per user and lowercases names by
+	# default; disk ls prints NAME.EXT as stored (uppercase — the gate's
+	# own grep above requires it). GOAL's parity is "exactly the same
+	# files": drop the headers, fold case, sort both lists.
 	awk 'NF==1 { print $1; next } NF>=2 { print $1 "." $2; next }' |
-		sed '/^$/d' | sort
+		sed '/^$/d; /^[0-9][0-9]*:$/d' | tr '[:upper:]' '[:lower:]' | sort
 }
 for kind_img in "z80pack-hd:$hd" "ibm-3740:$cpm"; do
 	kind=${kind_img%%:*}
