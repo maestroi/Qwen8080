@@ -341,6 +341,17 @@ impl BootBus {
         Ok(())
     }
 
+    /// The warm-boot jump target at 0001h — the address half of the JMP the
+    /// cold boot leaves at 0 (`JMP FA00h`, the BIOS). FA00h means the vector
+    /// is unhooked and an execution at 0 is a genuine warm boot. $EXEC (the
+    /// indirect command processor) hooks 0001h to its `loop` so a child
+    /// transient's `jp 0` returns to the next command instead of reloading
+    /// the system — M5a-6: the reload must be skipped then, or it wipes
+    /// $EXEC's relocated image and BDOS trampoline out of E400h..FFFFh.
+    pub fn wboot_target(&self) -> u16 {
+        u16::from(self.mem[1]) | (u16::from(self.mem[2]) << 8)
+    }
+
     /// M4c's warm boot: restore the system the emulator loaded itself —
     /// the hard disk has no system tracks for wboot to reload (GOAL: "the
     /// emulator loads CP/M itself on cold and warm boot"). No-op on the
@@ -758,11 +769,14 @@ impl BootMachine {
     /// arrives, so console idle never ends an edited line.
     pub fn step(&mut self) -> Result<(), String> {
         let pc0 = self.cpu.pc();
-        if self.bus.hd && pc0 == 0 {
+        if self.bus.hd && pc0 == 0 && self.bus.wboot_target() == 0xFA00 {
             // M4c: an execution at 0 is the warm boot (the JMP the BIOS's
             // gocpm leaves there) — or the cold boot's first fetch: the
             // hard disk has no system tracks, so the emulator restores the
-            // system it loaded itself before the jump runs.
+            // system it loaded itself before the jump runs. M5a-6: skipped
+            // when WBOOT+1 is hooked (target != FA00h) — that is a transient
+            // exiting back into $EXEC's `loop` (the indirect command file),
+            // and a reload would wipe $EXEC's relocated image and trampoline.
             self.bus.restore_system();
         }
         self.bus.idle_hit = false;
