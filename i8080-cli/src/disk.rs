@@ -345,6 +345,19 @@ pub fn put_files(image: &Path, files: &[&Path]) -> Result<(), String> {
             for (j, &byte) in data[start..start + len].iter().enumerate() {
                 img[file_byte_off(kind, &here, j)] = byte;
             }
+            // The file's last record tail-fills with CP/M's EOF character:
+            // guests read records back whole (the HI-TECH chain's CPP
+            // rand-writes its preprocessed image and reads the record back),
+            // and a 0x00 tail is what P1 rejects as "illegal character (00)"
+            // — real CP/M text files end their last record with 0x1A (ED's
+            // <ENDFILE> padding). The entry's byte-13 pin keeps `disk get`
+            // byte-exact; a whole number of records has no partial record to
+            // fill.
+            if e + 1 == extents && len % SECS != 0 {
+                for j in len..len + (SECS - len % SECS) {
+                    img[file_byte_off(kind, &here, j)] = 0x1A;
+                }
+            }
             done += n;
         }
     }

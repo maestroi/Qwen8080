@@ -70,3 +70,37 @@ fn wboot_hook_survives_warm_boot_reload() {
     );
     std::fs::remove_file(&img).ok();
 }
+
+/// The warm start entered at FA03h (`wboote`) itself — $EXEC's doexit
+/// restores WBOOT+1 and `jp (hl)` there without ever passing 0, so the
+/// pc==0 interception cannot see it. The child chain's stack grows down
+/// from word@6 through the CCP, so the system at E400h is garbage when
+/// the chain ends: the emulator must restore it before the guest re-enters
+/// the CCP, or the "return to A>" lands in the clobbered CCP (the M5a-6
+/// NOP-sled endgame). Red on the old gate: it restored only at pc==0 with
+/// target==FA00h — a target gocpm rewrites to FA03h at the first boot, so
+/// no warm boot ever restored again.
+#[test]
+fn warm_boot_at_wboote_restores_the_system() {
+    let prog: &[u8] = &[
+        0x3E, 0xEF, // mvi a,0EFh
+        0x32, 0x00, 0xE4, // sta 0E400h — clobber the CCP's first byte
+        0xC3, 0x03, 0xFA, // jp 0FA03h — warm start, direct (doexit's shape)
+    ];
+    let img = tmp_img("wboote");
+    let mut m = BootMachine::new_with_kind(&img, None, CpuKind::Z80).expect("boot");
+    m.load_com(prog).expect("load");
+    m.enter_program();
+    for _ in 0..8 {
+        m.step().expect("step");
+    }
+    // The clobber lands at step 2 and the warm start restores it at step 3 —
+    // what discriminates is the end state: the original CCP byte is back.
+    assert_eq!(
+        m.bus.read(0xE400),
+        mkdisk::hd_system_bytes()[0],
+        "a warm start at FA03h must restore the system before the CCP \
+         re-entry — the chain's stack clobbered it"
+    );
+    std::fs::remove_file(&img).ok();
+}

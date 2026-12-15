@@ -352,6 +352,14 @@ impl BootBus {
         u16::from(self.mem[1]) | (u16::from(self.mem[2]) << 8)
     }
 
+    /// True while the vector at 0 points at a genuine BIOS warm entry:
+    /// FA00h (the cold vector) or FA03h (`wboote` — the value gocpm
+    /// leaves there after every boot). A hooked WBOOT+1 ($EXEC's `loop`)
+    /// points anywhere else.
+    pub fn wboot_live(&self) -> bool {
+        matches!(self.wboot_target(), 0xFA00 | 0xFA03)
+    }
+
     /// M4c's warm boot: restore the system the emulator loaded itself —
     /// the hard disk has no system tracks for wboot to reload (GOAL: "the
     /// emulator loads CP/M itself on cold and warm boot"). No-op on the
@@ -769,14 +777,20 @@ impl BootMachine {
     /// arrives, so console idle never ends an edited line.
     pub fn step(&mut self) -> Result<(), String> {
         let pc0 = self.cpu.pc();
-        if self.bus.hd && pc0 == 0 && self.bus.wboot_target() == 0xFA00 {
-            // M4c: an execution at 0 is the warm boot (the JMP the BIOS's
-            // gocpm leaves there) — or the cold boot's first fetch: the
-            // hard disk has no system tracks, so the emulator restores the
-            // system it loaded itself before the jump runs. M5a-6: skipped
-            // when WBOOT+1 is hooked (target != FA00h) — that is a transient
-            // exiting back into $EXEC's `loop` (the indirect command file),
-            // and a reload would wipe $EXEC's relocated image and trampoline.
+        if self.bus.hd && (pc0 == 0xFA03 || (pc0 == 0 && self.bus.wboot_live())) {
+            // M4c/M5a-6: the HD warm boot — the hard disk has no system
+            // tracks, so the emulator restores the system it loaded itself
+            // before the guest re-enters the CCP. Two entries: pc==0 with a
+            // live vector (FA00h on the cold edge, FA03h `wboote` after
+            // gocpm has rewritten it once — the old `== FA00h` gate went
+            // dead at that first rewrite, so no warm boot ever restored
+            // again and the HI-TECH chain's stack-clobbered CCP survived
+            // into the next entry: the NOP-sled endgame), and pc==FA03
+            // entered directly — $EXEC's doexit restores WBOOT+1 and
+            // `jp (hl)` there without ever passing 0. Skipped at pc==0
+            // when WBOOT+1 is hooked: a transient exiting back into
+            // $EXEC's `loop` (the indirect command file), where a reload
+            // would wipe $EXEC's relocated image and trampoline (M5a-6).
             self.bus.restore_system();
         }
         self.bus.idle_hit = false;

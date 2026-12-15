@@ -107,7 +107,7 @@ fn usage_text() -> String {
         "  mkdisk [--force] [--hd] <img>  write a CP/M 2.2 system disk image; --hd: the 4 MB one\n",
     );
     s.push_str("  disk put <img> <file>...      store host files in a CP/M disk image\n");
-    s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image\n");
+    s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image (the output path may also be positional)\n");
     s.push_str("  disk ls <img>                list the files of a CP/M disk image\n");
     s.push_str("  boot [--cpu 8080|z80] [--headless --keys keys.txt --until 'A>'] [--trace-keys] <img> [b.img]\n");
     s.push_str("             boot a CP/M 2.2 disk image and work at its A> prompt\n");
@@ -198,6 +198,7 @@ fn run_disk(args: &[&str]) -> ExitCode {
             }
         }
         ["get", img, file, "-o", out] => run_disk_get(img, file, Some(out)),
+        ["get", img, file, out] => run_disk_get(img, file, Some(out)),
         ["get", img, file] => run_disk_get(img, file, None),
         // `disk ls <img>`: list the image's files without booting (M8).
         ["ls", img] => run_disk_ls(img),
