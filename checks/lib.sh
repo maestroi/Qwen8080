@@ -38,6 +38,21 @@ fetch_zip() {
 	printf '%s\n' "$dir"
 }
 
+# fetch_tar NAME URL — download a tar.gz into fixtures/NAME/ (cached via a
+# .fetched marker) and extract it there; echoes the extract dir. Used for
+# the HI-TECH C dist (agn453/HI-TECH-Z80-C master.tar.gz) — data, never run.
+fetch_tar() {
+	dir=$FIXTURES/$1
+	if [ ! -f "$dir/.fetched" ]; then
+		rm -rf "$dir" && mkdir -p "$dir" || return 1
+		curl -fsSL --retry 2 --max-time 300 -o "$dir/$1.tar.gz" "$2" \
+			&& tar -xzf "$dir/$1.tar.gz" -C "$dir" \
+			&& touch "$dir/.fetched" \
+			|| { rm -rf "$dir"; return 1; }
+	fi
+	printf '%s\n' "$dir"
+}
+
 # ensure_release — build the release binary from current source (never trust
 # a stale one) and echo its path.
 ensure_release() {

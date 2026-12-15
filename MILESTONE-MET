@@ -1,0 +1,4 @@
+check: ls checks/sw0*.sh | wc -l | grep -qx 7 && ./checks/sw01.sh | grep -q ': PASS'
+real output: 7
+sw01: PASS
+(check rc=0; 2026-12-15 — sw01 is the M1 old-behaviour gate: verify: OK + cpm01–cpm09 each PASS; probe with a truncated TST8080.COM via Z_FIXTURES → sw01: FAIL rc 1)
