@@ -4,11 +4,13 @@
 //! LICENSES.md) is embedded here with `include_bytes!` and committed
 //! unchanged; the machine is the M4 boot machine on the Z80 core with a
 //! blank CP/M system image in RAM (no image: saved programs are lost on
-//! exit), the program loaded at 0100h like the CCP would load it. `BYE`
-//! is BBC BASIC's exit-to-CP/M command (BBCDIST: RST 0 -> the warm-boot
-//! vector); the headless run ends when the keys are exhausted — the guest
-//! then polls console status for input that will not come, and BootBus
-//! counts those idles toward `blocked` (typed-line execution is M2/sw02).
+//! exit), the program loaded at 0100h like the CCP would load it. The exit
+//! command is `*BYE` — in the unmodified v5.00 COM, BYE is an OSCLI (`*`)
+//! command, not a BASIC keyword (BBCZ80 src/CMOS.Z80's COMDS maps 'BY'+'E'
+//! to the DIST BYE entry: REBOOT = RST 0 -> the CP/M warm boot); bare `BYE`
+//! answers "Mistake". The headless run ends when the keys are exhausted and
+//! the guest has been idle at its prompt for a sustained stretch (BootBus
+//! `blocked`); typed-line execution and the warm boot are M2/sw02's check.
 
 use std::path::Path;
 

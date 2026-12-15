@@ -31,6 +31,18 @@ const LOAD_BASE: usize = 0xE400;
 // over the measured runs and still bounds a runaway loop.
 const BUDGET: u64 = 12_000_000_000;
 
+/// The idle stretch that ends an until=None headless session: this many
+/// consecutive console-idle polls with no console output, no disk activity
+/// and no input in between. The guest's prompt-wait loop polls the console
+/// every few hundred steps forever; any real work (output, a disk read, a
+/// key) resets the stretch — so the session ends when the guest is truly
+/// waiting at its prompt, not mid-output (M2: BBC BASIC's line reader echoes
+/// a line's terminator between its own idle polls; ending on two idles cut
+/// `*BYE` off before it ran). 1000 polls is well under a millisecond of
+/// guest time at host speed — imperceptible, and far beyond any mid-output
+/// poll cluster.
+const IDLE_STRETCH: u32 = 1000;
+
 // The emulator's I/O ports — cpm/BIOS.ASM's pc* equates, the only console
 // and disk surface between the guest BIOS and this host side.
 const P_COUT: u8 = 0x01;
@@ -134,8 +146,12 @@ impl Disk {
 
 /// The 64K machine: memory, the disks behind the port protocol, and the
 /// console queue. `blocked` is set when the guest asked for console input
-/// with nothing pending (the run loop then feeds keys or ends the session);
-/// `quit` when Ctrl-] was seen (the tty loop only).
+/// with nothing pending, every scheduled key is consumed, and the guest has
+/// been idle on its console for a sustained stretch (IDLE_STRETCH
+/// consecutive console-idle polls with no output, no disk and no input in
+/// between — the stretch is what tells "waiting at its prompt" from "mid-
+/// output", M2); the run loop then ends the session, the tty loop feeds
+/// keys instead. `quit` when Ctrl-] was seen (the tty loop only).
 pub struct BootBus {
     mem: Vec<u8>,
     disks: Vec<Disk>,
@@ -177,10 +193,11 @@ pub struct BootBus {
     /// in_port, read by BootMachine::step for the editing rollback.
     idle_hit: bool,
     pub blocked: bool,
-    /// CONsecutive console-idle reads: how many CONIN calls in a row hit the
-    /// open bus (nothing buffered, no keys left). `blocked` is raised only at
-    /// two, so the first idle of a bare-key flush is not mistaken for an idle
-    /// prompt the run loop should wait on.
+    /// CONsecutive console-idle reads: how many CONIN/status polls in a row
+    /// hit the open bus with nothing buffered. Output, disk activity and
+    /// input reset it; `blocked` is raised only at IDLE_STRETCH, so the
+    /// stretch means "the guest is waiting at its prompt", not "two idles
+    /// happened mid-output" (M2).
     consec_idle: u32,
     /// The line after an <ENDFILE>-ended one: `zf_arm` is set when a ^Z was
     /// passed and cleared by a line-ending key (<cr>/<lf>/^C) or by the flush
@@ -339,6 +356,14 @@ impl BootBus {
         self.ki >= self.keys.len()
     }
 
+    /// Disk activity: the guest is doing I/O, not waiting on the console —
+    /// it breaks the idle stretch (M2: a warm boot's sector loads must not
+    /// inherit the stretch that ended at the prompt).
+    fn note_disk_activity(&mut self) {
+        self.consec_idle = 0;
+        self.blocked = false;
+    }
+
     pub fn take_output(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.out)
     }
@@ -418,6 +443,8 @@ impl Bus for BootBus {
                 match self.input.pop_front() {
                     Some(c) => {
                         self.consec_idle = 0;
+                        // A real character: the guest is active, not waiting.
+                        self.blocked = false;
                         c
                     }
                     None => {
@@ -438,11 +465,25 @@ impl Bus for BootBus {
                             self.zf_arm = false;
                             self.zf_pending = 0;
                             self.consec_idle = 0;
+                            self.blocked = false;
                             0x0D
                         } else {
                             self.idle_hit = true;
                             self.consec_idle += 1;
-                            self.blocked = self.consec_idle >= 2;
+                            // The fixb contract: `blocked` ends a session only
+                            // once every scheduled key is consumed — a guest
+                            // waiting at its prompt while a delayed key has not
+                            // arrived keeps waiting (M2: after *BYE's warm boot
+                            // the CCP's CONIN idles between scheduled keys, and
+                            // ending there is the "console ended before the
+                            // keys" error, not a clean session). Sessions
+                            // without a schedule (tty, boot headless — whose
+                            // CONIN sleeps and feeds instead) are unaffected:
+                            // keys_done() holds there too. The stretch (not
+                            // two idles) is what makes it "waiting": M2's
+                            // trace showed the line reader's terminator echo
+                            // sitting between two idle polls of its own.
+                            self.blocked = self.consec_idle >= IDLE_STRETCH && self.keys_done();
                             0xFF
                         }
                     }
@@ -474,7 +515,7 @@ impl Bus for BootBus {
                     // on CONIN, so without this the until=None run would
                     // spin to the budget instead of ending at the prompt.
                     self.consec_idle += 1;
-                    self.blocked = self.consec_idle >= 2;
+                    self.blocked = self.consec_idle >= IDLE_STRETCH;
                 }
                 r
             }
@@ -493,11 +534,29 @@ impl Bus for BootBus {
     }
     fn out_port(&mut self, port: u8, v: u8) {
         match port {
-            P_COUT => self.out.push(v),
-            P_DRV => self.drive = (v & 3) as usize,
-            P_TRK => self.track = v,
-            P_SEC => self.sector = v,
+            P_COUT => {
+                self.out.push(v);
+                // Console output is guest activity: it breaks the idle
+                // stretch (M2: the line reader echoes a line's terminator
+                // between its own idle polls — ending the session on two
+                // idles there cut `*BYE` off before it ran).
+                self.consec_idle = 0;
+                self.blocked = false;
+            }
+            P_DRV => {
+                self.drive = (v & 3) as usize;
+                self.note_disk_activity();
+            }
+            P_TRK => {
+                self.track = v;
+                self.note_disk_activity();
+            }
+            P_SEC => {
+                self.sector = v;
+                self.note_disk_activity();
+            }
             P_CMD => {
+                self.note_disk_activity();
                 self.err = false;
                 self.off = 0;
                 self.writing = v != 0;
@@ -659,8 +718,9 @@ pub fn parse_keys_file(path: &Path) -> Result<Vec<Key>, String> {
 ///
 /// `until` None (the fixb contract): no stop string — play the whole keys
 /// file and end when the guest asks for console input with nothing left
-/// (`blocked`, which only happens once every key is consumed): the session
-/// is over at the prompt, exit 0.
+/// (`blocked`: every key consumed AND a sustained idle stretch — IDLE_STRETCH
+/// console-idle polls with no output, disk or input in between, so the guest
+/// is at its prompt, not mid-output — M2): the session is over, exit 0.
 pub fn run_headless(
     m: &mut BootMachine,
     until: Option<&str>,
