@@ -51,3 +51,7 @@
 ## 4. Deepen correctness and completeness (ACCEPTANCE M4–M7; the interrupt core M9 follows them — it serves no CP/M outcome, GOAL non-goals)
 
 - [x] fix: the boot console owns the screen: on entry clear the terminal and home the cursor so the sign-on starts at row 1 with no old text above it, and on exit leave the terminal exactly as it was (check: cd /tmp/opencode && /home/openloop/openloop-projects/qwen8080/target/release/i8080 mkdisk --force fixchk.img && printf 'wait 60s A>\nscreen /tmp/opencode/fixscr.txt\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 --timeout 60s -- /home/openloop/openloop-projects/qwen8080/target/release/i8080 boot fixchk.img && head -1 /tmp/opencode/fixscr.txt | grep -q '64K CP/M')
+
+## 4. Deepen correctness and completeness (ACCEPTANCE M4–M7; the interrupt core M9 follows them — it serves no CP/M outcome, GOAL non-goals)
+
+- [x] [ux] re-check: after the fix, boot --cpu z80 in a real terminal (openloop play, screen full of old text): row 1 is the sign-on, no old text above it, rows start in column 0, ZEXDOC still runs at A> and returns, Ctrl-C warm-boots, Ctrl-] leaves the terminal exactly as it was.
