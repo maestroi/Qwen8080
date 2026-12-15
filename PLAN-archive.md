@@ -16,3 +16,7 @@
 ## 3. MVP — real Z80 software in the terminal (ACCEPTANCE M2)
 
 - [x] M2 A person can really use it — GOAL outcome 2, headless: `i8080 basic --headless --keys keys.txt` with the keys for `10 FOR I=1 TO 3`, `20 PRINT I*I`, `30 NEXT`, `RUN`, `LIST`, `BYE` prints the sign-on, then `RUN` prints the three lines ending in `1`, `4` and `9`, `LIST` shows the three lines, and `BYE` returns to the shell prompt on a clean line (exit 0). (check: ./checks/sw02.sh)
+
+## 3. MVP — real Z80 software in the terminal (ACCEPTANCE M2)
+
+- [x] [ux] First real use — BBC BASIC at a real terminal: a tester, blind to the author's notes (reading only GOAL.md, README.md, --help and program output first), runs `i8080 basic` in a real terminal over SSH, sees the sign-on and `>`, types the FOR/PRINT/NEXT program line by line the way a person types, `RUN` prints 1/4/9, `LIST` echoes the three lines, `BYE` leaves the terminal as it was on a clean shell prompt, and `Ctrl-]` quits from anywhere mid-session — judges the experience a person expects from a 1980s BASIC-in-a-terminal and reports; the report is the headed `## ux/reports/bbc-basic.md` section inside NOTES.md (the play is the real check). (check: grep -q '^## ux/reports/bbc-basic.md' NOTES.md)
