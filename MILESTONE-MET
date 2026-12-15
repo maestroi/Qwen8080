@@ -1,4 +1,0 @@
-fix: TRY-IT.md freshness (DONE-gate churn) — check: `test -s TRY-IT.md && [ TRY-IT.md -nt GOAL.md ]`
-output: rc=0 (TRY-IT.md rewritten 2026-12-15 from the current z-gate/play evidence, now newer than GOAL.md 2026-12-14)
-gates this session: `./verify.sh` → "verify: OK"; `./checks/tryit.sh` → "tryit: PASS" rc 0; spot `./checks/z01.sh` rc 0, `./checks/z08.sh` rc 0
-TRY-IT.md now covers the Z80 goal's 6 outcomes (quick runner, A> prompt, 8080 negative, headless) plus the 8080/CP-M regression steps; every quote verified against today's evidence files (z01–z08, cpm04/06/07, M15 play) before writing.
