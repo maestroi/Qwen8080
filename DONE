@@ -1,0 +1,28 @@
+# DONE — Z80 CPU for the i8080 emulator (GOAL.md: Z80 in quick runner + CP/M machine)
+
+Verified 2026-12-15 at HEAD 6b31848 by this planning session; all check commands run once, real output:
+
+## Verification runs (this session)
+- `./verify.sh` → "verify: OK", rc=0 — fmt/build/clippy/test all green; every test suite 0 failed, including z80_m8 15/15, z80_m10 11/11, z80_undoc 9/9, z80_int 8/8, z08_done_state 4/4, m1_cpu_flag 4/4.
+- `/home/openloop/.local/bin/openloop gate` → "gate: every acceptance check passes", rc=0 — every acceptance check (z01–z08, cpm01–09, tmux terminal plays, try-it) passes; last full green recorded in MILESTONE-MET.
+- GOAL "Done means" release clause (M16 named check): `gh release view v0.3.0 --json tagName,assets --jq ... | grep -q 'v0.3.0.*i8080-linux-x86_64'` → RELEASE_OK, rc=0 — v0.3.0 published with linux x86_64 asset, notes = CHANGELOG [0.3.0], tag == Cargo.toml 0.3.0.
+
+## ACCEPTANCE milestones (all met)
+- M1 flag end to end: z01 PASS via gate (—help names --cpu 8080|z80; unknown value one-line error rc 1).
+- M2 default 8080 untouched: z01/z02 via gate (TST8080 "CPU IS OPERATIONAL", 8080EXM "Tests complete", verify.sh OK).
+- M3 ZEXDOC on Z80 quick runner: z03 PASS via gate (banner + 67 "  OK" + "Tests complete", 0 "ERROR ****").
+- M4 ZEXALL: z04 PASS via gate (same screen, FF mask).
+- M5 real A> prompt: z05 PASS via gate (tmux pty: boot --cpu z80, typed ZEXDOC/ZEXALL, screens + bare A> return).
+- M6 8080 stays 8080: z06 PASS via gate (no-flag ZEXDOC does not end all-pass).
+- M7 headless proof: z07 PASS via gate (boot --cpu z80 --headless --keys, console output matches).
+- M8 done state: z08.sh PASS via gate + z08_done_state 4/4 (CI downloads ZEXDOC/ZEXALL and runs outcomes 1–5 headless; release.yml tag==version + CHANGELOG notes; README Z80 section with download URLs).
+
+## GOAL "Done means" (all met)
+- CI on push/PR: z08 test pins ci.yml's z80-exercisers job; verified green in prior QA (NOTES M14).
+- Release: v0.3.0 published, asset i8080-linux-x86_64, CHANGELOG notes — re-verified above (RELEASE_OK).
+- README Z80 section: z08 test "readme_has_the_z80_section" passed in this session's verify run.
+
+## GOAL "Success looks like" outcomes 1–6
+Covered by the gate's z01–z07 checks (all pass): 8080 default intact; ZEXDOC/ZEXALL 67 OK in the quick runner; both from A> and headless; no-flag ZEXDOC not all-pass. Interrupt core (UM0080 IM 0/1/2, NMI 0066h) proven by z80_int 8/8 in this session's verify run.
+
+PLAN.md had no blocked (`- [!]`) items and no unmet milestones; nothing left to plan.
