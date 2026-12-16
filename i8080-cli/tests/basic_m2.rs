@@ -8,12 +8,14 @@
 //! results are the program's own arithmetic (1, 4, 9); the exit command is
 //! BBC BASIC's — in the unmodified reference `BYE` is an OSCLI command
 //! (src/CMOS.Z80's COMDS maps 'BY'+'E' to the DIST `BYE` entry = REBOOT =
-//! RST 0 -> the CP/M warm boot), so the keys type `*BYE`; the warm boot
-//! lands on CP/M's `A>` prompt on a clean line (CCP's crlf, src/OS2CCP.ASM).
-//! The keys after `*BYE` pin the fixb contract: `blocked` only ends the run
-//! once every key is consumed — a guest waiting at its prompt while a
-//! scheduled key's delay has not elapsed must keep waiting, not end the
-//! session ("console ended before the keys").
+//! RST 0 -> the CP/M warm boot), so the keys type `*BYE`; the warm boot ends
+//! the session (T4 / GOAL outcome 2 as restored in 552d9cb: the emulator
+//! leaves back at the host shell — the embedded CP/M is an implementation
+//! detail, so its `A>` prompt never comes up; BootBus::wboot_exit). The
+//! fixb/idle contract — `blocked` only ends an until=None run once every
+//! scheduled key is consumed — is pinned by basic_m2a's two timed keys
+//! (a guest idling between them must not end the session); the `*BYE`
+//! warm boot takes precedence over the schedule (it is the session's exit).
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -55,10 +57,10 @@ fn squeezed(line: &str) -> String {
     out.trim_end().to_string()
 }
 
-/// GOAL outcome 2, headless: the program typed, RUN prints 1/4/9, LIST shows
-/// the three lines, `*BYE` warm-boots back to CP/M's `A>` on a clean line and
-/// the run exits 0 — with keys scheduled after BYE, proving the session
-/// survives the warm boot until the keys are exhausted.
+/// GOAL outcome 2 (restored), headless: the program typed, RUN prints 1/4/9,
+/// LIST shows the three lines, and `*BYE` leaves the emulator back at the
+/// host shell — exit 0, no CP/M `A>` anywhere, the run's last word the
+/// `*BYE` echo on a clean line.
 #[test]
 fn basic_headless_program_run_list_and_bye() {
     let dir = scratch("opencode-basic-m2");
@@ -66,7 +68,7 @@ fn basic_headless_program_run_list_and_bye() {
     std::fs::write(
         &k,
         "100 10 FOR I=1 TO 3\n100 \n100 20 PRINT I*I\n100 \n100 30 NEXT\n100 \n\
-         100 RUN\n100 \n100 LIST\n100 \n100 *BYE\n100 \n500 \n",
+         100 RUN\n100 \n100 LIST\n100 \n100 *BYE\n100 \n",
     )
     .unwrap();
     let (rc, out, err) = i8080(&["basic", "--headless", "--keys", k.to_str().unwrap()]);
@@ -89,8 +91,8 @@ fn basic_headless_program_run_list_and_bye() {
         .map(|l| l.trim_end_matches('\r').to_string())
         .collect();
     assert!(
-        lines.iter().any(|l| l.ends_with('>')),
-        "no '>' prompt: {out}"
+        lines.iter().any(|l| l.starts_with('>')),
+        "no '>' prompt (GOAL outcome 2 — the prompt echoes at the start of the typed lines): {out}"
     );
     // RUN prints three lines ending in 1, 4 and 9 (GOAL's wording).
     for v in ['1', '4', '9'] {
@@ -117,17 +119,22 @@ fn basic_headless_program_run_list_and_bye() {
             "LIST does not show '{prog}' (GOAL outcome 2); listed: {listed:?}"
         );
     }
-    // BYE returned to the shell prompt on a clean line: the warm boot's last
-    // word is CP/M's `A>` prompt, on its own line (CCP prints CRLF before it).
+    // T4 / GOAL outcome 2 as restored (552d9cb): `*BYE` leaves the emulator
+    // back at the host shell — the warm boot ends the session, so CP/M's
+    // `A>` never appears, and the run ends on the exit command's echo on a
+    // clean line.
+    assert!(
+        !out.contains("A>"),
+        "*BYE left the guest at CP/M's 'A>' instead of the host shell (T4): {out}"
+    );
     let last = lines
         .iter()
         .rev()
         .find(|l| !l.trim().is_empty())
         .expect("empty output");
-    assert_eq!(
-        squeezed(last),
-        "A>",
-        "BYE must return to CP/M's prompt on a clean line (GOAL outcome 2): {out}"
+    assert!(
+        squeezed(last).ends_with("*BYE"),
+        "the run must end on the '*BYE' echo on a clean line (GOAL outcome 2): {out}"
     );
     assert!(
         !out.contains("Mistake"),

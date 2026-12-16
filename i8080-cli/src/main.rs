@@ -114,7 +114,7 @@ fn usage_text() -> String {
     s.push_str("  basic [--headless --keys keys.txt] [work.img]\n");
     // The unmodified ROM answers bare `BYE` with "Mistake" (it is not a
     // keyword); the exit is the OSCLI `*BYE`, and Ctrl-] always works.
-    s.push_str("             run BBC BASIC (Z80) at once; *BYE exits to CP/M (Ctrl-] quits from anywhere)\n");
+    s.push_str("             run BBC BASIC (Z80) at once; *BYE leaves the emulator back at your shell (Ctrl-] quits from anywhere)\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
     s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
     s.push_str("             --headless --frames N --screenshot out.png [--keys keys.txt]:\n");
@@ -375,9 +375,11 @@ fn run_boot(args: &[&str]) -> ExitCode {
 /// BBCBASIC.COM loaded at 0100h on the Z80 core, with a blank CP/M system
 /// in memory (no image) or the given image; no CP/M prompt first. The
 /// headless run plays the keys file and ends when the keys are exhausted
-/// (the guest's console-status polling counts toward `blocked`); the
-/// terminal session is the boot tty driver (Ctrl-] quits, Ctrl-C
-/// warm-boots). Every failure path is one line on stderr, exit 1.
+/// (the guest's console-status polling counts toward `blocked`) or at the
+/// guest's warm boot (`*BYE` — T4: the emulator leaves back at the shell);
+/// the terminal session is the boot tty driver (Ctrl-] quits, Ctrl-C
+/// warm-boots — which also ends the session). Every failure path is one
+/// line on stderr, exit 1.
 fn run_basic(args: &[&str]) -> ExitCode {
     let mut headless = false;
     let mut keys: Option<&str> = None;
@@ -530,8 +532,8 @@ fn boot_tty(
                 budget_hit = true;
                 break;
             }
-            if machine.bus.blocked {
-                break; // the guest waits at its prompt — go read a key
+            if machine.bus.blocked || machine.bus.quit {
+                break; // the guest waits at its prompt (or its warm boot ended the session, T4) — go read a key / leave
             }
         }
         if budget_hit {
@@ -552,12 +554,14 @@ fn boot_tty(
                 }
             }
         }
-        if machine.bus.quit {
-            break;
-        }
         let data = machine.bus.take_output();
         if !data.is_empty() && out.write_all(&data).and_then(|()| out.flush()).is_err() {
             ok = false;
+            break;
+        }
+        if machine.bus.quit {
+            // Ctrl-] or the guest's warm boot ending the session (T4: `*BYE`
+            // leaves back at the shell) — leave; the terminal is restored below.
             break;
         }
         // The drain above may have fed the guest while it sat blocked: with

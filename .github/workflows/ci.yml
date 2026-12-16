@@ -303,7 +303,12 @@ jobs:
           listed=$(printf '%s\n' "$cr" | awk '/^>LIST$/{f=1;next} f&&/\*BYE/{f=0} f')
           [ -n "$listed" ]
           printf '%s\n' "$listed" | grep -qE '20 +PRINT +I\*I'
-          printf '%s\n' "$cr" | grep -v '^[[:space:]]*$' | tail -n 1 | grep -qx 'A>'
+          # T4 / GOAL outcome 2 as restored (552d9cb): *BYE leaves the
+          # emulator back at the host shell — the warm boot ends the session,
+          # so CP/M's A> never appears and the run ends on the *BYE echo on a
+          # clean line.
+          if printf '%s\n' "$cr" | grep -q 'A>'; then echo "reached CP/M's A> prompt"; exit 1; fi
+          printf '%s\n' "$cr" | grep -v '^[[:space:]]*$' | tail -n 1 | grep -q '\*BYE'
           echo "outcome 2: OK"
 
       - name: "Outcome 3 - SAVE/LOAD survives a restart; SQUARES.BBC on the image"

@@ -9,7 +9,10 @@
 # 5.00` and `(C) Copyright R.T.Russell 2025` then `>`; `RUN` of `10 FOR
 # I=1 TO 3`/`20 PRINT I*I`/`30 NEXT` prints three lines ending in `1`, `4`
 # and `9` (BBC BASIC right-aligns and pads them); `LIST` shows the three
-# lines; `BYE` returns to the shell prompt on a clean line, exit 0. The
+# lines; `BYE` leaves the emulator back at the host shell (GOAL outcome 2 as
+# restored in 552d9cb — "`*BYE` ... leaves the emulator back at the shell
+# prompt on a clean line, with the terminal as it was": the warm boot ends
+# the session, CP/M's `A>` never comes up). The
 # exit command is `*BYE`: in the unmodified v5.00 COM, BYE is an OSCLI (`*`)
 # command, not a BASIC keyword — BBCZ80 src/CMOS.Z80's COMDS maps 'BY'+'E'
 # to the DIST BYE entry (REBOOT = RST 0, the CP/M warm boot GOAL's fact
@@ -70,8 +73,15 @@ for ln in '10 +FOR +I=1 +TO +3' '20 +PRINT +I\*I' '30 +NEXT'; do
 	printf '%s\n' "$listed" | grep -qE "$ln" \
 		|| fail "LIST does not show '$ln' (GOAL outcome 2)"
 done
-# BYE returned to the shell prompt on a clean line: the run's last word is
-# CP/M's `A>` at the start of a line (the warm boot's CRLF put it there).
+# T4 / GOAL outcome 2 as restored (552d9cb): `*BYE` leaves the emulator back
+# at the host shell — the warm boot ends the session (BootBus::wboot_exit),
+# so CP/M's prompt never appears and the run's last word is the `*BYE` echo
+# on a clean line, exit 0.
+printf '%s\n' "$cr" | grep -q 'A>' \
+	&& fail "the run reached CP/M's 'A>' prompt — *BYE must leave the emulator back at the host shell (GOAL outcome 2 restored)"
 last=$(printf '%s\n' "$cr" | grep -v '^[[:space:]]*$' | tail -n 1)
-[ "$last" = 'A>' ] || fail "the run does not end at CP/M's 'A>' prompt on a clean line (GOAL outcome 2): last line '$last'"
+case "$last" in
+*BYE) ;;
+*) fail "the run does not end on the '*BYE' echo on a clean line (GOAL outcome 2): last line '$last'" ;;
+esac
 pass

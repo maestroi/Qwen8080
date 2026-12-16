@@ -180,7 +180,8 @@ impl Drive {
 /// consecutive console-idle polls with no output, no disk and no input in
 /// between — the stretch is what tells "waiting at its prompt" from "mid-
 /// output", M2); the run loop then ends the session, the tty loop feeds
-/// keys instead. `quit` when Ctrl-] was seen (the tty loop only).
+/// keys instead. `quit` when Ctrl-] was seen or the guest's warm boot ended
+/// the session (T4: the `basic` machine's `*BYE`).
 pub struct BootBus {
     mem: Vec<u8>,
     disks: Vec<Drive>,
@@ -226,6 +227,13 @@ pub struct BootBus {
     /// since the last line-ending key): the session withholds console idle
     /// (CONIN rolls back) so the edited line survives until Enter.
     pub editing: bool,
+    /// T4: a genuine warm boot ends the session instead of reloading the
+    /// system — set by the M2a `basic` machine (BBC BASIC's `*BYE` = the
+    /// DIST BYE entry = REBOOT = RST 0; GOAL outcome 2 as restored by the
+    /// operator in 552d9cb: the emulator leaves back at the host shell, the
+    /// embedded CP/M is an implementation detail). False everywhere else, so
+    /// `boot`'s ^C warm boot still reloads CP/M to a second `A>` (cpm04).
+    pub wboot_exit: bool,
     /// This step's IN served the open bus (nothing buffered) — set by
     /// in_port, read by BootMachine::step for the editing rollback.
     idle_hit: bool,
@@ -290,6 +298,7 @@ impl BootBus {
             due: Vec::new(),
             feed_on_status: false,
             editing: false,
+            wboot_exit: false,
             idle_hit: false,
             blocked: false,
             consec_idle: 0,
@@ -777,6 +786,18 @@ impl BootMachine {
     /// arrives, so console idle never ends an edited line.
     pub fn step(&mut self) -> Result<(), String> {
         let pc0 = self.cpu.pc();
+        if self.bus.wboot_exit && ((pc0 == 0 && self.bus.wboot_live()) || pc0 == 0xFA03) {
+            // T4: the `basic` machine's warm boot ends the session — the
+            // guest's RST 0 (BBC BASIC's `*BYE`) must leave the emulator back
+            // at the host shell (GOAL outcome 2 as restored in 552d9cb), not
+            // reload the embedded CP/M to its `A>` prompt. Same two entries as
+            // the M5a-6 gate below: pc==0 with a live vector (FA00h/FA03h —
+            // a hooked WBOOT+1 is not a warm boot) and pc==FA03 entered
+            // directly. `quit` is the tty loop's end flag; the headless run
+            // ends Ok on it too (run_headless).
+            self.bus.quit = true;
+            return Ok(());
+        }
         if self.bus.hd && (pc0 == 0xFA03 || (pc0 == 0 && self.bus.wboot_live())) {
             // M4c/M5a-6: the HD warm boot — the hard disk has no system
             // tracks, so the emulator restores the system it loaded itself
@@ -895,6 +916,11 @@ pub fn run_headless(
                 None if m.bus.blocked => return Ok(()),
                 _ => {}
             }
+        }
+        if m.bus.quit {
+            // T4: the guest's warm boot ended the session (basic's *BYE —
+            // GOAL outcome 2 restored: back at the shell, on a clean line).
+            return Ok(());
         }
         if m.bus.blocked {
             m.bus.blocked = false;

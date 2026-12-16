@@ -92,7 +92,8 @@ is exact.
 
    Three lines ending in `1`, `4` and `9` (right-aligned: `         1` …);
    `LIST` shows the three lines; `*BYE` (the OSCLI exit — a bare `BYE`
-   answers "Mistake") returns to CP/M on a clean `A>`; `Ctrl-]` quits from
+   answers "Mistake") leaves the emulator back at your shell on a clean
+   line; `Ctrl-]` quits from
    anywhere. Real-terminal evidence:
    `.git/openloop-evidence/ux/M7-1216-0038-The-C-machine-like-a/05-basic-signon.txt`,
    `06-basic-run.txt`, `07-basic-list.txt`.
@@ -105,7 +106,9 @@ is exact.
 
    prints the warning, the sign-on, the `>`-echoed lines, the three result
    lines `         1` / `         4` / `         9`, the LIST
-   (`   10 FOR I=1 TO 3` …), `>*BYE` and a final `A>`. Evidence: `sw02.txt`.
+   (`   10 FOR I=1 TO 3` …) and `>*BYE` as its last line — the run ends
+   there, back at the shell (T4: the warm boot ends the session, no `A>`).
+   Evidence: `sw02.txt`.
 
 ## Step 3 — outcome 3: a saved program survives
 
@@ -211,8 +214,8 @@ is exact.
 16. **Ctrl-]** from anywhere — including mid-program (the game, the compile,
     BBC BASIC's `>`). The emulator leaves the terminal exactly as it was —
     cursor visible, echo on, prompt on a clean line; then `echo ok` prints
-    `ok`. In BBC BASIC, `*BYE` returns to CP/M first; quit with `Ctrl-]`
-    from the `A>` prompt. In the game list, Esc or q returns to the shell.
+    `ok`. In BBC BASIC, `*BYE` leaves the emulator back at your shell — no
+    `Ctrl-]` needed to get out. In the game list, Esc or q returns to the shell.
 
 That is the whole goal: prove the 8080 side still works (1–5), run BBC BASIC
 and keep a program on a disk (6–8), boot and read the 4 MB hard disk (9–11),

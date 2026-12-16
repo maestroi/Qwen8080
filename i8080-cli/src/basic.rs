@@ -8,9 +8,13 @@
 //! command is `*BYE` — in the unmodified v5.00 COM, BYE is an OSCLI (`*`)
 //! command, not a BASIC keyword (BBCZ80 src/CMOS.Z80's COMDS maps 'BY'+'E'
 //! to the DIST BYE entry: REBOOT = RST 0 -> the CP/M warm boot); bare `BYE`
-//! answers "Mistake". The headless run ends when the keys are exhausted and
-//! the guest has been idle at its prompt for a sustained stretch (BootBus
-//! `blocked`); typed-line execution and the warm boot are M2/sw02's check.
+//! answers "Mistake". The warm boot ends the session (T4 / GOAL outcome 2 as
+//! restored in 552d9cb: `*BYE` leaves the emulator back at the host shell —
+//! `BootBus::wboot_exit`; the embedded CP/M is an implementation detail, so
+//! its `A>` prompt never comes up). The headless run ends when the keys are
+//! exhausted and the guest has been idle at its prompt for a sustained stretch
+//! (BootBus `blocked`), or at the warm boot; typed-line execution and the
+//! exit are M2/sw02's check.
 
 use std::path::Path;
 
@@ -39,6 +43,12 @@ pub fn machine(image: Option<&Path>) -> Result<BootMachine, String> {
     // so the keys schedule feeds on status polls too (the boot sessions
     // keep the T2 rule — this flag is the `basic` machine's only).
     m.bus.feed_on_status = true;
+    // T4 / GOAL outcome 2 as restored (552d9cb): the guest's warm boot (the
+    // DIST BYE entry, REBOOT = RST 0) ends the session — `*BYE` leaves the
+    // emulator back at the host shell, the embedded CP/M never reloads to
+    // its `A>` (BootBus::wboot_exit; `boot`'s ^C warm boot keeps its second
+    // `A>`, cpm04).
+    m.bus.wboot_exit = true;
     m.load_com(BBCBASIC)?;
     m.enter_program();
     Ok(m)

@@ -174,7 +174,8 @@ nothing to download (the unmodified program ships inside the emulator):
 The screen shows the sign-on `BBC BASIC (Z80) Version 5.00` and
 `(C) Copyright R.T.Russell 2025`, then the `>` prompt. Type numbered lines,
 `RUN` and `LIST` them, and leave with `*BYE` (the OSCLI exit — a bare `BYE`
-is not a keyword in the unmodified ROM and answers "Mistake"); `Ctrl-]`
+is not a keyword in the unmodified ROM and answers "Mistake"): the emulator
+leaves back at your shell on a clean line, the terminal as it was. `Ctrl-]`
 quits from anywhere:
 
 ```basic

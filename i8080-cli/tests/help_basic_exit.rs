@@ -56,6 +56,20 @@ fn help_basic_line_names_the_real_exit_command() {
     );
 }
 
+/// T4 / GOAL outcome 2 as restored (552d9cb): `*BYE` leaves the emulator
+/// back at the host shell — the help line must not offer CP/M (`A>`) as the
+/// exit's destination. Red on the old line "*BYE exits to CP/M".
+#[test]
+fn help_basic_line_does_not_offer_cpm_as_the_exit_destination() {
+    let (ok, stdout, _stderr) = i8080(&["--help"]);
+    assert!(ok, "--help must exit 0");
+    let joined = basic_lines(&stdout).join("\n");
+    assert!(
+        !joined.contains("CP/M"),
+        "the basic line must not offer CP/M as the exit's destination (*BYE leaves the emulator back at the shell, GOAL outcome 2 restored): {joined}"
+    );
+}
+
 #[test]
 fn help_basic_line_does_not_offer_bare_bye_as_the_exit() {
     let (ok, stdout, _stderr) = i8080(&["--help"]);
