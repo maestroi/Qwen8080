@@ -39,6 +39,11 @@ if [ -f "$ci" ]; then
 	grep -Eq 'verify\.sh|cargo (build|test)' "$ci" || note "ci.yml does not build and run tests"
 	grep -Eqi 'cpmtools' "$ci" || note "ci.yml does not install cpmtools"
 	grep -Eqi 'hi-tech' "$ci" || note "ci.yml does not download the HI-TECH C files"
+	# GOAL Done means bullet 1: "... downloads the HI-TECH C files from
+	# their source URL" — the bare hi-tech grep above never pinned the URL
+	# (a ci.yml naming hi-tech without any source URL passed it).
+	grep -Eqi 'https?://[^[:space:]]*hi-tech' "$ci" \
+		|| note "ci.yml does not download the HI-TECH C files from their source URL"
 	# GOAL Done means bullet 1: "... and runs outcomes 1-5 headless" —
 	# the mkdisk/boot grep above pins the fresh-image boot, not the Z80
 	# outcome runs (BBC BASIC / hard disk / HI-TECH C headless).
@@ -54,6 +59,15 @@ else
 	grep -Eq "^##+ *\[?$ver" "$REPO_DIR/CHANGELOG.md" || note "CHANGELOG has no section for $ver"
 	git -C "$REPO_DIR" rev-parse -q --verify "refs/tags/v$ver" >/dev/null 2>&1 \
 		|| note "no tag v$ver"
+	# GOAL Done means bullet 2: "the tag matches the Cargo.toml version,
+	# which moves to the next minor version" — the one-voice clause never
+	# pinned the bump (a re-release of an old version with a newer tag
+	# already present passed it). Read-only: git tag -l never moves state.
+	prior=$(git -C "$REPO_DIR" tag -l 'v*' | grep -vx "v$ver" | sort -V | tail -n 1)
+	if [ -n "$prior" ]; then
+		[ "$(printf '%s\n%s\n' "${prior#v}" "$ver" | sort -V | tail -n 1)" = "$ver" ] \
+			|| note "version $ver does not move past the latest tag $prior"
+	fi
 fi
 # GOAL Done means bullet 2: "pushing a `v*` tag builds the linux
 # x86_64 binary AND PUBLISHES A GITHUB RELEASE ..." — the trigger and
@@ -64,6 +78,10 @@ if [ -f "$rel" ]; then
 	grep -Eiq 'release create|action-gh-release|create-release' "$rel" \
 		|| note "release.yml does not publish a GitHub Release"
 	grep -Eq 'linux|x86_64' "$rel" || note "release.yml does not build the linux x86_64 binary"
+	# GOAL Done means bullet 2: "... builds the linux x86_64 binary" — the
+	# disjunctive grep above never pinned the x86_64 half (a workflow
+	# naming only `linux` passed it).
+	grep -Eq 'x86_64' "$rel" || note "release.yml does not build the x86_64 binary"
 	grep -Eiq 'changelog' "$rel" || note "release.yml does not use the CHANGELOG section as notes"
 	# GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — the
 	# trigger had no clause (the linux/x86_64 and changelog greps alone

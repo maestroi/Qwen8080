@@ -52,7 +52,17 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
     publishes a GitHub Release is named (GOAL Done means bullet 2:
     "... publishes a GitHub Release with the CHANGELOG section as notes"
     — the trigger/notes/build-target greps alone never pinned the
-    publishing act).
+    publishing act);
+  * a ci.yml whose HI-TECH download names no source URL is named (GOAL
+    Done means bullet 1: "... downloads the HI-TECH C files from their
+    source URL" — the bare hi-tech grep alone never pinned the URL);
+  * a release.yml that names only `linux` (no x86_64) is named (GOAL
+    Done means bullet 2: "builds the linux x86_64 binary" — the
+    disjunctive linux|x86_64 grep alone never pinned the x86_64 half);
+  * a one-voice repo re-releasing an old version while a newer tag exists
+    is named (GOAL Done means bullet 2: "... the Cargo.toml version,
+    which moves to the next minor version" — the one-voice clause alone
+    never pinned the bump; the gate reads tag state read-only).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -205,6 +215,19 @@ jobs:
         run: |
           awk 'index($0, "## [") == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > release-notes.md
 """
+
+# CI_OK whose HI-TECH download names no source URL — the word hi-tech is
+# there (the gate's old `hi-tech` grep stays green) but no URL follows it
+# (GOAL Done means bullet 1: "downloads the HI-TECH C files from their
+# source URL").
+CI_HITECH_NO_URL = CI_OK.replace(
+    "curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz",
+    "curl -fsSL -o hi-tech.tar.gz https://example.invalid/files.tar.gz")
+
+# REL_OK minus every x86_64 mention — the job is named `linux` only, so the
+# gate's disjunctive `linux|x86_64` grep stays green while GOAL's "builds
+# the linux x86_64 binary" half (the x86_64 target) is unpinned.
+REL_NO_X86 = REL_OK.replace("linux-x86_64:", "linux:")
 
 # A fixture that also builds: mirrors the real repo's virtual-workspace
 # shape (root Cargo.toml carries the version the gate's sed reads) with a
@@ -453,6 +476,7 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not build and run tests",
                 "ci.yml does not install cpmtools",
                 "ci.yml does not download the HI-TECH C files",
+                "ci.yml does not download the HI-TECH C files from their source URL",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -548,6 +572,72 @@ class Cpm09GateTest(unittest.TestCase):
                 "README has no HI-TECH C section",
                 "README has no HI-TECH C download URL",
                 "README has no HI-TECH C first program",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+
+    def test_ci_hi_tech_download_without_source_url_is_named(self):
+        # GOAL Done means bullet 1: CI "... downloads the HI-TECH C files
+        # from their source URL" — a ci.yml that mentions hi-tech but never
+        # a source URL must be named; the gate's bare `hi-tech` grep alone
+        # never pinned the URL half.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_HITECH_NO_URL, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not download the HI-TECH C files from their source URL",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_without_x86_64_target_is_named(self):
+        # GOAL Done means bullet 2: "pushing a `v*` tag builds the linux
+        # x86_64 binary ..." — a release.yml that mentions only `linux`
+        # (no x86_64 target) must be named; the gate's disjunctive
+        # `linux|x86_64` grep alone never pinned the x86_64 half.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_NO_X86, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not build the x86_64 binary",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_version_that_does_not_move_past_latest_tag_is_named(self):
+        # GOAL Done means bullet 2: "the tag matches the Cargo.toml
+        # version, which moves to the next minor version" — a one-voice
+        # repo re-releasing an OLD version while a NEWER tag already exists
+        # (Cargo 0.3.0 == CHANGELOG `## [0.3.0]` == tag v0.3.0, with tag
+        # v0.4.0 also present) has not moved; the one-voice clause alone
+        # never pinned the bump. The defect must be named alongside the
+        # fixture's own missing Rust source.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.3.0",
+                "# Changelog\n\n## [0.3.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_OK, "v0.3.0")
+            subprocess.run(["git", "-C", str(root), "tag", "v0.4.0"],
+                           check=True, capture_output=True)
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "version 0.3.0 does not move past the latest tag v0.4.0",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
