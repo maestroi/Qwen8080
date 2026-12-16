@@ -15,7 +15,14 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
   * a one-voice-correct fixture (Cargo.toml 0.4.0 == CHANGELOG
     `## [0.4.0]` == tag v0.4.0, complete README/ci/release) names no
     version/README/CI defect at all — only the fixture's missing Rust
-    source ("release build failed"), the fixture never fetching or booting.
+    source ("release build failed"), the fixture never fetching or booting;
+  * the pre-merge shape (Cargo 0.4.0 == CHANGELOG `## [0.4.0]`, an older
+    tag v0.3.0 exists, no v0.4.0) names exactly the tag pin and nothing
+    else — DIRECTION: "the gate's only red clause is the tag pin";
+  * running the gate on a tag-less fixture leaves the fixture's refs
+    untouched — the gate reads tag state only, never creates it (the
+    session never creates/moves/pushes tag state either; LESSONS: a
+    session-placed v0.4.0 squats OpenLoop's merge-time name).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -119,6 +126,49 @@ class Cpm09GateTest(unittest.TestCase):
             named = set(FAIL_LINE.findall(out.stdout))
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {"release build failed"}, out.stdout)
+
+    def test_pre_merge_shape_names_exactly_the_tag_pin(self):
+        # The real repo's shape until OpenLoop's release merge places
+        # v0.4.0: Cargo 0.4.0 == CHANGELOG `## [0.4.0]`, an older tag
+        # (v0.3.0) exists, no v0.4.0. The gate's only clause defect must
+        # be the tag pin (plus the fixture's own missing Rust source) —
+        # DIRECTION: the gate's only red clause is the tag pin, and it
+        # stays red by design; no other clause may fire in this state.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_OK, "v0.3.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "no tag v0.4.0",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_gate_creates_no_tag_state(self):
+        # LESSONS: never push a tag; a session-placed v0.4.0 squats the
+        # merge-time name and is reverted. The gate must read tag state
+        # only: running it on a tag-less fixture leaves that repo's refs
+        # untouched (no tag appears, no tag is moved).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_OK, None)
+            git = ["git", "-C", str(root)]
+            before = subprocess.run(git + ["tag", "-l"], capture_output=True,
+                                    text=True, check=True).stdout
+            self.assertEqual(before, "")
+            run_gate(root)
+            after = subprocess.run(git + ["tag", "-l"], capture_output=True,
+                                   text=True, check=True).stdout
+            self.assertEqual(after, "")
 
 
 if __name__ == "__main__":
