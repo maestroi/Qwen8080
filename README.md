@@ -40,8 +40,9 @@ cargo install --path i8080-cli
 i8080
 ```
 
-The workspace has no external crate dependencies, so both builds work offline
-(`Cargo.lock` pins the workspace).
+The workspace's only external crate is `crossterm` (terminal handling);
+`Cargo.lock` pins it, so the first build needs network access to fetch it and
+later builds are reproducible.
 
 ## Run
 
@@ -189,6 +190,16 @@ program to the image (`disk ls` lists `SQUARES.BBC` — BASIC adds the `.BBC`
 extension when none is given) and `LOAD "SQUARES"` reads it back, also after
 the next start. Without an image BASIC runs on a blank in-memory disk and a
 one line before the sign-on says saved programs are lost on exit.
+
+Headless, for checks without a terminal (same keys-file format as `boot`:
+one `<delay-ms> <text>` line per event, an empty text line is Enter) — it
+prints the console output and exits 0:
+
+```sh
+printf '100 10 PRINT 6*7\n100 \n100 RUN\n100 \n100 *BYE\n100 \n' > keys.txt
+./target/release/i8080 basic --headless --keys keys.txt             # ends with 42
+./target/release/i8080 basic --headless --keys keys.txt work.img    # with a disk
+```
 
 Licence and credit: BBC BASIC is (C) Copyright R.T.Russell 2025, written by
 R.T. Russell (the BBCZ80 repo, `bin/cpm/BBCBASIC.COM`), and is distributed

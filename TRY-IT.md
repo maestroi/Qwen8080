@@ -1,53 +1,48 @@
 # TRY-IT — check this goal yourself
 
 A guide for a person with no context: build `i8080`, then work through every
-outcome of GOAL.md's "Success looks like" — the Z80 goal, v0.3.0. Every
-command below was run against this repo on 2026-12-15 (release build,
-fixtures fetched from the URLs in REFERENCES.md); the quoted output is the
-real output, and each step names the evidence file under
-`.git/openloop-evidence/` it should match. Quoted sign-on lines say
-`i8080 0.3.0` — the version string comes from Cargo.toml; the rest is exact.
+outcome of GOAL.md's "Success looks like" — the Z80-software goal, v0.4.0
+(BBC BASIC, the 4 MB hard disk, HI-TECH C). Every command below was run
+against a fresh clone of this repo on 2026-12-16 (`git clone . $(mktemp -d)`,
+release build); the quoted output is the real output, and each step names the
+evidence file under `.git/openloop-evidence/` it should match. Quoted sign-on
+lines say `i8080 0.4.0` — the version string comes from Cargo.toml; the rest
+is exact.
 
 ## What to install or build
 
-- A stable Rust toolchain (rustup). From a checkout of this repo:
+- A stable Rust toolchain (rustup). From a fresh clone of the repo:
 
   ```sh
   cargo build --release -p i8080-cli
   ```
 
-  This builds `./target/release/i8080` and assembles the game
-  (`games/*.asm`) and the CP/M system tracks during the build. (Or install a
-  published binary — README "Option A"; the v0.3.0 GitHub Release carries the
-  `i8080-linux-x86_64` asset.)
-- The CPU test programs are NOT in the repo (GOAL Constraints). The check
-  scripts fetch them; to run the commands by hand, fetch into the gitignored
-  `fixtures/` dir yourself:
+  Real: `Compiling i8080-core v0.4.0 … Finished 'release' profile [optimized]
+  target(s) in 3.85s` — it builds `./target/release/i8080` and assembles the
+  game (`games/invaders.bin`, via build.rs). The only external crate is
+  `crossterm`; `Cargo.lock` pins it. (Or install a published binary — README
+  "Option A"; each GitHub Release carries the `i8080-linux-x86_64` asset.)
+- `./target/release/i8080 --help` prints the usage block and exits 0.
+- The test programs are NOT in the repo (GOAL Constraints; `fixtures/` is
+  gitignored) — fetch them into the clone yourself:
 
   ```sh
   mkdir -p fixtures
-  curl -fsSL -o fixtures/TST8080.COM https://altairclone.com/downloads/cpu_tests/TST8080.COM
-  curl -fsSL -o fixtures/TST8080.ASM https://altairclone.com/downloads/cpu_tests/TST8080.ASM
-  curl -fsSL -o fixtures/8080EXM.COM https://altairclone.com/downloads/cpu_tests/8080EXM.COM
-  curl -fsSL -o fixtures/ZEXDOC.COM https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexdoc.com
-  curl -fsSL -o fixtures/ZEXALL.COM https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexall.com
-  # DUMP.ASM/DUMP.COM from the Digital Research source zip (http only — the
-  # site's certificate is expired; DIRECTION.md ruling):
-  curl -fsSL -o fixtures/cpm2-plm.zip http://www.cpm.z80.de/download/cpm2-plm.zip
-  unzip -q -o fixtures/cpm2-plm.zip -d fixtures/cpm2-plm
+  base=https://altairclone.com/downloads/cpu_tests
+  for f in TST8080.COM TST8080.ASM 8080EXM.COM; do curl -fsSL -o "fixtures/$f" "$base/$f"; done
+  for f in zexdoc zexall; do curl -fsSL -o "fixtures/${f^^}.COM" "https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/$f.com"; done
   ```
 
-- Shortcut: `./checks/z01.sh` … `./checks/z08.sh` run this goal's commands
-  and print `zNN: PASS` (evidence: `.git/openloop-evidence/z01.txt` …
-  `z08.txt`); `./checks/cpm01.sh` … `cpm09.sh` cover the 8080/CP-M
-  regression steps below (`cpmNN: PASS`).
+  (The HI-TECH C compiler files come from their own URL, fetched in step 6.)
+- Shortcut: `./checks/sw02.sh` … `./checks/sw07.sh` run this goal's commands
+  and print `swNN: PASS` (evidence: `.git/openloop-evidence/swNN.txt`);
+  `./checks/sw01.sh` is verify + cpm01–09 verbatim.
 
-## Step 1 — nothing that works today breaks (outcome 1)
+## Step 1 — outcome 1: nothing that works today breaks
 
-1. `./verify.sh` — the repo gate (fmt, build, clippy, all tests).
-   See the last line: `verify: OK`.
-2. The two 8080 verdicts under the default CPU (evidence:
-   `.git/openloop-evidence/z02.txt`):
+1. `./verify.sh` — the repo gate (fmt, build, clippy, all tests). See the
+   last line: `verify: OK` (my fresh-clone run: rc 0).
+2. The 8080 verdicts under the default CPU:
 
    ```sh
    ./target/release/i8080 cpm fixtures/TST8080.COM   # ends:  CPU IS OPERATIONAL
@@ -55,127 +50,166 @@ real output, and each step names the evidence file under
    ```
 
    TST8080 prints `MICROCOSM ASSOCIATES 8080/8085 CPU DIAGNOSTIC` …
-   ` CPU IS OPERATIONAL`; 8080EXM prints a `  PASS! crc is:` line per group
-   and ends `Tests complete`.
+   `VERSION 1.0  (C) 1980` … ` CPU IS OPERATIONAL`; 8080EXM prints 25
+   `  PASS! crc is:` lines and ends `Tests complete` (release build — seconds,
+   it is ~2.9 billion instructions).
 3. The assembler still reproduces the reference byte for byte:
-   `./target/release/i8080 asm fixtures/TST8080.ASM -o /tmp/opencode/tst.bin`
-   then `cmp -n $(stat -c %s /tmp/opencode/tst.bin) /tmp/opencode/tst.bin
-   fixtures/TST8080.COM` — silent (1478 bytes, identical over the output
-   length). Evidence: `z02.txt`.
-4. The game still opens: bare `./target/release/i8080` in a terminal shows
-   the game list — matches
-   `.git/openloop-evidence/ux/M15-1214-2209-Release-play-a-fresh-tester/01-noargs-list.txt`
-   (`SPACE INVADERS — game list`, `↑/↓ choose   Enter play   Esc or q quit`).
-   Enter plays `invaders.bin`; `q`/Esc returns to the shell.
-
-## Step 2 — ZEXDOC on the Z80 quick runner (outcome 2)
-
-5. `./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM` — prints the
-   banner `Z80 instruction exerciser`, then all 67 test lines ending `  OK`,
-   then `Tests complete`; no line shows `ERROR **** crc expected:` (about
-   40 s). Evidence: `.git/openloop-evidence/z03.txt` — its tail ends
-   `ld (<bc,de>),a................  OK` … `Tests complete`.
-
-## Step 3 — ZEXALL on the Z80 quick runner (outcome 3)
-
-6. `./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM` — the same
-   screen: banner, all 67 lines `  OK`, then `Tests complete` (ZEXALL checks
-   all eight flag bits, mask FFh). Evidence: `z04.txt`.
-
-## Step 4 — from the real prompt (outcome 4)
-
-7. Make a disk and put both exercisers on it — both silent, exit 0:
+   `./target/release/i8080 asm fixtures/TST8080.ASM -o out.bin` — silent,
+   exit 0 — then `cmp -n $(stat -c %s out.bin) out.bin fixtures/TST8080.COM`
+   — silent (1478 bytes, identical over the output length).
+4. The Z80 exercisers on the quick runner (each under a minute):
 
    ```sh
-   ./target/release/i8080 mkdisk --force /tmp/opencode/z.img
-   ./target/release/i8080 disk put /tmp/opencode/z.img fixtures/ZEXDOC.COM fixtures/ZEXALL.COM
-   ./target/release/i8080 disk ls /tmp/opencode/z.img
+   ./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM
+   ./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM
    ```
 
-   The `disk ls` lists `ZEXDOC.COM` and `ZEXALL.COM` beside the system
-   tracks. Evidence: `z07.txt` (the same mkdisk/put lines).
-8. Interactive boot in a terminal: `./target/release/i8080 boot --cpu z80
-   /tmp/opencode/z.img` — row 1 is the sign-on `64K CP/M 2.2 i8080 0.3.0`
-   (evidence `.../02-boot-prompt.txt`), then `A>`. Type `ZEXDOC` + Enter:
-   the same screen as step 5 — banner, 67 `  OK` lines, `Tests complete` —
-   and it returns to a bare `A>` (evidence `.../03-zexdoc-done.txt`);
-   `ZEXALL` the same (`.../04-zexall-done.txt`). CP/M itself (8080 code)
-   runs unchanged on the Z80: on a stock system disk `DIR` lists
-   `A: PIP      COM : ED       COM : ASM      COM : LOAD     COM` … and
-   `TYPE ZZZ.NNN` prints `NO FILE` (evidence `cpm04.txt`).
+   Each prints the banner `Z80 instruction exerciser`, then 67 dot-padded
+   `  OK` lines, then `Tests complete` (my run: 67 each, rc 0).
+5. The game still opens: bare `./target/release/i8080` in a terminal shows
+   the game list — matches
+   `.git/openloop-evidence/ux/M15-1214-2209-Release-play-a-fresh-tester/01-noargs-list.txt`
+   (`SPACE INVADERS — game list`, `↑/↓ choose   Enter play   Esc or q quit`,
+   `invaders.bin   SPACE INVADERS`). Enter plays it; Esc or q quits.
 
-## Step 5 — the 8080 stays an 8080 (outcome 5)
+## Step 2 — outcome 2: BBC BASIC at once
 
-9. `./target/release/i8080 cpm fixtures/ZEXDOC.COM` — without `--cpu z80`
-   the 8080 cannot run ZEXDOC: the screen garbles right after the banner
-   and never reaches all 67 `OK` lines and `Tests complete` (the gate judges
-   the partial output by that rule — completing would mean the "8080"
-   stopped being an 8080). Evidence: `z06.txt`.
+6. `./target/release/i8080 basic` — first line the lost-saves warning
+   `i8080: basic: no disk image — programs you SAVE are lost on exit`, then
+   the sign-on `BBC BASIC (Z80) Version 5.00` and
+   `(C) Copyright R.T.Russell 2025`, then the `>` prompt. Type the numbered
+   lines and run them:
 
-## Step 6 — headless proof, no terminal (outcome 6)
+   ```
+   10 FOR I=1 TO 3
+   20 PRINT I*I
+   30 NEXT
+   RUN
+   ```
 
-10. Script the same flow with a keys file (one line per key event: delay in
-    ms, a space, the text; an empty text line is Enter):
+   Three lines ending in `1`, `4` and `9` (right-aligned: `         1` …);
+   `LIST` shows the three lines; `*BYE` (the OSCLI exit — a bare `BYE`
+   answers "Mistake") returns to CP/M on a clean `A>`; `Ctrl-]` quits from
+   anywhere. Real-terminal evidence:
+   `.git/openloop-evidence/ux/M7-1216-0038-The-C-machine-like-a/05-basic-signon.txt`,
+   `06-basic-run.txt`, `07-basic-list.txt`.
+7. Headless form (no terminal), real output, exit 0:
+
+   ```sh
+   printf '100 10 FOR I=1 TO 3\n100 \n100 20 PRINT I*I\n100 \n100 30 NEXT\n100 \n100 RUN\n100 \n100 LIST\n100 \n100 *BYE\n100 \n' > k.txt
+   ./target/release/i8080 basic --headless --keys k.txt
+   ```
+
+   prints the warning, the sign-on, the `>`-echoed lines, the three result
+   lines `         1` / `         4` / `         9`, the LIST
+   (`   10 FOR I=1 TO 3` …), `>*BYE` and a final `A>`. Evidence: `sw02.txt`.
+
+## Step 3 — outcome 3: a saved program survives
+
+8. `./target/release/i8080 mkdisk work.img` (rc 0), then
+   `./target/release/i8080 basic work.img`: type the program, `SAVE "SQUARES"`,
+   `*BYE`. Start `./target/release/i8080 basic work.img` again,
+   `LOAD "SQUARES"`, `RUN` — the same three lines. Headless, real output:
+
+   ```sh
+   printf '100 10 FOR I=1 TO 3\n100 \n100 20 PRINT I*I\n100 \n100 30 NEXT\n100 \n100 SAVE "SQUARES"\n100 \n100 *BYE\n100 \n' > ks.txt
+   ./target/release/i8080 basic --headless --keys ks.txt work.img
+   ./target/release/i8080 disk ls work.img
+   printf '100 LOAD "SQUARES"\n100 \n100 RUN\n100 \n100 *BYE\n100 \n' > kl.txt
+   ./target/release/i8080 basic --headless --keys kl.txt work.img
+   ```
+
+   `disk ls` lists `SQUARES.BBC` beside the nine DRI tools (BASIC adds the
+   `.BBC` extension when none is given); the reload `RUN` prints `1`/`4`/`9`
+   again, rc 0 each. Evidence: `sw03.txt`.
+
+## Step 4 — outcome 4: the 4 MB hard disk
+
+9. `./target/release/i8080 mkdisk --hd hd.img` — rc 0, and
+   `stat -c %s hd.img` prints `4177920` (z80pack-hd: 128-byte sectors × 128 ×
+   255 tracks).
+10. `./target/release/i8080 boot --cpu z80 hd.img` — the one-line sign-on
+    `64K CP/M 2.2 i8080 0.4.0` (the emulator loads CP/M itself; the disk has
+    no system tracks), then `A>`; `DIR` lists the Digital Research tools
+    (`A: PIP      COM : ED       COM : ASM      COM : LOAD     COM` …);
+    `STAT` prints `A: R/W, Space: 4004k`. Headless, real output, exit 0:
 
     ```sh
-    printf '100 DIR\n100 \n100 TYPE ZZZ.NNN\n100 \n100 ZEXDOC\n100 \n' > /tmp/opencode/k.txt
-    ./target/release/i8080 boot --cpu z80 --headless --keys /tmp/opencode/k.txt --until 'A>' /tmp/opencode/z.img
+    printf '100 DIR\n100 \n100 STAT\n100 \n100 ^]\n' > kh.txt
+    ./target/release/i8080 boot --cpu z80 --headless --keys kh.txt hd.img
     ```
 
-    It prints the console output with no terminal: the sign-on `64K CP/M
-    2.2 i8080 0.3.0`, then `A>`, the `DIR` listing, `NO FILE`, then the
-    ZEXDOC screen ending `Tests complete` and a final bare `A>` — the
-    `--until 'A>'` match counts only output after the last key event, so
-    reaching it proves the return to the prompt. Evidence: `z07.txt` (runs
-    ZEXDOC and ZEXALL this way; each rc 0, banner + 67 `  OK` +
-    `Tests complete` + `A>`).
+    Evidence: `sw04.txt`; the real-terminal DIR screen is
+    `.git/openloop-evidence/ux/M7-1216-0046-re-check-grep-q-EXEC/02-after-DIR.txt`.
+11. cpmtools reads it too: `cpmls -f z80pack-hd hd.img` lists the same files
+    as `./target/release/i8080 disk ls hd.img` (my run: normalized diff
+    clean over the nine tools).
 
-## Step 7 — CP/M's own tools still work (outcome 1, existing checks)
+## Step 5 — outcome 5: HI-TECH C builds and runs a program
 
-11. Put the DRI source (`DUMP.ASM` from the cpm2-plm zip) on a disk and
-    work it at the prompt:
+12. Fetch the compiler from its source URL (README "HI-TECH C" — the files
+    are never committed) and put everything, `$EXEC.COM` included (without
+    it `C HELLO.C` ends at `Can't execute $EXEC` + `HELLO?`):
 
     ```sh
-    (cd fixtures/cpm2-plm && ../../target/release/i8080 disk put /tmp/opencode/cpm.img DUMP.ASM)
-    printf '100 ASM DUMP\n100 \n100 LOAD DUMP\n100 \n100 DUMP DUMP.COM\n100 \n' > /tmp/opencode/k.txt
-    ./target/release/i8080 boot --headless --keys /tmp/opencode/k.txt --until 'A>' /tmp/opencode/cpm.img
+    curl -fsSL -o /tmp/hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
+    tar -xzf /tmp/hitech.tar.gz && cp HI-TECH-Z80-C-master/dist/* . && mv C309-22.COM C.COM
+    printf 'main() { printf("hello, world\\n"); }\n' > HELLO.C
+    ./target/release/i8080 disk put hd.img C.COM CPP.COM P1.COM CGEN.COM OPTIM.COM ZAS.COM LINQ.COM '$EXEC.COM' CRTCPM.OBJ LIBC.LIB *.H HELLO.C
     ```
 
-    You should see `END OF ASSEMBLY` after `ASM DUMP`, `RECORDS WRITTEN 03`
-    after `LOAD DUMP`, hex lines like `0000 21 00 00 39 22 15 02 31 57 02
-    ...` after `DUMP DUMP.COM`; `disk get` extracts the file back to the
-    host unchanged. Evidence: `cpm06.txt`; `./checks/cpm06.sh` →
-    `cpm06: PASS`.
-
-## Step 8 — what you write to a disk stays (outcome 1, existing checks)
-
-12. Write a file with CP/M's own ED and read it back after a reboot:
+    All silent, exit 0 (my run: the full dist + HELLO.C in one put).
+13. `./target/release/i8080 boot --cpu z80 hd.img`, at `A>` type
+    `C HELLO.C`: the sign-on `Hi-Tech Z80 C Compiler (CP/M-80) V3.09-22` and
+    `Copyright (C) 1984-87 HI-TECH SOFTWARE` scroll by, then `A>` again;
+    wait for the compile to finish, then type `HELLO` → `hello, world`.
+    (Keys typed while the compiler runs lose their first character — a known
+    console gap, filed later; my real-terminal run paused after the banner:
+    evidence `.../03-compiling.txt`, `04-after-C.txt`, `06-hello.txt`.)
+    Headless, real output, exit 0:
 
     ```sh
-    printf '100 ED NOTE.TXT\n100 \n100 I\n100 \n100 written under ED, survives reboot\n100 \n100 ^Z\n100 \n100 E\n100 \n' > /tmp/opencode/k.txt
-    ./target/release/i8080 boot --headless --keys /tmp/opencode/k.txt /tmp/opencode/cpm.img
-    printf '100 TYPE NOTE.TXT\n100 \n' > /tmp/opencode/k.txt
-    ./target/release/i8080 boot --headless --keys /tmp/opencode/k.txt /tmp/opencode/cpm.img
+    printf '100 C HELLO.C\n100 \n100 HELLO\n100 \n' > kc.txt
+    ./target/release/i8080 boot --cpu z80 --headless --keys kc.txt --until 'A>' hd.img
     ```
 
-    The second boot prints `WRITTEN UNDER ED, SURVIVES REBOOT` (uppercased
-    because the ED command was upper-case `I`), and `disk get` returns the
-    same text on the host. Evidence: `cpm07.txt`; `./checks/cpm07.sh` →
-    `cpm07: PASS`.
+    → banner V3.09-22 + HI-TECH SOFTWARE + `hello, world`, ending at `A>`
+    (the `--until` match counts only output after the keys are exhausted).
+    Evidence: `sw05.txt`.
+14. The 8080 stays an 8080: `./target/release/i8080 disk get hd.img
+    HELLO.COM` (13,029 bytes, my run), then `./target/release/i8080 cpm
+    HELLO.COM` — no `--cpu z80` — prints `This CP/M program requires a Z80
+    CPU.` instead (rc 0). Evidence: `sw05.txt`.
 
-## Step 9 — work at `A>` in your terminal, and how to quit
+## Step 6 — outcome 6: headless proofs, and errors are one line
 
-13. Type CP/M commands exactly as on the real system; Ctrl-C at the start of
-    a line warm-boots CP/M back to a fresh `A>` (evidence `cpm04.txt`).
-14. **Quit: press Ctrl-]** (from anywhere, including mid-program). The
-    emulator leaves the terminal exactly as it was — cursor visible, echo
-    on, prompt on a clean line; then `echo ok` prints `ok` (the stty
-    before/after comparison in `cpm04.txt`).
+15. The headless forms above ARE outcome 6: `i8080 basic --headless --keys
+    keys.txt [work.img]` and `i8080 boot --cpu z80 --headless --keys
+    keys.txt work.img` print the console output with no terminal and exit 0
+    (steps 7, 8, 10 and 13 ran exactly these). A missing or invalid file
+    anywhere gives exactly one error line and exit code 1, never a panic —
+    real examples (my run, each rc 1):
 
-That is the whole goal: build and prove the 8080 side (1–4), run ZEXDOC and
-ZEXALL on the Z80 core in the quick runner (5–6), from the real `A>` prompt
-(7–8), keep the 8080 an 8080 (9), prove it all headless (10), keep CP/M's
-tools and the disk working (11–12), and quit with Ctrl-] leaving the
-terminal clean (13–14).
+    ```
+    i8080: disk get: NOPE.COM: not in the image
+    i8080: boot: missing.img: cannot read: No such file or directory (os error 2)
+    i8080: cpm: README.md: not a .COM program (wrong file extension)
+    ```
+
+    Evidence: `sw06.txt`.
+
+## How to quit
+
+16. **Ctrl-]** from anywhere — including mid-program (the game, the compile,
+    BBC BASIC's `>`). The emulator leaves the terminal exactly as it was —
+    cursor visible, echo on, prompt on a clean line; then `echo ok` prints
+    `ok`. In BBC BASIC, `*BYE` returns to CP/M first; quit with `Ctrl-]`
+    from the `A>` prompt. In the game list, Esc or q returns to the shell.
+
+That is the whole goal: prove the 8080 side still works (1–5), run BBC BASIC
+and keep a program on a disk (6–8), boot and read the 4 MB hard disk (9–11),
+compile and run C with HI-TECH and watch the 8080 refuse it (12–14), prove it
+all headless with one-line errors (15), and quit with Ctrl-] leaving the
+terminal clean (16).
 
 Quit with Ctrl-] from anywhere — the terminal comes back exactly as you left it.
