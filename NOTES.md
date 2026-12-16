@@ -1,5 +1,29 @@
 # Notes (older entries: NOTES-archive.md)
 
+## DONE claim — fresh battery + run-artifact removal 2026-12-16 20:55
+- Removed the run artifacts committed by mistake in 704b001 (`hd.img`, `work.img`,
+  `k.txt`, `kh.txt`, `ks.txt` at the repo root — GOAL constraint: never commit disk
+  images made by a run or other binaries; verified nothing references them: sw03 uses
+  an mktemp image, the cpm09.sh/test_cpm09.py `work.img`/`hd.img` mentions are ci.yml
+  fixture strings) and added `/*.img` + `/*.txt` to .gitignore (commit 2ef22db). No
+  product surface touched.
+- Fresh battery this session (post-removal tree): `./verify.sh` → `verify: OK`;
+  sw01 → cpm01–cpm08 PASS, cpm09 → rc 1 exactly `cpm09: FAIL: no tag v0.4.0`
+  (merge-side tag pin, by design; the DONE gate runs it with a temporary local tag);
+  sw02–sw07 all PASS (evidence `.git/openloop-evidence/sw0*.txt` rewritten 20:53:
+  sign-on + 1/4/9 + LIST + `*BYE` ends the session with no `A>`; SAVE/LOAD across
+  restart → `SQUARES.BBC`; 4,177,920-byte HD boot → `A>` + DIR/STAT 4004k + wrong-size
+  one-line errors; `Hi-Tech Z80 C Compiler (CP/M-80) V3.09-22` + `hello, world` + the
+  8080 refusal; headless battery + one-line errors); `t4-repro` rc 0 (bare `T4SHELL`);
+  `basic-exit-play` rc 0 `play: 6 steps passed` — the CHECKS.md retirement of the
+  pre-T4 probe holds (its superseding check passes, re-confirmed).
+- The probe is no longer in the loop's check store (`.git/openloop-checks`, rebuilt by
+  the new binary rev dfa24c5 at 20:39 — it carries `basic-exit-play`, not the retired
+  probe), so the next DONE gate should not re-run it; per DIRECTION's Watch, a red there
+  would be loop-side retirement parsing, not product work. DONE claimed on the fresh
+  evidence above; earlier goals' greens stand per the fresh-evidence ruling (the diff
+  since the 19:52–20:39 full gate run is docs-only + the artifact removal).
+
 ## T4 fix — session re-confirmation (no code change needed) 2026-12-16
 - The loop re-filed `fix: (T4)` but the fix already stood committed (a8a544d, QA-pass e77aee7): verbatim tmux probe re-run this session on HEAD a6c19ba → `CHECK-RC=0`, capture `>*BYE` → bash prompt → `echo T4SHELL` → bare `T4SHELL` (zero `A>`, no `ECHO?`); `./verify.sh` → `verify: OK`; t4_bye 2/2, basic_m2 1/1, help_basic_exit 3/3, cpm04_boot 4/4 (boot's ^C warm boot still reaches a second `A>`); `./checks/sw02.sh` → `sw02: PASS`. MILESTONE-MET re-written with this run's output; tree was clean before and after — no source/test surface touched, so the prior QA's battery stands (fresh-evidence ruling).
 - [qa] QA-PASS 2026-12-16 (T4 re-confirmation increment 60b35db, docs-only over the QA-passed fix a8a544d; fresh eyes, all re-run) | - Verbatim tmux probe (task check, `*BYE` one key at a time ~0.4 s): PROBE-RC=0; capture `>*BYE` → bash prompt → `echo T4SHELL` → bare `T4SHELL`, 0× `A>`, 0× `ECHO?` — behaviour changed vs the pre-fix red (`A>echo T4SHELL`/`ECHO?`/`A>`, rc 1 at lead run 27); goal met, not just tests. | - `./verify.sh` → `verify: OK`; `./checks/sw02..sw07.sh` → sw02–sw07 all PASS; cargo: t4_bye 2 passed, basic_m2 1 passed, help_basic_exit 3 passed, cpm04_boot 4 passed (boot's ^C warm boot still reaches a second `A>`); sw01 = verify + cpm01–09 per the fifth-run ruling (cpm09 tag-pin red by design). | - Real terminal (openloop play, screens inspected): M2 19/19 — sign-on + no-image warning, old text gone, typed program one key at a time, RUN→1/4/9, LIST three lines, `*BYE`→bare `T4SHELL`, ended rc 0; Ctrl-] 4/4 rc 0; boot ^C 8/8 — second `A>` after `A>^C`, DIR still answers; M3 pair 14/14 + 11/11 — SAVE/LOAD "SQUARES" across `*BYE` restart on a /tmp copy, RUN→1/4/9, `disk ls` → SQUARES.BBC; help line reads "*BYE leaves the emulator back at your shell (Ctrl-] quits from anywhere)". | - ACCEPTANCE: M1 (verify OK), M2/M3/M6 met by the real output above; M4/M5 surfaces untouched by this diff (sw04/sw05 PASS re-run); M7 unaffected (no CI/release surface in this docs-only commit). Bookkeeping only (not a reject): commit/MILESTONE-MET say "on HEAD a6c19ba" — the re-confirmation commit is 60b35db, its parent; tree clean before and after.

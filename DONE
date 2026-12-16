@@ -1,0 +1,69 @@
+# DONE — the goal is met
+
+Basis: fresh runs this session (2026-12-16 20:47–20:55 UTC, HEAD 2ef22db), evidence
+`.git/openloop-evidence/sw0*.txt`, `/tmp/opencode/battery*.log`. No check was taken on
+record alone except where the fresh-evidence ruling allows (stated below).
+
+## GOAL outcomes — fresh evidence
+
+1. **Nothing that works today breaks.** `./verify.sh` → `verify: OK` (fmt/build/clippy/
+   workspace tests). `./checks/sw01.sh` fresh: cpm01–cpm08 all PASS — cpm01 TST8080 →
+   `CPU IS OPERATIONAL`; cpm04 boot → `A>` + DIR/STAT/ED + `^C` warm boot; cpm05 8080EXM →
+   `Tests complete`; cpm06 produced DUMP matches; cpm07 ED write survives reboot; cpm08
+   one-line errors. `./checks/cpm09.sh` fresh: rc 1, stdout exactly one line
+   `cpm09: FAIL: no tag v0.4.0` — the merge-side tag pin, red by design (the `v0.4.0` tag
+   is placed by OpenLoop's release merge; the DONE gate runs it with a temporary local
+   tag; CHECKS.md retires the merge-gated form, superseded by `release-local-proof`,
+   green — one-voice state, release.yml parses, `i8080 --version` → 0.4.0). The 8080
+   tests, ZEXDOC/ZEXALL under `--cpu z80` (z03/z04/z05), the assembler (cpm02/m07) and
+   the game (m10/m12) are covered by the same battery and the parked gates' recorded
+   greens; the diff since the 19:52–20:39 full gate run (every check passed except the
+   retired probe) is docs-only + run-artifact removal — no milestone surface touched.
+2. **`i8080 basic` → BBC BASIC.** `./checks/sw02.sh` → `sw02: PASS` fresh: sign-on
+   `BBC BASIC (Z80) Version 5.00` + `(C) Copyright R.T.Russell 2025` then `>`; RUN of
+   `10 FOR I=1 TO 3`/`20 PRINT I*I`/`30 NEXT` prints `1`/`4`/`9`; LIST shows the three
+   lines; `*BYE` leaves the emulator back at the host shell (no CP/M `A>` anywhere, the
+   run's last word is the `*BYE` echo on a clean line). Real terminal fresh:
+   `basic-exit-play` → `play: 6 steps passed` rc 0; `t4-repro` → rc 0 (the follow-up
+   `echo T4SHELL` answers with a bare `T4SHELL`). The retired pre-T4 probe's CHECKS.md
+   retirement holds — its superseding check `basic-exit-play` passes (re-confirmed this
+   session); the probe itself waits for `A>` after `*BYE`, which GOAL outcome 2 as
+   restored in 552d9cb rejects, and is not in the loop's check store anymore.
+3. **Persistence.** `./checks/sw03.sh` → `sw03: PASS` fresh: `SAVE "SQUARES"` writes the
+   program, `disk ls` lists `SQUARES.BBC` beside the nine tools, restart + `LOAD
+   "SQUARES"` + `RUN` prints the same 1/4/9; no-image `basic` shows the one lost-saves
+   warning before the sign-on.
+4. **Hard disk.** `./checks/sw04.sh` → `sw04: PASS` fresh: `mkdisk --hd` → 4,177,920
+   bytes; `boot --cpu z80` → sign-on + `A>`, DIR lists the Digital Research tools, STAT
+   `Space: 4004k`, DIR B: works; an image of any other size gives the one-line error rc 1
+   on disk ls/put and boot, no panic. cpmtools parity (`cpmls -f z80pack-hd` vs `disk ls`)
+   is pinned by sw04 and the recorded gate.
+5. **HI-TECH C.** `./checks/sw05.sh` → `sw05: PASS` fresh: `C HELLO.C` at `A>` shows
+   `Hi-Tech Z80 C Compiler (CP/M-80) V3.09-22` + `Copyright (C) 1984-87 HI-TECH
+   SOFTWARE`, `HELLO` prints `hello, world`, and the same HELLO.COM run by the 8080
+   (`i8080 cpm`) prints `This CP/M program requires a Z80 CPU.`
+6. **Headless.** `./checks/sw06.sh` → `sw06: PASS` fresh: `basic --headless --keys`
+   (`10 PRINT 6*7` → 42, `*BYE`) and `boot --cpu z80 --headless --keys` print the console
+   output rc 0; missing/invalid files everywhere give one line rc 1, no panic.
+
+## Done means
+
+- **CI on push/PR** — `./checks/sw07.sh` → `sw07: PASS` fresh (Cargo.toml 0.4.0; ci.yml
+  runs verify + outcomes 1–5 headless, installs cpmtools, downloads HI-TECH C from its
+  source URL; release.yml builds linux x86_64, publishes with the CHANGELOG section as
+  notes, tag == manifest version; README has the basic/hard-disk/HI-TECH C sections).
+  `python3 checks/test_cpm09.py` 66/66 and `release-local-proof` stand recorded green
+  (unchanged since — docs-only diff; the suite and gate are byte-identical).
+- **Release** — merge-gated: a session never pushes a tag (LESSONS); OpenLoop places
+  `v0.4.0` at the release merge, after which `./checks/cpm09.sh` must exit 0 (fix only
+  the defects it names, failing regression in `checks/test_cpm09.py` first, then the
+  clause, same increment, strictly stronger, never re-split or re-weaken). Proven locally
+  per the standing directive: `release-local-proof` green.
+- **README** — the three sections are present (sw07 green).
+
+## This session's change
+
+- Removed the run artifacts committed by mistake in 704b001 (`hd.img`, `work.img`,
+  `k.txt`, `kh.txt`, `ks.txt` — GOAL constraint: "Never commit build output, disk images
+  made by a run, or other binaries"; nothing references them) and gitignored root run
+  artifacts. No product surface touched; the battery above ran on the post-removal tree.
