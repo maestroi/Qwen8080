@@ -72,6 +72,20 @@ grep -Eqi 'Backspace' "$REPO_DIR/README.md" || note "README key map has no Backs
 grep -Eqi 'Ctrl-\]|ctrl-\]' "$REPO_DIR/README.md" || note "README key map has no Ctrl-]"
 grep -Eqi 'disk (put|get)|disk put' "$REPO_DIR/README.md" || note "README has no file transfer"
 
+# GOAL Done means bullet 3: "README gains sections for `i8080 basic` (with
+# BBC BASIC's licence and credit) and for the hard disk and HI-TECH C (where
+# to download the compiler, not the files; a first program)" — the
+# mkdisk/boot/keymap/file-transfer greps above pin the disk content, never
+# these sections (a README without them passed every clause until now).
+grep -Eqi '^#+.*basic' "$REPO_DIR/README.md" || note "README has no i8080 basic section"
+grep -Eqi 'licen[cs]e' "$REPO_DIR/README.md" || note "README has no BBC BASIC licence"
+grep -Eqi 'credit' "$REPO_DIR/README.md" || note "README has no BBC BASIC credit"
+grep -Eqi '^#+.*hard disk' "$REPO_DIR/README.md" || note "README has no hard disk section"
+grep -Eqi 'hi-tech' "$REPO_DIR/README.md" || note "README has no HI-TECH C section"
+grep -Eqi 'https?://[^ >[:space:]]*hi-tech' "$REPO_DIR/README.md" \
+	|| note "README has no HI-TECH C download URL"
+grep -Eq 'HELLO' "$REPO_DIR/README.md" || note "README has no HI-TECH C first program"
+
 # The repo builds from a fresh clone (no untracked dependencies).
 fresh=/tmp/opencode/cpm09-fresh
 rm -rf "$fresh"

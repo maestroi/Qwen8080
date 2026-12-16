@@ -41,6 +41,10 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
     outcomes headless (no BBC BASIC / Z80 headless run) is named (GOAL
     Done means bullet 1: "runs outcomes 1-5 headless" — the gate's
     mkdisk/boot grep pins the fresh-image boot, not the outcome runs);
+  * a README with the disk/keymap/file-transfer content but none of GOAL
+    Done means bullet 3's sections — `i8080 basic` (with BBC BASIC's
+    licence and credit), the hard disk, HI-TECH C (download URL + first
+    program) — is named for EVERY missing half in one run;
   * a release.yml without the `v*` tag trigger is named (GOAL Done means
     bullet 2: "pushing a `v*` tag builds ..." — the linux/x86_64 and
     changelog greps alone never pinned the trigger).
@@ -58,7 +62,7 @@ REPO = Path(__file__).resolve().parent.parent
 GATE = REPO / "checks" / "cpm09.sh"
 FAIL_LINE = re.compile(r"^cpm09: FAIL: (.*)$", re.M)
 
-README_OK = """# Fixture
+README_BASE = """# Fixture
 mkdisk cpm.img
 boot cpm.img
 Ctrl-C quits
@@ -66,6 +70,24 @@ Backspace deletes
 Ctrl-] exits
 disk put
 """
+
+# GOAL Done means bullet 3's section halves, mirrored from the real README:
+# an `i8080 basic` section with BBC BASIC's licence and credit, the hard disk,
+# and HI-TECH C with its download URL and first program.
+README_BULLET3 = """## BBC BASIC (i8080 basic)
+licence and credit: R.T. Russell, zlib-style licence
+## The 4 MB hard disk
+## HI-TECH C
+download the compiler from <https://github.com/agn453/HI-TECH-Z80-C>
+A first program — HELLO.C prints hello, world
+"""
+
+README_OK = README_BASE + README_BULLET3
+
+# README_OK minus bullet 3 — a README with the disk/keymap/file-transfer
+# content but none of bullet 3's sections (the gate's mkdisk/boot/keymap/
+# file-transfer greps alone never pinned them).
+README_NO_BULLET3 = README_BASE
 
 CI_OK = """name: ci
 on:
@@ -448,6 +470,36 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "release.yml does not trigger on a v* tag",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_readme_without_done_means_bullet3_sections_is_named(self):
+        # GOAL Done means bullet 3: "README gains sections for `i8080 basic`
+        # (with BBC BASIC's licence and credit) and for the hard disk and
+        # HI-TECH C (where to download the compiler, not the files; a first
+        # program)" — a README with the disk/keymap/file-transfer content but
+        # none of those sections must be named for EVERY missing half in one
+        # run (collect-all); the gate's mkdisk/boot/keymap/file-transfer
+        # greps alone never pinned the basic/licence/credit, hard-disk,
+        # HI-TECH-section, download-URL and first-program halves.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_NO_BULLET3, CI_OK, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "README has no i8080 basic section",
+                "README has no BBC BASIC licence",
+                "README has no BBC BASIC credit",
+                "README has no hard disk section",
+                "README has no HI-TECH C section",
+                "README has no HI-TECH C download URL",
+                "README has no HI-TECH C first program",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
