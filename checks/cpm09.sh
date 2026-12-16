@@ -39,6 +39,13 @@ if [ -f "$ci" ]; then
 	for z in ZEXDOC ZEXALL; do
 		grep -A8 -E "$z" "$ci" | grep -q -- '--cpu z80' \
 			|| note "ci.yml does not run $z under --cpu z80"
+		# GOAL Done means bullet 1: "runs outcomes 1-5 headless" —
+		# outcome 1 names "ZEXDOC and ZEXALL under `--cpu z80`"; the
+		# window clause above pinned the CPU half, never the headless
+		# half (an interactive exerciser run passed). Same window,
+		# same OR-over-mentions shape — strictly stronger.
+		grep -A8 -E "$z" "$ci" | grep -q -- '--headless' \
+			|| note "ci.yml does not run $z headless under --cpu z80"
 	done
 	grep -Eq 'mkdisk|boot' "$ci" || note "ci.yml does not boot a fresh image headless"
 	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — the
@@ -162,8 +169,12 @@ if [ -f "$rel" ]; then
 	# GOAL Done means bullet 2: "... the tag matches the Cargo.toml
 	# version" — the one-voice clause pins the repo state at gate time,
 	# never that the workflow enforces the match at push time (a
-	# release.yml publishing any tag without checking passed).
-	grep -Eq 'Cargo\.toml' "$rel" \
+	# release.yml publishing any tag without checking passed). The bare
+	# `Cargo.toml` word grep never pinned the version-read half either
+	# (a comment mention passed); require `version` within 8 lines after
+	# a Cargo.toml mention (the match line included) — the manifest
+	# version read the check needs — strictly subsuming the bare grep.
+	grep -A8 -E 'Cargo\.toml' "$rel" | grep -Eq 'version' \
 		|| note "release.yml does not check the tag matches the Cargo.toml version"
 	# GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — the
 	# trigger had no clause (the linux/x86_64 and changelog greps alone

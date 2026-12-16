@@ -123,7 +123,16 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
     * a release.yml that never reads Cargo.toml (no tag-vs-manifest
       check) is named (GOAL Done means bullet 2: "the tag matches the
       Cargo.toml version" — the one-voice clause pins the repo state,
-      never that the workflow enforces the match at push time).
+      never that the workflow enforces the match at push time);
+    * a ci.yml that keeps the Z80 exerciser runs under `--cpu z80` but
+      never headless is named for BOTH programs (GOAL Done means bullet
+      1: "runs outcomes 1-5 headless", outcome 1 naming "ZEXDOC and
+      ZEXALL under `--cpu z80`" — the window clause pinned the CPU half,
+      never the headless half);
+    * a release.yml that mentions Cargo.toml in a comment but never reads
+      a version from it is named (GOAL Done means bullet 2: "the tag
+      matches the Cargo.toml version" — the bare word grep never pinned
+      the version-read half of the tag-vs-manifest check).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -394,6 +403,17 @@ CI_ZEX_NO_CPU = (CI_OK.replace(CI_ZEX_RUNS, "") +
                  "      - run: timeout 900 ./target/release/i8080 cpm "
                  "fixtures/ZEXALL.COM\n")
 
+# CI_OK's Z80 exerciser runs kept under `--cpu z80` but moved to the end
+# with no headless run in their window — GOAL Done means bullet 1: "runs
+# outcomes 1-5 headless", outcome 1 naming "ZEXDOC and ZEXALL under
+# `--cpu z80`"; the gate's window clause pinned the CPU half, never the
+# headless half (a ci.yml running the exercisers interactively passed).
+CI_ZEX_NO_HEADLESS = (CI_OK.replace(CI_ZEX_RUNS, "") +
+                      "      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 "
+                      "fixtures/ZEXDOC.COM\n"
+                      "      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 "
+                      "fixtures/ZEXALL.COM\n")
+
 # REL_OK whose notes step dumps the WHOLE CHANGELOG instead of extracting the
 # version's section — GOAL Done means bullet 2: "publishes a GitHub Release
 # with the CHANGELOG SECTION as notes"; the CHANGELOG.md-read and notes-file
@@ -408,6 +428,13 @@ REL_ALL_CHANGELOG = REL_OK.replace(
 # state at gate time, never that the workflow enforces the match at push time
 # (a release.yml publishing any tag without checking passed).
 REL_NO_TAG_MATCH = REL_OK.replace(TAG_MATCH_STEP, "")
+
+# REL_OK whose only Cargo.toml link is a comment — GOAL Done means bullet
+# 2: "the tag matches the Cargo.toml version"; the gate's bare `Cargo.toml`
+# word grep never pinned the version-read half (a workflow mentioning
+# Cargo.toml in a comment but never reading a version from it passed).
+REL_CARGO_MENTION_ONLY = REL_OK.replace(
+    TAG_MATCH_STEP, "      # bump Cargo.toml on each release\n")
 
 # REL_OK minus the build step — a release.yml that publishes with the
 # CHANGELOG notes but never builds the binary (GOAL Done means bullet 2:
@@ -696,6 +723,8 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not download the HI-TECH C files from their source URL",
                 "ci.yml does not run ZEXDOC under --cpu z80",
                 "ci.yml does not run ZEXALL under --cpu z80",
+                "ci.yml does not run ZEXDOC headless under --cpu z80",
+                "ci.yml does not run ZEXALL headless under --cpu z80",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -721,6 +750,8 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not run the hard disk and HI-TECH C outcomes "
                 "headless under --cpu z80",
                 "ci.yml does not run the fresh-image boot headless",
+                "ci.yml does not run ZEXDOC headless under --cpu z80",
+                "ci.yml does not run ZEXALL headless under --cpu z80",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -909,6 +940,8 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "ci.yml does not run ZEXDOC under --cpu z80",
                 "ci.yml does not run ZEXALL under --cpu z80",
+                "ci.yml does not run ZEXDOC headless under --cpu z80",
+                "ci.yml does not run ZEXALL headless under --cpu z80",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1162,6 +1195,8 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "ci.yml does not run ZEXDOC under --cpu z80",
                 "ci.yml does not run ZEXALL under --cpu z80",
+                "ci.yml does not run ZEXDOC headless under --cpu z80",
+                "ci.yml does not run ZEXALL headless under --cpu z80",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1201,6 +1236,51 @@ class Cpm09GateTest(unittest.TestCase):
                 root, "0.4.0",
                 "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
                 README_OK, CI_OK, REL_NO_TAG_MATCH, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not check the tag matches the Cargo.toml version",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_zex_runs_without_headless_is_named(self):
+        # GOAL Done means bullet 1: CI "... runs outcomes 1-5 headless" —
+        # outcome 1 names "ZEXDOC and ZEXALL under --cpu z80"; a ci.yml that
+        # keeps the exerciser runs under --cpu z80 but never headless must be
+        # named for BOTH programs; the gate's window clause pinned the CPU
+        # half, never the headless half (an interactive exerciser run passed).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_ZEX_NO_HEADLESS, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_ZEX_NO_HEADLESS, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run ZEXDOC headless under --cpu z80",
+                "ci.yml does not run ZEXALL headless under --cpu z80",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_cargo_mention_without_version_is_named(self):
+        # GOAL Done means bullet 2: "... the tag matches the Cargo.toml
+        # version" — a release.yml that mentions Cargo.toml in a comment but
+        # never reads a version from it must be named; the gate's bare word
+        # grep never pinned the version-read half of the tag-vs-manifest
+        # check (the comment-only mention passed it).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(REL_CARGO_MENTION_ONLY, REL_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_CARGO_MENTION_ONLY, "v0.4.0")
             out = run_gate(root)
             named = set(FAIL_LINE.findall(out.stdout))
             self.assertEqual(out.returncode, 1)
