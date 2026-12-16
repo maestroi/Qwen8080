@@ -2182,8 +2182,9 @@ impl Cpu {
 }
 
 /// CP/M BDOS bus: the 64K memory a .COM program runs in (loaded at 0100h),
-/// `CALL 5` with fn 2/9 printing into `out` (NUL is never recorded — the
-/// console is terminal-like), fn 0 or a jump to 0000h halting.
+/// `CALL 5` with fn 0/1/2/6/9/11/12/32 served (see [`run_cpm`]) — fn 2/6/9
+/// printing into `out` (NUL is never recorded — the console is terminal-like),
+/// fn 0 or a jump to 0000h halting.
 pub struct CpmBus {
     mem: Vec<u8>,
     /// Everything BDOS printed, in order.
@@ -2251,9 +2252,14 @@ impl Bus for CpmBus {
 
 /// Run a CP/M program on `bus` until it halts: start the CPU at CP/M's
 /// entry point 0100h, step, intercept `CALL 5` at pc 0005h — BDOS fn 0
-/// halts, fn 2 prints the character in E, fn 9 prints the `$`-terminated
-/// string at DE (a NUL prints nothing, like on a terminal) — then return to
-/// the address the CALL pushed. Returns the total cycles executed.
+/// halts, fn 1/11 answer "no console input" (the runner has none: A=0),
+/// fn 2 prints the character in E, fn 6 is direct console I/O (E=0FFh
+/// polls input — 0, nothing waiting; any other E prints that character,
+/// the CP/M 2.2 convention), fn 9 prints the `$`-terminated string at DE
+/// (a NUL prints nothing, like on a terminal), fn 12 returns the version
+/// word (HL=0022h, A=0x22 — CP/M 2.2 as the real BDOS returns it), fn 32
+/// returns the user number (A=0) — then return to the address the CALL
+/// pushed. Returns the total cycles executed.
 ///
 /// Counting convention (GOAL.md's exact counts come from the superzazu/8080
 /// reference, whose accounting this mirrors): every intercepted BDOS trap
@@ -2291,8 +2297,32 @@ pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64 {
                     bus.halted = true;
                     break;
                 }
+                1 => {
+                    // CPMRCON — read console. The `cpm` runner has no
+                    // console input at all (it is a batch runner, GOAL),
+                    // so the honest answer is "no character": A=0, the
+                    // EOF-like value a waiting reader can act on. (The
+                    // real BDOS blocks here; blocking with no console
+                    // would hang every reader.)
+                    cpu.a = 0;
+                }
                 2 => {
                     if cpu.e != 0 {
+                        emit(bus, cpu.e);
+                    }
+                }
+                6 => {
+                    // CPMDCIO — direct console I/O (cpm-bdos.html fn 6):
+                    // E=0FFh returns a character without echoing if one
+                    // is waiting, zero if none is available; any other E
+                    // value outputs the character in E ("values of E not
+                    // supported on a particular system will output the
+                    // character" — the CP/M 2.2 convention the HI-TECH C
+                    // library's CPMDCIO writer relies on). With no console
+                    // input the poll answer is 0.
+                    if cpu.e == 0xFF {
+                        cpu.a = 0;
+                    } else if cpu.e != 0 {
                         emit(bus, cpu.e);
                     }
                 }
@@ -2308,6 +2338,32 @@ pub fn run_cpm(cpu: &mut Cpu, bus: &mut CpmBus) -> u64 {
                         }
                         addr = addr.wrapping_add(1);
                     }
+                }
+                11 => {
+                    // CPMICON — interrogate console ready: zero, no
+                    // character is waiting (no console input, as fn 1).
+                    cpu.a = 0;
+                }
+                12 => {
+                    // CPMVERS — return version number: CP/M 2.2, version
+                    // 22h, as the real BDOS returns it (OS3BDOS's func12:
+                    // `mvi a,dvers / sta aret`, and goback's `lhld aret`
+                    // hands the word back in HL and A). The HI-TECH C
+                    // startup reads H/L here to tell MP/M (H=1) and
+                    // CP/M 3+ (L>=30h) from CP/M 2.2 — stale H/L sent it
+                    // down the wrong branch (T5).
+                    cpu.h = 0;
+                    cpu.l = 0x22;
+                    cpu.a = 0x22;
+                }
+                32 => {
+                    // F_USERNUM — get/set user number (cpm-bdos.html fn
+                    // 32): E=0FFh returns the current number in A. The
+                    // runner has no user concept and CP/M 2.2 boots at
+                    // user 0, so the answer is always 0. The HI-TECH C
+                    // exit path queries it; without an answer the run
+                    // never ends (T5).
+                    cpu.a = 0;
                 }
                 _ => {} // unsupported fn: ignored, like a no-op BDOS call
             }
