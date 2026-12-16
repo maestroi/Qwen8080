@@ -8,6 +8,8 @@
 # exit hid everything after the first red clause, so in the tag-pin red state
 # (`no tag v0.4.0`) the clauses after it never ran and "fix only the defects
 # it names" needed hand extraction. Each clause still gates PASS unchanged.
+# Probe hook: Z_REPO (lib.sh) redirects the gate at a fixture repo — the
+# defect-naming regression test checks/test_cpm09.py uses it.
 # Evidence: .git/openloop-evidence/cpm09.txt.
 set -u
 . "$(dirname "$0")/lib.sh"
