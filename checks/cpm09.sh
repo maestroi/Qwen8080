@@ -53,7 +53,13 @@ if [ -f "$ci" ]; then
 		printf '%s\n' "$ci_body" | grep -A8 -E "$z" | grep -q -- '--headless' \
 			|| note "ci.yml does not run $z headless under --cpu z80"
 	done
-	has 'mkdisk|boot' "$ci_body" || note "ci.yml does not boot a fresh image headless"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — the fresh-
+	# image MAKE half (outcome 4's `i8080 mkdisk --hd work.img`, outcome
+	# 1's 8" disk), split one grep per half (the cargo build|--release
+	# precedent): the disjunctive `mkdisk|boot` grep was satisfied by the
+	# boot alone. The boot half stays on the `boot.*--headless` grep below.
+	has 'mkdisk' "$ci_body" \
+		|| note "ci.yml does not make a fresh image (mkdisk)"
 	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — the fresh-
 	# image boot must itself run headless, on the stripped body.
 	has 'boot.*--headless' "$ci_body" \
@@ -114,6 +120,21 @@ if [ -f "$ci" ]; then
 		|| note "ci.yml does not prove the saved program survives (SQUARES.BBC)"
 	has 'disk ls' "$ci_body" \
 		|| note "ci.yml does not list the saved program with disk ls (outcome-3 parity)"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — the last
+	# three outcome halves: outcome 1 names "the assembler" (the real
+	# ci.yml's cpm-boot job runs `ASM HELLO`), outcome 4 names "`DIR` at
+	# `A>` lists the Digital Research tools, and `STAT` reports about 4 MB
+	# of space", and outcome 5 closes "The same HELLO.COM run by the 8080
+	# ... prints This CP/M program requires a Z80 CPU. instead". One grep
+	# per half on the stripped body, strictly stronger.
+	has 'ASM' "$ci_body" \
+		|| note "ci.yml does not run the assembler (GOAL outcome 1)"
+	has 'DIR' "$ci_body" \
+		|| note "ci.yml does not run DIR at A> (GOAL outcome 4)"
+	has 'STAT' "$ci_body" \
+		|| note "ci.yml does not run STAT for the ~4 MB space (GOAL outcome 4)"
+	has 'This CP/M program requires a Z80 CPU\.' "$ci_body" \
+		|| note "ci.yml does not run the 8080 half of GOAL outcome 5 (This CP/M program requires a Z80 CPU.)"
 fi
 
 # Versioning is one voice: Cargo.toml == CHANGELOG section == tag.

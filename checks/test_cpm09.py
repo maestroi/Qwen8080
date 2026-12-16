@@ -174,6 +174,13 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
       only in a comment names every defect in one run (six fixtures:
       CI_PROG_COMMENT, CI_ZEX_COMMENT, CI_BOOT_COMMENT,
       CI_BUILD_TEST_COMMENT, CI_HEADLESS_COMMENT, REL_ALL_COMMENT).
+    * the last GOAL Done-means bullet 1 gaps closed ("runs outcomes 1-5
+      headless"): a ci.yml that never runs outcome 1's assembler
+      (CI_NO_ASM), never runs outcome 4's DIR/STAT at A> (CI_NO_DIR_STAT),
+      never runs outcome 5's 8080 half — `This CP/M program requires a
+      Z80 CPU.` (CI_NO_8080_NEG) — and only boots a pre-made image without
+      `mkdisk` (CI_BOOT_ONLY, the `mkdisk|boot` disjunction split one grep
+      per half) is named for every missing half in one run.
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -224,6 +231,22 @@ CI_PERSIST_RUN = ("      - run: printf '100 SAVE \"SQUARES\"\\n100 LOAD \"SQUARE
                   "> fixtures/basic3.keys "
                   "&& i8080 disk ls fixtures/basic3.img | grep -qx SQUARES.BBC\n")
 
+# CI_OK's remaining GOAL outcome halves, mirroring the real ci.yml's run
+# lines: outcome 1's assembler (`ASM HELLO`), outcome 4's DIR/STAT at A>
+# (the tools listing and the ~4 MB space), and outcome 5's 8080 half
+# (`This CP/M program requires a Z80 CPU.`). Each kept free of the words the
+# other clauses grep (`boot`, `--headless`, `--cpu z80`, `basic --headless`,
+# `SAVE`/`LOAD`/`SQUARES`/`disk ls`, `mkdisk`, `C HELLO.C`) so the derived
+# fixtures' defect sets stay exactly as pinned.
+CI_ASM_RUN = "      - run: i8080 ASM HELLO\n"
+
+CI_DISK_TOOLS_RUN = ("      - run: printf '100 DIR\\n100 STAT\\n' "
+                     "> fixtures/hd4.keys\n")
+
+CI_8080_NEG_RUN = ("      - run: i8080 cpm fixtures/HELLO8080.COM "
+                   "> hello8080.log && grep -q 'This CP/M program requires "
+                   "a Z80 CPU.' hello8080.log\n")
+
 CI_OK = """name: ci
 on:
   push:
@@ -238,12 +261,36 @@ jobs:
       - run: cpmls -f z80pack-hd fixtures/hd4.img
       - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
       - run: printf '100 C HELLO.C' > fixtures/hd5.keys
+@@OUTCOME_REST@@
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM
       - run: mkdisk fixtures/cpm.img && boot cpm.img
       - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img
 @@PERSIST@@
-""".replace("@@PERSIST@@", CI_PERSIST_RUN)
+""".replace("@@OUTCOME_REST@@", CI_ASM_RUN + CI_DISK_TOOLS_RUN + CI_8080_NEG_RUN
+           ).replace("@@PERSIST@@", CI_PERSIST_RUN)
+
+# CI_OK minus the outcome 1 assembler run — a ci.yml that runs every other
+# outcome but never the assembler (GOAL outcome 1 names "the assembler"; the
+# real ci.yml's cpm-boot job runs `ASM HELLO`).
+CI_NO_ASM = CI_OK.replace(CI_ASM_RUN, "")
+
+# CI_OK's DIR/STAT run removed — a ci.yml that never runs DIR at A> or STAT
+# for the ~4 MB space (GOAL outcome 4 names both).
+CI_NO_DIR_STAT = CI_OK.replace(CI_DISK_TOOLS_RUN, "")
+
+# CI_OK's 8080 negative run removed — a ci.yml that compiles HELLO.C but
+# never runs it by the 8080 (GOAL outcome 5: "The same HELLO.COM run by the
+# 8080 ... prints This CP/M program requires a Z80 CPU. instead").
+CI_NO_8080_NEG = CI_OK.replace(CI_8080_NEG_RUN, "")
+
+# CI_OK's fresh-image line reduced to `boot cpm.img` alone — a ci.yml that
+# never MAKES an image (GOAL outcome 4: `i8080 mkdisk --hd work.img`; the
+# gate's disjunctive `mkdisk|boot` grep was satisfied by the boot alone,
+# the cargo build|--release split precedent).
+CI_BOOT_ONLY = CI_OK.replace(
+    "      - run: mkdisk fixtures/cpm.img && boot cpm.img\n",
+    "      - run: boot cpm.img\n")
 
 # CI_OK's GOAL outcome-3 run removed — a ci.yml that runs every other outcome
 # headless but never SAVEs/LOADs the saved program on a disk image and never
@@ -966,6 +1013,12 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not prove the saved program survives (SQUARES.BBC)",
                 "ci.yml does not list the saved program with disk ls "
                 "(outcome-3 parity)",
+                "ci.yml does not run the assembler (GOAL outcome 1)",
+                "ci.yml does not run DIR at A> (GOAL outcome 4)",
+                "ci.yml does not run STAT for the ~4 MB space "
+                "(GOAL outcome 4)",
+                "ci.yml does not run the 8080 half of GOAL outcome 5 "
+                "(This CP/M program requires a Z80 CPU.)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1003,6 +1056,12 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not prove the saved program survives (SQUARES.BBC)",
                 "ci.yml does not list the saved program with disk ls "
                 "(outcome-3 parity)",
+                "ci.yml does not run the assembler (GOAL outcome 1)",
+                "ci.yml does not run DIR at A> (GOAL outcome 4)",
+                "ci.yml does not run STAT for the ~4 MB space "
+                "(GOAL outcome 4)",
+                "ci.yml does not run the 8080 half of GOAL outcome 5 "
+                "(This CP/M program requires a Z80 CPU.)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1815,7 +1874,7 @@ class Cpm09GateTest(unittest.TestCase):
             named = set(FAIL_LINE.findall(out.stdout))
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
-                "ci.yml does not boot a fresh image headless",
+                "ci.yml does not make a fresh image (mkdisk)",
                 "ci.yml does not run the fresh-image boot headless",
                 "ci.yml does not run the GOAL outcomes headless",
                 "ci.yml does not run the hard disk and HI-TECH C outcomes "
@@ -1984,6 +2043,99 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "release.yml does not build the release binary",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_asm_run_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 1 naming "the assembler" — a ci.yml that runs every other
+        # outcome but never assembles anything must name the assembler half
+        # in one run; the gate's four CP/M program greps and ZEX windows
+        # never pinned it (the real ci.yml's cpm-boot job runs `ASM HELLO`).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_ASM, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_ASM, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run the assembler (GOAL outcome 1)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_dir_and_stat_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 4 naming "`DIR` at `A>` lists the Digital Research tools,
+        # and `STAT` reports about 4 MB of space" — a ci.yml that never runs
+        # DIR or STAT must name BOTH halves in one run; the cpmls-parity and
+        # boot greps never pinned them (the real ci.yml's outcome-4 step
+        # types DIR and STAT and greps the PIP/Space lines).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_DIR_STAT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_DIR_STAT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run DIR at A> (GOAL outcome 4)",
+                "ci.yml does not run STAT for the ~4 MB space "
+                "(GOAL outcome 4)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_8080_negative_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 5 closing "The same HELLO.COM run by the 8080 ... prints
+        # This CP/M program requires a Z80 CPU. instead" — a ci.yml that
+        # compiles HELLO.C but never runs it by the 8080 must name the
+        # 8080 half in one run; the C HELLO.C grep pinned the compile act
+        # only (the real ci.yml's outcome-5 step runs the refusal check).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_8080_NEG, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_8080_NEG, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run the 8080 half of GOAL outcome 5 "
+                "(This CP/M program requires a Z80 CPU.)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_boot_only_without_mkdisk_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 4 naming `i8080 mkdisk --hd work.img` — a ci.yml that
+        # only boots a (pre-made) image must name the fresh-image MAKE
+        # half; the gate's disjunctive `mkdisk|boot` grep was satisfied by
+        # the boot alone (the cargo build|--release split precedent).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_BOOT_ONLY, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_BOOT_ONLY, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not make a fresh image (mkdisk)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
