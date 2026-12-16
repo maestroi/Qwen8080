@@ -152,7 +152,19 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
     * a ci.yml downloading the HI-TECH C files but never running the
       outcome-5 compile (`C HELLO.C`) is named (GOAL Done means bullet 1:
       "runs outcomes 1-5 headless" with outcome 5 naming the HI-TECH C
-      compile-and-run — the download greps pinned the download half).
+      compile-and-run — the download greps pinned the download half);
+    * a ci.yml whose only headless run is the Z80 boot (no `basic
+      --headless`) is named (GOAL Done means bullet 1: "runs outcomes 1-5
+      headless" — outcome 2 is the BBC BASIC headless run; the disjunctive
+      `basic --headless|--cpu z80 --headless` grep is satisfied by the Z80
+      branch alone, never pinning the BASIC half);
+    * a ci.yml naming the cpmtools install only in a comment is named (GOAL
+      Done means bullet 1: "it installs cpmtools" — the install-context grep
+      matched a comment line, the fmt/clippy comment-mention precedent);
+    * a ci.yml naming the HI-TECH C files and their source URL only in a
+      comment is named for both halves (GOAL Done means bullet 1: "downloads
+      the HI-TECH C files from their source URL" — the bare name and URL
+      greps both matched comment lines).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -383,6 +395,34 @@ CI_HITECH_NO_URL = CI_OK.replace(
 # outcome 5 naming the HI-TECH C compile-and-run, `C HELLO.C`).
 CI_HITECH_NO_RUN = CI_OK.replace(
     "      - run: printf '100 C HELLO.C' > fixtures/hd5.keys\n", "")
+
+# CI_OK's headless line reduced to `boot --cpu z80 --headless` alone — a
+# ci.yml whose only headless run is the Z80 boot, so the BBC BASIC outcome
+# (outcome 2, `i8080 basic --headless`) never runs headless (GOAL Done means
+# bullet 1: "runs outcomes 1-5 headless"; the gate's disjunctive
+# `basic --headless|--cpu z80 --headless` grep is satisfied by the Z80
+# branch alone, never pinning the BASIC half — the mirror of CI_BASIC_ONLY).
+CI_Z80_ONLY = CI_OK.replace(
+    "      - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img\n",
+    "      - run: i8080 boot --cpu z80 --headless --keys keys.txt hd.img\n")
+
+# CI_OK's cpmtools install step replaced by a COMMENT naming the install —
+# GOAL Done means bullet 1: "it installs cpmtools"; the gate's
+# install-context grep `(apt|install)[^#]*cpmtools|cpmtools[^#]*install`
+# matches a comment line too, so the run half was never pinned (the
+# fmt/clippy comment-mention precedent shape).
+CI_CPMTOOLS_COMMENT = CI_OK.replace(
+    "      - run: sudo apt-get install -y cpmtools\n",
+    "      # TODO: sudo apt-get install -y cpmtools\n")
+
+# CI_OK's HI-TECH download step replaced by a COMMENT naming the files and
+# their source URL — GOAL Done means bullet 1: "downloads the HI-TECH C
+# files from their source URL"; the gate's bare name grep and URL grep both
+# match comment lines, so a comment-only mention passed both (same
+# comment-mention class, named for both halves in one run).
+CI_HITECH_COMMENT = CI_OK.replace(
+    "      - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz\n",
+    "      # download the HI-TECH C files from https://github.com/agn453/HI-TECH-Z80-C\n")
 
 # REL_OK minus every x86_64 mention — the job is named `linux` only, so the
 # gate's disjunctive `linux|x86_64` grep stays green while GOAL's "builds
@@ -836,6 +876,7 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not run the GOAL outcomes headless",
                 "ci.yml does not run the hard disk and HI-TECH C outcomes "
                 "headless under --cpu z80",
+                "ci.yml does not run the BBC BASIC outcome headless",
                 "ci.yml does not run the fresh-image boot headless",
                 "ci.yml does not run ZEXDOC headless under --cpu z80",
                 "ci.yml does not run ZEXALL headless under --cpu z80",
@@ -1511,6 +1552,73 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "ci.yml does not run the HI-TECH C outcome headless",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_z80_headless_only_without_basic_run_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" — outcome 2
+        # is the BBC BASIC headless run; a ci.yml whose only headless run is
+        # the Z80 boot must be named. The gate's disjunctive
+        # `basic --headless|--cpu z80 --headless` grep is satisfied by the
+        # Z80 branch alone, so the BASIC half was never independently pinned
+        # (the mirror of the CI_BASIC_ONLY gap, one grep per half).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_Z80_ONLY, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_Z80_ONLY, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run the BBC BASIC outcome headless",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_cpmtools_install_comment_only_is_named(self):
+        # GOAL Done means bullet 1: "it installs cpmtools" — a ci.yml naming
+        # the install act only in a comment must be named; the gate's
+        # install-context grep matched a comment line too (the fmt/clippy
+        # comment-mention precedent: strip comments, then grep).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_CPMTOOLS_COMMENT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_CPMTOOLS_COMMENT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not install cpmtools",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_hi_tech_download_comment_only_is_named(self):
+        # GOAL Done means bullet 1: "... downloads the HI-TECH C files from
+        # their source URL" — a ci.yml naming the files and the URL only in
+        # a comment must be named for BOTH halves; the gate's bare name grep
+        # and URL grep both matched comment lines (same comment-mention
+        # class, stripped in the same increment).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_HITECH_COMMENT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_HITECH_COMMENT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not download the HI-TECH C files",
+                "ci.yml does not download the HI-TECH C files from their source URL",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 

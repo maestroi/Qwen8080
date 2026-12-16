@@ -84,14 +84,22 @@ if [ -f "$ci" ]; then
 	# cpmtools word grep never pinned the install act (a ci.yml naming
 	# cpmtools in a comment passed it). Require cpmtools in an install
 	# context (apt/install ... cpmtools, or cpmtools ... install), same
-	# named defect — strictly stronger.
-	grep -Eqi '(apt|install)[^#]*cpmtools|cpmtools[^#]*install' "$ci" \
+	# named defect. The context grep itself matched a COMMENT line too
+	# (`# TODO: sudo apt-get install -y cpmtools` passed it) — strip
+	# comment lines first, then grep (the fmt/clippy comment-mention
+	# precedent) — strictly stronger.
+	grep -Ev '^[[:space:]]*#' "$ci" \
+		| grep -Eqi '(apt|install)[^#]*cpmtools|cpmtools[^#]*install' \
 		|| note "ci.yml does not install cpmtools"
-	grep -Eqi 'hi-tech' "$ci" || note "ci.yml does not download the HI-TECH C files"
+	grep -Ev '^[[:space:]]*#' "$ci" | grep -Eqi 'hi-tech' \
+		|| note "ci.yml does not download the HI-TECH C files"
 	# GOAL Done means bullet 1: "... downloads the HI-TECH C files from
 	# their source URL" — the bare hi-tech grep above never pinned the URL
-	# (a ci.yml naming hi-tech without any source URL passed it).
-	grep -Eqi 'https?://[^[:space:]]*hi-tech' "$ci" \
+	# (a ci.yml naming hi-tech without any source URL passed it). Both
+	# greps comment-stripped (a comment-only mention passed both — the
+	# fmt/clippy comment-mention precedent) — strictly stronger.
+	grep -Ev '^[[:space:]]*#' "$ci" \
+		| grep -Eqi 'https?://[^[:space:]]*hi-tech' \
 		|| note "ci.yml does not download the HI-TECH C files from their source URL"
 	# GOAL Done means bullet 1: "... and runs outcomes 1-5 headless" —
 	# the mkdisk/boot grep above pins the fresh-image boot, not the Z80
@@ -104,6 +112,14 @@ if [ -f "$ci" ]; then
 	# headless run is `basic --headless` passed it).
 	grep -Eq -e '--cpu z80 --headless' "$ci" \
 		|| note "ci.yml does not run the hard disk and HI-TECH C outcomes headless under --cpu z80"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — outcome 2
+	# is the BBC BASIC headless run (`i8080 basic --headless`); the
+	# disjunctive grep above is satisfied by the `--cpu z80 --headless`
+	# branch alone (a ci.yml whose only headless run is the Z80 boot
+	# passed it). One grep per half — strictly stronger (the fmt/clippy
+	# split precedent).
+	grep -Eq 'basic --headless' "$ci" \
+		|| note "ci.yml does not run the BBC BASIC outcome headless"
 	# GOAL Done means bullet 1: "... and runs outcomes 1-5 headless" —
 	# outcome 5 is the HI-TECH C compile-and-run (`C HELLO.C`); the
 	# download greps above pinned the download half, never the run
