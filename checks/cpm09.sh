@@ -73,6 +73,17 @@ if [ -f "$ci" ]; then
 	# the stripped body (the cpmtools/HI-TECH comment-mention precedents).
 	hasi '(apt|install)[^#]*cpmtools|cpmtools[^#]*install' "$ci_body" \
 		|| note "ci.yml does not install cpmtools"
+	# GOAL Done means bullet 1: "it installs cpmtools ... and runs outcomes
+	# 1-5 headless" — outcome 4's independent reader is `cpmls -f
+	# z80pack-hd work.img` listing the same files as `i8080 disk ls` (GOAL
+	# outcome 4). The install clause pins the install act, never that
+	# cpmtools is USED: a workflow that installs it and never invokes it
+	# passed every clause until now. One grep per half (the tool act and
+	# the 4 MB diskdef), same stripped body, strictly stronger.
+	has 'cpmls' "$ci_body" \
+		|| note "ci.yml does not use cpmtools (cpmls) for the outcome-4 disk parity"
+	has 'z80pack-hd' "$ci_body" \
+		|| note "ci.yml does not list the 4 MB image with cpmls (z80pack-hd)"
 	hasi 'hi-tech' "$ci_body" || note "ci.yml does not download the HI-TECH C files"
 	hasi 'https?://[^[:space:]]*hi-tech' "$ci_body" \
 		|| note "ci.yml does not download the HI-TECH C files from their source URL"

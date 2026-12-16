@@ -226,6 +226,7 @@ jobs:
       - run: cargo fmt --check && cargo clippy
       - run: TST8080.COM 8080EXM.COM CPUTEST.COM 8080PRE.COM
       - run: sudo apt-get install -y cpmtools
+      - run: cpmls -f z80pack-hd fixtures/hd4.img
       - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
       - run: printf '100 C HELLO.C' > fixtures/hd5.keys
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM
@@ -368,6 +369,15 @@ REL_NO_LINUX = REL_OK.replace("linux-x86_64:", "x86_64:")
 CI_CPMTOOLS_NO_INSTALL = CI_OK.replace(
     "      - run: sudo apt-get install -y cpmtools\n",
     "      # cpmtools is the independent image reader\n")
+
+# CI_OK's cpmtools USE line dropped — a ci.yml that installs cpmtools but
+# never invokes it (GOAL Done means bullet 1: "it installs cpmtools ... and
+# runs outcomes 1-5 headless" with outcome 4's independent reader
+# `cpmls -f z80pack-hd work.img` listing the same files as `disk ls`; the
+# gate's install-context grep pinned the install act, never that cpmtools
+# is used at all — the mirror of CI_CPMTOOLS_NO_INSTALL).
+CI_CPMTOOLS_NO_USE = CI_OK.replace(
+    "      - run: cpmls -f z80pack-hd fixtures/hd4.img\n", "")
 
 # REL_OK minus the publishing act — a release.yml that fires on the `v*`
 # tag, builds the linux x86_64 binary and extracts the CHANGELOG notes but
@@ -912,6 +922,10 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not build and run tests",
                 "ci.yml does not run tests",
                 "ci.yml does not install cpmtools",
+                "ci.yml does not use cpmtools (cpmls) for the outcome-4 "
+                "disk parity",
+                "ci.yml does not list the 4 MB image with cpmls "
+                "(z80pack-hd)",
                 "ci.yml does not download the HI-TECH C files",
                 "ci.yml does not download the HI-TECH C files from their source URL",
                 "ci.yml does not run ZEXDOC under --cpu z80",
@@ -947,6 +961,10 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not run the fresh-image boot headless",
                 "ci.yml does not run ZEXDOC headless under --cpu z80",
                 "ci.yml does not run ZEXALL headless under --cpu z80",
+                "ci.yml does not use cpmtools (cpmls) for the outcome-4 "
+                "disk parity",
+                "ci.yml does not list the 4 MB image with cpmls "
+                "(z80pack-hd)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1850,6 +1868,33 @@ class Cpm09GateTest(unittest.TestCase):
                 "version",
                 "release.yml does not check the tag matches the Cargo.toml "
                 "version",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_cpmtools_install_without_use_is_named(self):
+        # GOAL Done means bullet 1: "it installs cpmtools ... and runs
+        # outcomes 1-5 headless" — outcome 4's independent reader is
+        # `cpmls -f z80pack-hd work.img` listing the same files as
+        # `i8080 disk ls` (GOAL outcome 4). A ci.yml that installs cpmtools
+        # but never invokes it must name BOTH the use act and the 4 MB
+        # diskdef half in one run; the install-context grep pinned the
+        # install act only (the mirror of CI_CPMTOOLS_NO_INSTALL).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_CPMTOOLS_NO_USE, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_CPMTOOLS_NO_USE, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not use cpmtools (cpmls) for the outcome-4 "
+                "disk parity",
+                "ci.yml does not list the 4 MB image with cpmls "
+                "(z80pack-hd)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
