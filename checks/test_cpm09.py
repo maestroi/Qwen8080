@@ -215,6 +215,15 @@ README_OK = README_BASE + README_BULLET3
 # file-transfer greps alone never pinned them).
 README_NO_BULLET3 = README_BASE
 
+# CI_OK's GOAL outcome-3 run — the saved BASIC program surviving a restart:
+# SAVE "SQUARES" and LOAD "SQUARES" on the image with `disk ls` listing
+# SQUARES.BBC (GOAL outcome 3), mirroring the real ci.yml's z80-software
+# outcome-3 step. Kept free of `basic --headless`/`boot` words so the derived
+# fixtures' headless/boot defect sets stay exactly as pinned.
+CI_PERSIST_RUN = ("      - run: printf '100 SAVE \"SQUARES\"\\n100 LOAD \"SQUARES\"\\n' "
+                  "> fixtures/basic3.keys "
+                  "&& i8080 disk ls fixtures/basic3.img | grep -qx SQUARES.BBC\n")
+
 CI_OK = """name: ci
 on:
   push:
@@ -233,11 +242,20 @@ jobs:
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM
       - run: mkdisk fixtures/cpm.img && boot cpm.img
       - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img
-"""
+@@PERSIST@@
+""".replace("@@PERSIST@@", CI_PERSIST_RUN)
+
+# CI_OK's GOAL outcome-3 run removed — a ci.yml that runs every other outcome
+# headless but never SAVEs/LOADs the saved program on a disk image and never
+# lists it with `disk ls` (GOAL Done means bullet 1: "runs outcomes 1-5
+# headless" with outcome 3 naming SAVE/LOAD/SQUARES.BBC; the gate's outcome
+# greps pinned outcomes 1, 2, 4 and 5, never outcome 3).
+CI_NO_PERSIST = CI_OK.replace(CI_PERSIST_RUN, "")
 
 # CI_OK minus GOAL Done means bullet 1's trigger, build+tests, cpmtools and
-# HI-TECH download steps (and the Z80 exerciser runs CI_OK carries) — one
-# fixture planting every missing half at once.
+# HI-TECH download steps (and the Z80 exerciser runs CI_OK carries, and the
+# outcome-3 SAVE/LOAD persistence) — one fixture planting every missing half
+# at once.
 CI_NO_GOAL = """name: ci
 jobs:
   t:
@@ -248,7 +266,8 @@ jobs:
       - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img
 """
 
-# CI_OK minus the headless-outcome run — a ci.yml that keeps the trigger,
+# CI_OK minus the headless-outcome run (and the outcome-3 SAVE/LOAD
+# persistence) — a ci.yml that keeps the trigger,
 # build+tests, fmt/clippy, cpmtools, the HI-TECH download and the Z80
 # exerciser runs but never runs the GOAL outcomes headless (GOAL Done means
 # bullet 1: "runs outcomes 1-5 headless"; the gate's mkdisk/boot grep pins
@@ -308,6 +327,15 @@ jobs:
 # defecting elsewhere keep it; REL_NO_BUILD removes it.
 BUILD_STEP = ("      - name: Build release binary\n"
               "        run: cargo build --release --locked -p i8080-cli\n")
+
+# REL_OK's build step without `--release` — a debug-only build passes the
+# gate's disjunctive `cargo build|--release` grep (GOAL Done means bullet 2:
+# "builds the linux x86_64 binary" — the release publishes the RELEASE binary;
+# the disjunction never pinned the release half, the fmt/clippy split
+# precedent).
+REL_DEBUG_BUILD = REL_OK.replace(
+    "cargo build --release --locked -p i8080-cli",
+    "cargo build --locked -p i8080-cli")
 
 # Publishes a release whose notes are NOT the CHANGELOG section — the half of
 # GOAL's Done means ("publishes a GitHub Release with the CHANGELOG section
@@ -933,6 +961,11 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not run ZEXDOC headless under --cpu z80",
                 "ci.yml does not run ZEXALL headless under --cpu z80",
                 "ci.yml does not run the HI-TECH C outcome headless",
+                "ci.yml does not run the GOAL outcome-3 SAVE persistence",
+                "ci.yml does not run the GOAL outcome-3 LOAD persistence",
+                "ci.yml does not prove the saved program survives (SQUARES.BBC)",
+                "ci.yml does not list the saved program with disk ls "
+                "(outcome-3 parity)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -965,6 +998,11 @@ class Cpm09GateTest(unittest.TestCase):
                 "disk parity",
                 "ci.yml does not list the 4 MB image with cpmls "
                 "(z80pack-hd)",
+                "ci.yml does not run the GOAL outcome-3 SAVE persistence",
+                "ci.yml does not run the GOAL outcome-3 LOAD persistence",
+                "ci.yml does not prove the saved program survives (SQUARES.BBC)",
+                "ci.yml does not list the saved program with disk ls "
+                "(outcome-3 parity)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1280,6 +1318,7 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "release.yml does not build the binary",
+                "release.yml does not build the release binary",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1861,6 +1900,7 @@ class Cpm09GateTest(unittest.TestCase):
                 "release.yml does not build the linux x86_64 binary",
                 "release.yml does not build the x86_64 binary",
                 "release.yml does not build the binary",
+                "release.yml does not build the release binary",
                 "release.yml does not use the CHANGELOG section as notes",
                 "release.yml does not read CHANGELOG.md for the notes",
                 "release.yml does not publish the notes from a file",
@@ -1895,6 +1935,55 @@ class Cpm09GateTest(unittest.TestCase):
                 "disk parity",
                 "ci.yml does not list the 4 MB image with cpmls "
                 "(z80pack-hd)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_outcome3_persistence_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" — outcome 3
+        # is the saved BASIC program surviving a restart: SAVE "SQUARES" and
+        # LOAD "SQUARES" on the image with `disk ls` listing SQUARES.BBC
+        # (GOAL outcome 3). A ci.yml that runs every other outcome headless
+        # but never outcome 3 must name all four halves in one run; the
+        # gate's outcome greps pinned outcomes 1, 2, 4 and 5 only.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_PERSIST, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_PERSIST, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run the GOAL outcome-3 SAVE persistence",
+                "ci.yml does not run the GOAL outcome-3 LOAD persistence",
+                "ci.yml does not prove the saved program survives (SQUARES.BBC)",
+                "ci.yml does not list the saved program with disk ls "
+                "(outcome-3 parity)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_debug_only_build_is_named(self):
+        # GOAL Done means bullet 2: "builds the linux x86_64 binary" — the
+        # release publishes the release binary, so a debug-only `cargo build`
+        # must not pass the build clause; the gate's disjunctive
+        # `cargo build|--release` grep was satisfied by the debug build alone
+        # (the fmt/clippy split precedent: one grep per half).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(REL_DEBUG_BUILD, REL_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_DEBUG_BUILD, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not build the release binary",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 

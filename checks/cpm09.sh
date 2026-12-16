@@ -100,6 +100,20 @@ if [ -f "$ci" ]; then
 		|| note "ci.yml does not run the BBC BASIC outcome headless"
 	has 'C HELLO\.C' "$ci_body" \
 		|| note "ci.yml does not run the HI-TECH C outcome headless"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — outcome 3 is
+	# the saved BASIC program surviving a restart: SAVE "SQUARES" and LOAD
+	# "SQUARES" on the image with `disk ls` listing SQUARES.BBC (GOAL
+	# outcome 3). The outcome greps above pinned outcomes 1, 2, 4 and 5,
+	# never outcome 3 — a ci.yml that saves nothing passed every clause. One
+	# grep per half, same stripped body, strictly stronger.
+	has 'SAVE' "$ci_body" \
+		|| note "ci.yml does not run the GOAL outcome-3 SAVE persistence"
+	has 'LOAD' "$ci_body" \
+		|| note "ci.yml does not run the GOAL outcome-3 LOAD persistence"
+	has 'SQUARES' "$ci_body" \
+		|| note "ci.yml does not prove the saved program survives (SQUARES.BBC)"
+	has 'disk ls' "$ci_body" \
+		|| note "ci.yml does not list the saved program with disk ls (outcome-3 parity)"
 fi
 
 # Versioning is one voice: Cargo.toml == CHANGELOG section == tag.
@@ -147,8 +161,16 @@ if [ -f "$rel" ]; then
 	# on the stripped body.
 	has 'linux' "$rel_body" || note "release.yml does not build the linux x86_64 binary"
 	has 'x86_64' "$rel_body" || note "release.yml does not build the x86_64 binary"
-	has 'cargo build|--release' "$rel_body" \
+	# GOAL Done means bullet 2: "builds the linux x86_64 binary" — the
+	# release publishes the RELEASE binary, so the disjunctive grep split
+	# one per half (the fmt/clippy and linux/x86_64 precedents): a
+	# debug-only `cargo build` or a `--release` mention without the build
+	# act each name their half in one run. Strictly stronger (both greps
+	# green implies the old disjunction green).
+	has 'cargo build' "$rel_body" \
 		|| note "release.yml does not build the binary"
+	has '--release' "$rel_body" \
+		|| note "release.yml does not build the release binary"
 	# GOAL Done means bullet 2: "... publishes a GitHub Release with the
 	# CHANGELOG SECTION as notes" — the word, the file read, the notes
 	# file and the section extraction, on the stripped body (the
