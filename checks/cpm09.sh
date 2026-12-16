@@ -35,6 +35,13 @@ if [ -f "$ci" ]; then
 		grep -q "$z" "$ci" || note "ci.yml does not run $z under --cpu z80"
 	done
 	grep -Eq 'mkdisk|boot' "$ci" || note "ci.yml does not boot a fresh image headless"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — the
+	# mkdisk/boot grep above never pinned that the fresh-image boot
+	# itself runs headless (an interactive `boot cpm.img` passed it);
+	# outcome 1's prompt run must be headless like the BASIC/Z80
+	# outcome runs below. Strictly stronger, same outcome family.
+	grep -Eq 'boot.*--headless' "$ci" \
+		|| note "ci.yml does not run the fresh-image boot headless"
 	# GOAL Done means bullet 1: "build, tests, clippy, fmt" — the
 	# disjunctive `fmt|clippy` grep never pinned each tool (a ci.yml
 	# running only fmt passed while clippy was absent). One grep per tool,
@@ -54,7 +61,13 @@ if [ -f "$ci" ]; then
 	# passed it). verify.sh runs the tests (LESSONS: fmt, build, clippy,
 	# tests), so it counts for the tests half too.
 	grep -Eq 'cargo test|verify\.sh' "$ci" || note "ci.yml does not run tests"
-	grep -Eqi 'cpmtools' "$ci" || note "ci.yml does not install cpmtools"
+	# GOAL Done means bullet 1: "it installs cpmtools" — the bare
+	# cpmtools word grep never pinned the install act (a ci.yml naming
+	# cpmtools in a comment passed it). Require cpmtools in an install
+	# context (apt/install ... cpmtools, or cpmtools ... install), same
+	# named defect — strictly stronger.
+	grep -Eqi '(apt|install)[^#]*cpmtools|cpmtools[^#]*install' "$ci" \
+		|| note "ci.yml does not install cpmtools"
 	grep -Eqi 'hi-tech' "$ci" || note "ci.yml does not download the HI-TECH C files"
 	# GOAL Done means bullet 1: "... downloads the HI-TECH C files from
 	# their source URL" — the bare hi-tech grep above never pinned the URL
@@ -107,7 +120,12 @@ fi
 if [ -f "$rel" ]; then
 	grep -Eiq 'release create|action-gh-release|create-release' "$rel" \
 		|| note "release.yml does not publish a GitHub Release"
-	grep -Eq 'linux|x86_64' "$rel" || note "release.yml does not build the linux x86_64 binary"
+	# GOAL Done means bullet 2: "builds the linux x86_64 binary" — the
+	# disjunctive grep is subsumed by the x86_64 grep below it, so the
+	# `linux` word was never independently pinned (an x86_64-only
+	# workflow passed both). One grep per word, same named defect —
+	# strictly stronger (the fmt/clippy split precedent).
+	grep -Eq 'linux' "$rel" || note "release.yml does not build the linux x86_64 binary"
 	# GOAL Done means bullet 2: "... builds the linux x86_64 binary" — the
 	# disjunctive grep above never pinned the x86_64 half (a workflow
 	# naming only `linux` passed it).
@@ -131,9 +149,13 @@ if [ -f "$rel" ]; then
 	# GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — the
 	# trigger had no clause (the linux/x86_64 and changelog greps alone
 	# never pinned it). The bare `tags:` grep never pinned the `v*` half
-	# either (a `tags: - "*"` workflow fired every clause), so require a
-	# `v*` tag pattern as well — strictly stronger, same named defect.
-	grep -Eq 'tags:' "$rel" && grep -Eq 'v\*' "$rel" \
+	# either (a `tags: - "*"` workflow fired every clause), and the
+	# separate `v*` word grep never pinned WHERE it sits (a `tags: - "*"`
+	# with `v*` only in a comment passed both). Require the `v*` pattern
+	# as the tags trigger's own list entry — strictly stronger, same
+	# named defect.
+	grep -Eq 'tags:' "$rel" \
+		&& grep -Eq "^[[:space:]]*-[[:space:]]*[\"']?v\*[\"']?[[:space:]]*$" "$rel" \
 		|| note "release.yml does not trigger on a v* tag"
 fi
 

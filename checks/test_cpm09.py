@@ -93,7 +93,24 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
    * a README that mentions HI-TECH C in prose but has no section heading
      is named (GOAL Done means bullet 3: "README gains sections for ... the
      hard disk and HI-TECH C" — the bare hi-tech grep alone never pinned
-     the section half the basic and hard-disk greps do).
+     the section half the basic and hard-disk greps do);
+   * a ci.yml that names cpmtools but never installs it is named (GOAL
+     Done means bullet 1: "it installs cpmtools" — the bare `cpmtools`
+     word grep alone never pinned the install act);
+   * a release.yml naming x86_64 but never `linux` is named (GOAL Done
+     means bullet 2: "builds the linux x86_64 binary" — the disjunctive
+     `linux|x86_64` grep is subsumed by the x86_64 grep, so `linux` alone
+     was never pinned);
+   * a release.yml whose trigger fires on ANY tag while `v*` appears only
+     in a comment is named (GOAL Done means bullet 2: "pushing a `v*` tag
+     builds ..." — the separate `tags:` and `v*` greps never pinned the
+     pattern as the tags trigger's own entry);
+   * a ci.yml that boots the fresh image interactively (no `boot
+     ...--headless` anywhere) is named (GOAL Done means bullet 1: "runs
+     outcomes 1-5 headless" — the `mkdisk|boot` grep never pinned that
+     the fresh-image boot itself runs headless; re-pinned into the
+     CI_NO_OUTCOMES and CI_BASIC_ONLY expected sets in the same
+     increment).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -249,6 +266,28 @@ jobs:
 # `tags:` grep alone never pinned the `v*` half (a workflow with
 # `tags: - "*"` fired every clause while the v* pattern was absent).
 REL_TAGS_NO_V = REL_OK.replace('- "v*"', '- "*"')
+
+# REL_TAGS_NO_V with a `v*` mention ONLY in a comment — the gate's separate
+# `tags:` and `v*` greps both passed on that shape (the word v* was in the
+# file) while the trigger fires on ANY tag (GOAL Done means bullet 2:
+# "pushing a `v*` tag builds ..." — the `v*` pattern was never pinned as
+# the tags trigger's own entry).
+REL_TAGS_NO_V_MENTIONED = REL_TAGS_NO_V + "# only v* tags are released\n"
+
+# REL_OK with every `linux` mention dropped (x86_64 stays) — GOAL Done
+# means bullet 2: "builds the linux x86_64 binary"; the gate's disjunctive
+# `linux|x86_64` grep is subsumed by the x86_64 grep below it, so the
+# `linux` word was never independently pinned (an x86_64-only workflow
+# passed both greps).
+REL_NO_LINUX = REL_OK.replace("linux-x86_64:", "x86_64:")
+
+# CI_OK's cpmtools install step replaced by a bare mention — GOAL Done
+# means bullet 1: "it installs cpmtools"; the gate's bare `cpmtools` word
+# grep alone never pinned the install act (a ci.yml naming cpmtools in a
+# comment passed it).
+CI_CPMTOOLS_NO_INSTALL = CI_OK.replace(
+    "      - run: sudo apt-get install -y cpmtools\n",
+    "      # cpmtools is the independent image reader\n")
 
 # REL_OK minus the publishing act — a release.yml that fires on the `v*`
 # tag, builds the linux x86_64 binary and extracts the CHANGELOG notes but
@@ -630,6 +669,7 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not run the GOAL outcomes headless",
                 "ci.yml does not run the hard disk and HI-TECH C outcomes "
                 "headless under --cpu z80",
+                "ci.yml does not run the fresh-image boot headless",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -919,6 +959,7 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "ci.yml does not run the hard disk and HI-TECH C outcomes "
                 "headless under --cpu z80",
+                "ci.yml does not run the fresh-image boot headless",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -983,6 +1024,66 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "README has no HI-TECH C section heading",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_cpmtools_mention_without_install_is_named(self):
+        # GOAL Done means bullet 1: "it installs cpmtools" — a ci.yml that
+        # names cpmtools but never installs it must be named; the gate's
+        # bare `cpmtools` word grep alone never pinned the install act.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_CPMTOOLS_NO_INSTALL, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not install cpmtools",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_without_linux_target_is_named(self):
+        # GOAL Done means bullet 2: "builds the linux x86_64 binary" — a
+        # release.yml naming x86_64 but never `linux` must be named; the
+        # gate's disjunctive `linux|x86_64` grep is subsumed by the
+        # x86_64 grep below it, so the `linux` word alone was never
+        # pinned (the fmt/clippy split precedent, mirror half).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_NO_LINUX, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not build the linux x86_64 binary",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_v_pattern_outside_the_tags_list_is_named(self):
+        # GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — a
+        # release.yml whose trigger fires on ANY tag while `v*` appears
+        # only in a comment must be named; the gate's separate `tags:` and
+        # `v*` greps both passed on that shape (the word was in the file).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_TAGS_NO_V_MENTIONED, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not trigger on a v* tag",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
