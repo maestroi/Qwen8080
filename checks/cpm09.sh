@@ -4,6 +4,10 @@
 # fresh image headless proving the M4-M7 outcomes; a v* tag publishes the
 # linux x86_64 release with the CHANGELOG section as notes and the tag matches
 # the Cargo.toml version; README gains a CP/M section. Red until M9 closes.
+# Every clause runs and every defect is named in one run: the old fail-fast
+# exit hid everything after the first red clause, so in the tag-pin red state
+# (`no tag v0.4.0`) the clauses after it never ran and "fix only the defects
+# it names" needed hand extraction. Each clause still gates PASS unchanged.
 # Evidence: .git/openloop-evidence/cpm09.txt.
 set -u
 . "$(dirname "$0")/lib.sh"
@@ -11,51 +15,75 @@ MILE=cpm09
 log=$(evidence_file cpm09.txt)
 : >"$log"
 
+FAILS=0
+note() { printf '%s: FAIL: %s\n' "$MILE" "$1"; FAILS=$((FAILS + 1)); }
+
 ci=$REPO_DIR/.github/workflows/ci.yml
 rel=$REPO_DIR/.github/workflows/release.yml
-[ -f "$ci" ] || fail "no .github/workflows/ci.yml"
-[ -f "$rel" ] || fail "no .github/workflows/release.yml"
-grep -q 'TST8080' "$ci" || fail "ci.yml does not download/run TST8080"
-for t in 8080EXM CPUTEST 8080PRE; do grep -q "$t" "$ci" || fail "ci.yml does not run $t"; done
-grep -Eq 'mkdisk|boot' "$ci" || fail "ci.yml does not boot a fresh image headless"
-grep -Eq 'fmt|clippy' "$ci" || fail "ci.yml does not run fmt/clippy"
+[ -f "$ci" ] || note "no .github/workflows/ci.yml"
+[ -f "$rel" ] || note "no .github/workflows/release.yml"
+if [ -f "$ci" ]; then
+	grep -q 'TST8080' "$ci" || note "ci.yml does not download/run TST8080"
+	for t in 8080EXM CPUTEST 8080PRE; do grep -q "$t" "$ci" || note "ci.yml does not run $t"; done
+	grep -Eq 'mkdisk|boot' "$ci" || note "ci.yml does not boot a fresh image headless"
+	grep -Eq 'fmt|clippy' "$ci" || note "ci.yml does not run fmt/clippy"
+fi
 
 # Versioning is one voice: Cargo.toml == CHANGELOG section == tag.
 ver=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' "$REPO_DIR/Cargo.toml" | head -n 1)
-[ -n "$ver" ] || fail "no version in Cargo.toml"
-grep -Eq "^##+ *\[?$ver" "$REPO_DIR/CHANGELOG.md" || fail "CHANGELOG has no section for $ver"
-git -C "$REPO_DIR" rev-parse -q --verify "refs/tags/v$ver" >/dev/null 2>&1 \
-	|| fail "no tag v$ver"
-grep -Eq 'linux|x86_64' "$rel" || fail "release.yml does not build the linux x86_64 binary"
+if [ -z "$ver" ]; then
+	note "no version in Cargo.toml"
+else
+	grep -Eq "^##+ *\[?$ver" "$REPO_DIR/CHANGELOG.md" || note "CHANGELOG has no section for $ver"
+	git -C "$REPO_DIR" rev-parse -q --verify "refs/tags/v$ver" >/dev/null 2>&1 \
+		|| note "no tag v$ver"
+fi
+if [ -f "$rel" ]; then
+	grep -Eq 'linux|x86_64' "$rel" || note "release.yml does not build the linux x86_64 binary"
+fi
 
 # README's CP/M section: make a disk, boot, the key map, file transfer.
-grep -Eqi 'mkdisk' "$REPO_DIR/README.md" || fail "README has no mkdisk (make a disk)"
-grep -Eqi 'boot .*cpm\.img|boot cpm' "$REPO_DIR/README.md" || fail "README has no boot instructions"
-grep -Eqi 'Ctrl-C|ctrl-c' "$REPO_DIR/README.md" || fail "README key map has no Ctrl-C"
-grep -Eqi 'Backspace' "$REPO_DIR/README.md" || fail "README key map has no Backspace"
-grep -Eqi 'Ctrl-\]|ctrl-\]' "$REPO_DIR/README.md" || fail "README key map has no Ctrl-]"
-grep -Eqi 'disk (put|get)|disk put' "$REPO_DIR/README.md" || fail "README has no file transfer"
+grep -Eqi 'mkdisk' "$REPO_DIR/README.md" || note "README has no mkdisk (make a disk)"
+grep -Eqi 'boot .*cpm\.img|boot cpm' "$REPO_DIR/README.md" || note "README has no boot instructions"
+grep -Eqi 'Ctrl-C|ctrl-c' "$REPO_DIR/README.md" || note "README key map has no Ctrl-C"
+grep -Eqi 'Backspace' "$REPO_DIR/README.md" || note "README key map has no Backspace"
+grep -Eqi 'Ctrl-\]|ctrl-\]' "$REPO_DIR/README.md" || note "README key map has no Ctrl-]"
+grep -Eqi 'disk (put|get)|disk put' "$REPO_DIR/README.md" || note "README has no file transfer"
 
 # The repo builds from a fresh clone (no untracked dependencies).
 fresh=/tmp/opencode/cpm09-fresh
 rm -rf "$fresh"
-git clone -q "$REPO_DIR" "$fresh" >>"$log" 2>&1 || fail "git clone failed"
-( cd "$fresh" && ./verify.sh ) >>"$log" 2>&1 || fail "fresh clone verify.sh failed"
+if git clone -q "$REPO_DIR" "$fresh" >>"$log" 2>&1; then
+	( cd "$fresh" && ./verify.sh ) >>"$log" 2>&1 || note "fresh clone verify.sh failed"
+else
+	note "git clone failed"
+fi
 
 # Headless proof of the M4 outcome on a fresh image: sign-on, A>, TST8080.
-bin=$(ensure_release) || fail "release build failed"
-tst=$(fetch_fixture TST8080.COM https://altairclone.com/downloads/cpu_tests/TST8080.COM) \
-	|| fail "fetch TST8080.COM"
-img=$REPO_DIR/fixtures/cpm09.img
-rm -f "$img"
-"$bin" mkdisk "$img" >>"$log" 2>&1 || fail "mkdisk failed"
-"$bin" disk put "$img" "$tst" >>"$log" 2>&1 || fail "disk put failed"
-keys=$REPO_DIR/fixtures/cpm09-keys.txt
-printf '100 TST8080\n100 \n' >"$keys"
-out=$(timeout 300 "$bin" boot --headless --keys "$keys" --until 'A>' "$img" 2>>"$log")
-rc=$?
-printf '%s\n' "$out" >>"$log"
-[ "$rc" -eq 0 ] || fail "headless run exited $rc"
-printf '%s\n' "$out" | grep -q '64K CP/M 2.2' || fail "no sign-on"
-printf '%s\n' "$out" | grep -q 'CPU IS OPERATIONAL' || fail "TST8080 did not pass from the prompt"
+bin=$(ensure_release)
+if [ -z "$bin" ]; then
+	note "release build failed"
+else
+	tst=$(fetch_fixture TST8080.COM https://altairclone.com/downloads/cpu_tests/TST8080.COM)
+	if [ -z "$tst" ]; then
+		note "fetch TST8080.COM"
+	else
+		img=$REPO_DIR/fixtures/cpm09.img
+		rm -f "$img"
+		"$bin" mkdisk "$img" >>"$log" 2>&1 || note "mkdisk failed"
+		"$bin" disk put "$img" "$tst" >>"$log" 2>&1 || note "disk put failed"
+		keys=$REPO_DIR/fixtures/cpm09-keys.txt
+		printf '100 TST8080\n100 \n' >"$keys"
+		out=$(timeout 300 "$bin" boot --headless --keys "$keys" --until 'A>' "$img" 2>>"$log")
+		rc=$?
+		printf '%s\n' "$out" >>"$log"
+		[ "$rc" -eq 0 ] || note "headless run exited $rc"
+		printf '%s\n' "$out" | grep -q '64K CP/M 2.2' || note "no sign-on"
+		printf '%s\n' "$out" | grep -q 'CPU IS OPERATIONAL' || note "TST8080 did not pass from the prompt"
+	fi
+fi
+
+if [ "$FAILS" -gt 0 ]; then
+	exit 1
+fi
 pass
