@@ -67,3 +67,17 @@ record alone except where the fresh-evidence ruling allows (stated below).
   `k.txt`, `kh.txt`, `ks.txt` — GOAL constraint: "Never commit build output, disk images
   made by a run, or other binaries"; nothing references them) and gitignored root run
   artifacts. No product surface touched; the battery above ran on the post-removal tree.
+
+## Post-merge evidence (2026-12-16, thirty-fourth lead run, HEAD f5bba03, tag v0.4.0 placed by the release merge at 21:25:55)
+
+- `ls checks/cpm*.sh | wc -l | grep -qx 9 && ./checks/cpm01.sh` → `cpm01: PASS`, rc 0 —
+  the loop's one recorded red (the goal-01 registry entry at d55ba81, 34 s, no captured
+  output) was the 21:22 DONE-gate run that died mid-attempt, ruled loop-side at the
+  thirty-third lead run; fresh post-merge run green.
+- `./checks/cpm09.sh` → `cpm09: PASS`, rc 0, zero FAIL lines — the merge-gated gate,
+  green against the real `v0.4.0` tag (the tag pin was its only red clause pre-merge;
+  HINTS.md M7 predicted exactly this post-merge result). The Release clause above is
+  proven end to end: OpenLoop placed the tag at the merge, the gate exits 0.
+- No product surface changed since the 20:55 battery (d55ba81 and f5bba03 are docs-only:
+  DONE/NOTES/DIRECTION), so the fresh-evidence ruling carries every other result; both
+  `- [!]` PLAN lines stay spent (M5a-4: sw05 PASS; M7: tag placed, gate green).
