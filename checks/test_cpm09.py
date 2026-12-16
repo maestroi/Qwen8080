@@ -28,7 +28,11 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
     Z_FIXTURES TST8080.COM stub — no network) reaches the gate's
     `pass`: rc 0, `cpm09: PASS`, zero FAIL lines — GOAL "Done means"
     "exits 0 with every clause green", the half of the criterion the
-    four rc-1 tests above never exercise.
+    four rc-1 tests above never exercise;
+  * a release.yml that publishes without the CHANGELOG section as notes
+    is named (GOAL Done means: "publishes a GitHub Release with the
+    CHANGELOG section as notes" — the gate's linux/x86_64 grep alone
+    never pinned that half).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -65,6 +69,23 @@ REL_OK = """name: release
 jobs:
   linux-x86_64:
     runs-on: ubuntu-latest
+    steps:
+      - name: Publish GitHub Release with the CHANGELOG section as notes
+        run: |
+          awk 'index($0, "## [") == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > release-notes.md
+          gh release create "$GITHUB_REF_NAME" --notes-file release-notes.md
+"""
+
+# Publishes a release whose notes are NOT the CHANGELOG section — the half of
+# GOAL's Done means ("publishes a GitHub Release with the CHANGELOG section
+# as notes") the gate's linux/x86_64 grep alone never pinned.
+REL_NO_NOTES = """name: release
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish GitHub Release
+        run: gh release create "$GITHUB_REF_NAME" --notes "stub"
 """
 
 # A fixture that also builds: mirrors the real repo's virtual-workspace
@@ -264,6 +285,31 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, set(), out.stdout)
             self.assertEqual(out.returncode, 0, out.stdout)
             self.assertIn("cpm09: PASS", out.stdout)
+
+
+    def test_release_without_changelog_notes_is_named(self):
+        # GOAL "Done means": a v* tag "publishes a GitHub Release with the
+        # CHANGELOG section as notes" — the gate must name a release.yml
+        # whose notes are not the CHANGELOG section (its linux/x86_64 grep
+        # alone never pinned that half, though the gate's own header claims
+        # it). Fixture is one-voice (Cargo 0.4.0 == CHANGELOG `## [0.4.0]`,
+        # tag v0.4.0 in the temp repo), so the version/tag clauses stay
+        # green and the only clause defect named is the missing CHANGELOG
+        # notes (plus the fixture's own missing Rust source).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_NO_NOTES, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not use the CHANGELOG section as notes",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
 
 
 if __name__ == "__main__":

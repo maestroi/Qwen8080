@@ -42,6 +42,7 @@ else
 fi
 if [ -f "$rel" ]; then
 	grep -Eq 'linux|x86_64' "$rel" || note "release.yml does not build the linux x86_64 binary"
+	grep -Eiq 'changelog' "$rel" || note "release.yml does not use the CHANGELOG section as notes"
 fi
 
 # README's CP/M section: make a disk, boot, the key map, file transfer.
