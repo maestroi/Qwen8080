@@ -27,6 +27,13 @@ rel=$REPO_DIR/.github/workflows/release.yml
 if [ -f "$ci" ]; then
 	grep -q 'TST8080' "$ci" || note "ci.yml does not download/run TST8080"
 	for t in 8080EXM CPUTEST 8080PRE; do grep -q "$t" "$ci" || note "ci.yml does not run $t"; done
+	# GOAL Done means bullet 1: "... and runs outcomes 1-5 headless" —
+	# outcome 1 names "ZEXDOC and ZEXALL under `--cpu z80`"; the four CP/M
+	# program greps above never pinned them (a ci.yml dropping the Z80
+	# exerciser runs passed every clause).
+	for z in ZEXDOC ZEXALL; do
+		grep -q "$z" "$ci" || note "ci.yml does not run $z under --cpu z80"
+	done
 	grep -Eq 'mkdisk|boot' "$ci" || note "ci.yml does not boot a fresh image headless"
 	grep -Eq 'fmt|clippy' "$ci" || note "ci.yml does not run fmt/clippy"
 	# GOAL Done means bullet 1: "CI on push and pull request: build, tests,
@@ -67,6 +74,13 @@ else
 	if [ -n "$prior" ]; then
 		[ "$(printf '%s\n%s\n' "${prior#v}" "$ver" | sort -V | tail -n 1)" = "$ver" ] \
 			|| note "version $ver does not move past the latest tag $prior"
+		# GOAL Done means bullet 2: "... which moves to the next minor
+		# version" — the past-latest check above never pinned *next*: a jump
+		# 0.3.0 -> 0.5.0 with no 0.4.0 tag passed. Numeric minor compare via
+		# awk (dash has no 10# radix syntax); read-only git tag state.
+		awk -F. -v p="${prior#v}" -v v="$ver" \
+			'BEGIN { split(p, pa, "."); split(v, va, "."); exit !(va[1] == pa[1] && va[2] == pa[2] + 1) }' \
+			|| note "version $ver does not move to the next minor version from $prior"
 	fi
 fi
 # GOAL Done means bullet 2: "pushing a `v*` tag builds the linux

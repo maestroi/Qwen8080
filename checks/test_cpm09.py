@@ -62,7 +62,15 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
   * a one-voice repo re-releasing an old version while a newer tag exists
     is named (GOAL Done means bullet 2: "... the Cargo.toml version,
     which moves to the next minor version" — the one-voice clause alone
-    never pinned the bump; the gate reads tag state read-only).
+    never pinned the bump; the gate reads tag state read-only);
+  * a ci.yml that drops the Z80 exerciser runs is named for BOTH missing
+    programs (GOAL Done means bullet 1: CI "runs outcomes 1-5 headless" —
+    outcome 1 names "ZEXDOC and ZEXALL under --cpu z80"; the gate's four
+    CP/M program greps alone never pinned them);
+  * a one-voice repo whose version skips a minor (0.3.0 -> 0.5.0 with the
+    latest other tag v0.3.0) is named (GOAL Done means bullet 2: "which
+    moves to the next minor version" — the past-latest check alone never
+    pinned *next*; the gate reads tag state read-only).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -116,12 +124,15 @@ jobs:
       - run: TST8080.COM 8080EXM.COM CPUTEST.COM 8080PRE.COM
       - run: sudo apt-get install -y cpmtools
       - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
+      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM
+      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM
       - run: mkdisk fixtures/cpm.img && boot cpm.img
       - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img
 """
 
 # CI_OK minus GOAL Done means bullet 1's trigger, build+tests, cpmtools and
-# HI-TECH download steps — one fixture planting all five defects at once.
+# HI-TECH download steps (and the Z80 exerciser runs CI_OK carries) — one
+# fixture planting every missing half at once.
 CI_NO_GOAL = """name: ci
 jobs:
   t:
@@ -133,10 +144,10 @@ jobs:
 """
 
 # CI_OK minus the headless-outcome run — a ci.yml that keeps the trigger,
-# build+tests, fmt/clippy, cpmtools and the HI-TECH download but never runs
-# the GOAL outcomes headless (GOAL Done means bullet 1: "runs outcomes
-# 1-5 headless"; the gate's mkdisk/boot grep pins the fresh-image boot, not
-# the Z80 outcome runs).
+# build+tests, fmt/clippy, cpmtools, the HI-TECH download and the Z80
+# exerciser runs but never runs the GOAL outcomes headless (GOAL Done means
+# bullet 1: "runs outcomes 1-5 headless"; the gate's mkdisk/boot grep pins
+# the fresh-image boot, not the Z80 outcome runs).
 CI_NO_OUTCOMES = """name: ci
 on:
   push:
@@ -149,6 +160,8 @@ jobs:
       - run: TST8080.COM 8080EXM.COM CPUTEST.COM 8080PRE.COM
       - run: sudo apt-get install -y cpmtools
       - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
+      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM
+      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM
       - run: mkdisk fixtures/cpm.img && boot cpm.img
 """
 
@@ -228,6 +241,17 @@ CI_HITECH_NO_URL = CI_OK.replace(
 # gate's disjunctive `linux|x86_64` grep stays green while GOAL's "builds
 # the linux x86_64 binary" half (the x86_64 target) is unpinned.
 REL_NO_X86 = REL_OK.replace("linux-x86_64:", "linux:")
+
+# CI_OK minus the Z80 exerciser runs — GOAL outcome 1 names "ZEXDOC and
+# ZEXALL under `--cpu z80`" and Done means bullet 1 has CI run outcomes
+# 1-5 headless; the gate's four CP/M program greps (TST8080/8080EXM/
+# CPUTEST/8080PRE) alone never pinned them (mirrors the real ci.yml's
+# z80-exercisers job).
+CI_ZEX_RUNS = ("      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 "
+               "fixtures/ZEXDOC.COM\n"
+               "      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 "
+               "fixtures/ZEXALL.COM\n")
+CI_NO_ZEX = CI_OK.replace(CI_ZEX_RUNS, "")
 
 # A fixture that also builds: mirrors the real repo's virtual-workspace
 # shape (root Cargo.toml carries the version the gate's sed reads) with a
@@ -477,6 +501,8 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not install cpmtools",
                 "ci.yml does not download the HI-TECH C files",
                 "ci.yml does not download the HI-TECH C files from their source URL",
+                "ci.yml does not run ZEXDOC under --cpu z80",
+                "ci.yml does not run ZEXALL under --cpu z80",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -621,9 +647,9 @@ class Cpm09GateTest(unittest.TestCase):
         # version, which moves to the next minor version" — a one-voice
         # repo re-releasing an OLD version while a NEWER tag already exists
         # (Cargo 0.3.0 == CHANGELOG `## [0.3.0]` == tag v0.3.0, with tag
-        # v0.4.0 also present) has not moved; the one-voice clause alone
-        # never pinned the bump. The defect must be named alongside the
-        # fixture's own missing Rust source.
+        # v0.4.0 also present) has not moved; neither the one-voice clause
+        # nor the past-latest check alone pins the bump. The defect must be
+        # named alongside the fixture's own missing Rust source.
         with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
             root = Path(td) / "repo"
             root.mkdir()
@@ -638,6 +664,52 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "version 0.3.0 does not move past the latest tag v0.4.0",
+                "version 0.3.0 does not move to the next minor version from v0.4.0",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_z80_exercisers_is_named(self):
+        # GOAL Done means bullet 1: CI "... runs outcomes 1-5 headless" —
+        # outcome 1 names "ZEXDOC and ZEXALL under --cpu z80"; a ci.yml that
+        # keeps every other pinned half but drops the Z80 exerciser runs must
+        # be named for BOTH programs; the gate's four CP/M program greps
+        # (TST8080/8080EXM/CPUTEST/8080PRE) alone never pinned them.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_ZEX, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run ZEXDOC under --cpu z80",
+                "ci.yml does not run ZEXALL under --cpu z80",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_version_that_skips_a_minor_is_named(self):
+        # GOAL Done means bullet 2: "the tag matches the Cargo.toml version,
+        # which moves to the next minor version" — the past-latest check
+        # alone never pinned *next*: a one-voice repo at 0.5.0 (Cargo ==
+        # CHANGELOG `## [0.5.0]` == tag v0.5.0) whose latest other tag is
+        # v0.3.0 skipped a minor. Read-only git tag state.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.5.0",
+                "# Changelog\n\n## [0.5.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_OK, "v0.5.0")
+            subprocess.run(["git", "-C", str(root), "tag", "v0.3.0"],
+                           check=True, capture_output=True)
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "version 0.5.0 does not move to the next minor version from v0.3.0",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
