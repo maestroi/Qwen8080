@@ -1,4 +1,0 @@
-./checks/cpm09.sh
-cpm09: PASS
-rc=0
-(tag v0.4.0 placed locally at 0ef6335 — the gate's only red clause; never pushed, OpenLoop re-tags/pushes at the release merge)
