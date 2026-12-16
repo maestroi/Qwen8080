@@ -135,6 +135,43 @@ if [ -f "$ci" ]; then
 		|| note "ci.yml does not run STAT for the ~4 MB space (GOAL outcome 4)"
 	has 'This CP/M program requires a Z80 CPU\.' "$ci_body" \
 		|| note "ci.yml does not run the 8080 half of GOAL outcome 5 (This CP/M program requires a Z80 CPU.)"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — the outcome
+	# CONTENT halves: outcome 2 names the sign-on (`BBC BASIC (Z80) Version
+	# 5.00`, `(C) Copyright R.T.Russell 2025`), the typed FOR/PRINT/NEXT/
+	# RUN/LIST program and the `*BYE` exit; outcome 4 names "`DIR` ... lists
+	# the Digital Research tools" and "`STAT` reports about 4 MB of space";
+	# outcome 5 names the compiler sign-on (`Hi-Tech C Compiler (CP/M-80)
+	# V3.09-…`, `Copyright (C) 1984-87 HI-TECH SOFTWARE`) and "`HELLO`
+	# prints `hello, world`". One grep per half on the stripped body,
+	# strictly stronger (the real ci.yml carries every one).
+	has 'Version 5\.00' "$ci_body" \
+		|| note "ci.yml does not prove the BBC BASIC sign-on (Version 5.00) (GOAL outcome 2)"
+	has 'R\.T\.Russell' "$ci_body" \
+		|| note "ci.yml does not prove the BBC BASIC copyright (R.T.Russell) (GOAL outcome 2)"
+	has 'FOR I=1 TO' "$ci_body" \
+		|| note "ci.yml does not run the outcome-2 program (FOR/PRINT/NEXT) (GOAL outcome 2)"
+	has 'RUN' "$ci_body" \
+		|| note "ci.yml does not run the outcome-2 program (RUN) (GOAL outcome 2)"
+	has 'LIST' "$ci_body" \
+		|| note "ci.yml does not show the outcome-2 program with LIST (GOAL outcome 2)"
+	has '\*BYE' "$ci_body" \
+		|| note "ci.yml does not run the outcome-2 *BYE exit (GOAL outcome 2)"
+	has 'PIP' "$ci_body" \
+		|| note "ci.yml does not prove DIR lists the Digital Research tools (PIP) (GOAL outcome 4)"
+	has 'Space: 4' "$ci_body" \
+		|| note "ci.yml does not prove STAT reports about 4 MB of space (GOAL outcome 4)"
+	has 'Hi-Tech Z80 C Compiler' "$ci_body" \
+		|| note "ci.yml does not prove the HI-TECH C compiler sign-on (GOAL outcome 5)"
+	has 'HI-TECH SOFTWARE' "$ci_body" \
+		|| note "ci.yml does not prove the HI-TECH SOFTWARE copyright (GOAL outcome 5)"
+	has 'hello, world' "$ci_body" \
+		|| note "ci.yml does not prove HELLO prints hello, world (GOAL outcome 5)"
+	# GOAL Done means bullet 1 with outcome 6's named headless form:
+	# `--headless --keys keys.txt` — the `basic --headless` and
+	# `--cpu z80 --headless` greps pinned the flags, never the key-file
+	# half of the form.
+	has '--keys' "$ci_body" \
+		|| note "ci.yml does not run the headless outcomes with the key file (--keys) (GOAL outcome 6)"
 fi
 
 # Versioning is one voice: Cargo.toml == CHANGELOG section == tag.

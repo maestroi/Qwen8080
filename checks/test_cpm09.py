@@ -181,6 +181,16 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
       Z80 CPU.` (CI_NO_8080_NEG) — and only boots a pre-made image without
       `mkdisk` (CI_BOOT_ONLY, the `mkdisk|boot` disjunction split one grep
       per half) is named for every missing half in one run.
+    * the outcome CONTENT halves closed: a ci.yml that runs `basic
+      --headless` but never types the FOR/PRINT/NEXT/RUN/LIST program,
+      never greps the sign-on (`Version 5.00`, `R.T.Russell`) and never
+      exits with `*BYE` (CI_NO_BASIC_OUTCOME); runs DIR/STAT but never
+      checks the PIP listing or the ~4 MB space (CI_NO_DISK_CONTENT);
+      compiles and runs the 8080 refusal but never checks the compiler
+      banner, the `HI-TECH SOFTWARE` copyright or `hello, world`
+      (CI_NO_HITECH_CONTENT); and runs headless without the `--keys` key
+      file (outcome 6's named form, re-pinned into CI_NO_OUTCOMES) is
+      named for every missing half in one run.
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -247,6 +257,34 @@ CI_8080_NEG_RUN = ("      - run: i8080 cpm fixtures/HELLO8080.COM "
                    "> hello8080.log && grep -q 'This CP/M program requires "
                    "a Z80 CPU.' hello8080.log\n")
 
+# CI_OK's remaining GOAL outcome content halves, mirroring the real ci.yml's
+# grep lines: outcome 2's sign-on/program/*BYE (the real ci.yml's outcome-2
+# step types the FOR/PRINT/NEXT program, greps `Version 5.00` and
+# `R.T.Russell`), outcome 4's DIR-lists-the-tools (PIP) and STAT-reports-
+# ~4MB (Space: 4) content greps, and outcome 5's compiler banner and
+# `hello, world` output greps. Each kept free of the words the OTHER clauses
+# grep (`boot`, `--headless`, `--cpu z80`, `SAVE`/`LOAD`/`SQUARES`/`disk ls`,
+# `mkdisk`, `C HELLO.C`, `ASM`, `DIR`, `STAT`, `cpmls`) so the derived
+# fixtures' defect sets stay exactly as pinned — the one exception is the
+# banner line's own `HI-TECH` (the hi-tech download greps match it
+# case-insensitively), handled by reworking CI_HITECH_COMMENT to comment the
+# banner line out too, re-pinning its set to the LARGER defect set.
+CI_BASIC_OUTCOME_RUN = ("      - run: printf '100 10 FOR I=1 TO 3\\n100 \\n"
+                        "100 20 PRINT I*I\\n100 \\n100 30 NEXT\\n100 \\n"
+                        "100 RUN\\n100 \\n100 LIST\\n100 \\n100 *BYE\\n100 \\n' "
+                        "> fixtures/basic2.keys && i8080 basic --keys "
+                        "fixtures/basic2.keys | grep -q 'Version 5.00' "
+                        "&& i8080 basic --keys fixtures/basic2.keys "
+                        "| grep -q 'R.T.Russell'\n")
+
+CI_DISK_CONTENT_RUN = ("      - run: grep -q 'PIP' hd4.log "
+                       "&& grep -Eq 'Space: 4[01][0-9][0-9]k' hd4.log\n")
+
+CI_HITECH_CONTENT_RUN = ("      - run: grep -q 'Hi-Tech Z80 C Compiler "
+                         "(CP/M-80) V3.09-22' hd5.log && grep -q 'HI-TECH "
+                         "SOFTWARE' hd5.log && grep -q 'hello, world' "
+                         "hd5.log\n")
+
 CI_OK = """name: ci
 on:
   push:
@@ -268,6 +306,7 @@ jobs:
       - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img
 @@PERSIST@@
 """.replace("@@OUTCOME_REST@@", CI_ASM_RUN + CI_DISK_TOOLS_RUN + CI_8080_NEG_RUN
+           + CI_BASIC_OUTCOME_RUN + CI_DISK_CONTENT_RUN + CI_HITECH_CONTENT_RUN
            ).replace("@@PERSIST@@", CI_PERSIST_RUN)
 
 # CI_OK minus the outcome 1 assembler run — a ci.yml that runs every other
@@ -291,6 +330,24 @@ CI_NO_8080_NEG = CI_OK.replace(CI_8080_NEG_RUN, "")
 CI_BOOT_ONLY = CI_OK.replace(
     "      - run: mkdisk fixtures/cpm.img && boot cpm.img\n",
     "      - run: boot cpm.img\n")
+
+# CI_OK's outcome-2 run removed — a ci.yml that runs `basic --headless` but
+# never types the FOR/PRINT/NEXT program, never greps the sign-on
+# (`Version 5.00`, `R.T.Russell`) and never exits with `*BYE` (GOAL outcome
+# 2; the gate's `basic --headless` grep pinned the run act only).
+CI_NO_BASIC_OUTCOME = CI_OK.replace(CI_BASIC_OUTCOME_RUN, "")
+
+# CI_OK's outcome-4 content greps removed — a ci.yml that runs DIR and STAT
+# but never checks the listing for the Digital Research tools (PIP) or the
+# ~4 MB space (Space: 4) (GOAL outcome 4; the gate's DIR/STAT run greps
+# pinned the acts only).
+CI_NO_DISK_CONTENT = CI_OK.replace(CI_DISK_CONTENT_RUN, "")
+
+# CI_OK's outcome-5 content greps removed — a ci.yml that compiles HELLO.C
+# and runs the 8080 refusal but never checks the compiler banner or the
+# `hello, world` output (GOAL outcome 5; the compile/refusal greps pinned
+# those acts only).
+CI_NO_HITECH_CONTENT = CI_OK.replace(CI_HITECH_CONTENT_RUN, "")
 
 # CI_OK's GOAL outcome-3 run removed — a ci.yml that runs every other outcome
 # headless but never SAVEs/LOADs the saved program on a disk image and never
@@ -513,10 +570,16 @@ CI_CPMTOOLS_COMMENT = CI_OK.replace(
 # their source URL — GOAL Done means bullet 1: "downloads the HI-TECH C
 # files from their source URL"; the gate's bare name grep and URL grep both
 # match comment lines, so a comment-only mention passed both (same
-# comment-mention class, named for both halves in one run).
+# comment-mention class, named for both halves in one run). The banner
+# line's `HI-TECH` would keep the name grep green on the stripped body, so
+# the fixture comments the banner line out too — its expected set grows to
+# the LARGER defect set (download + URL + banner + copyright + hello-world)
+# in the same increment, never looser.
 CI_HITECH_COMMENT = CI_OK.replace(
     "      - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz\n",
-    "      # download the HI-TECH C files from https://github.com/agn453/HI-TECH-Z80-C\n")
+    "      # download the HI-TECH C files from https://github.com/agn453/HI-TECH-Z80-C\n").replace(
+    CI_HITECH_CONTENT_RUN,
+    "      # check the compiler sign-on and the hello, world output\n")
 
 # The comment-mention class closed across the WHOLE ci.yml block in ONE
 # rework (the fmt/clippy/cpmtools/HI-TECH/C-HELLO clause-by-clause precedents
@@ -1019,6 +1082,28 @@ class Cpm09GateTest(unittest.TestCase):
                 "(GOAL outcome 4)",
                 "ci.yml does not run the 8080 half of GOAL outcome 5 "
                 "(This CP/M program requires a Z80 CPU.)",
+                "ci.yml does not prove the BBC BASIC sign-on "
+                "(Version 5.00) (GOAL outcome 2)",
+                "ci.yml does not prove the BBC BASIC copyright "
+                "(R.T.Russell) (GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program "
+                "(FOR/PRINT/NEXT) (GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program (RUN) "
+                "(GOAL outcome 2)",
+                "ci.yml does not show the outcome-2 program with LIST "
+                "(GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 *BYE exit "
+                "(GOAL outcome 2)",
+                "ci.yml does not prove DIR lists the Digital Research tools "
+                "(PIP) (GOAL outcome 4)",
+                "ci.yml does not prove STAT reports about 4 MB of space "
+                "(GOAL outcome 4)",
+                "ci.yml does not prove the HI-TECH C compiler sign-on "
+                "(GOAL outcome 5)",
+                "ci.yml does not prove the HI-TECH SOFTWARE copyright "
+                "(GOAL outcome 5)",
+                "ci.yml does not prove HELLO prints hello, world "
+                "(GOAL outcome 5)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1062,6 +1147,30 @@ class Cpm09GateTest(unittest.TestCase):
                 "(GOAL outcome 4)",
                 "ci.yml does not run the 8080 half of GOAL outcome 5 "
                 "(This CP/M program requires a Z80 CPU.)",
+                "ci.yml does not prove the BBC BASIC sign-on "
+                "(Version 5.00) (GOAL outcome 2)",
+                "ci.yml does not prove the BBC BASIC copyright "
+                "(R.T.Russell) (GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program "
+                "(FOR/PRINT/NEXT) (GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program (RUN) "
+                "(GOAL outcome 2)",
+                "ci.yml does not show the outcome-2 program with LIST "
+                "(GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 *BYE exit "
+                "(GOAL outcome 2)",
+                "ci.yml does not prove DIR lists the Digital Research tools "
+                "(PIP) (GOAL outcome 4)",
+                "ci.yml does not prove STAT reports about 4 MB of space "
+                "(GOAL outcome 4)",
+                "ci.yml does not prove the HI-TECH C compiler sign-on "
+                "(GOAL outcome 5)",
+                "ci.yml does not prove the HI-TECH SOFTWARE copyright "
+                "(GOAL outcome 5)",
+                "ci.yml does not prove HELLO prints hello, world "
+                "(GOAL outcome 5)",
+                "ci.yml does not run the headless outcomes with the key "
+                "file (--keys) (GOAL outcome 6)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1802,6 +1911,12 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "ci.yml does not download the HI-TECH C files",
                 "ci.yml does not download the HI-TECH C files from their source URL",
+                "ci.yml does not prove the HI-TECH C compiler sign-on "
+                "(GOAL outcome 5)",
+                "ci.yml does not prove the HI-TECH SOFTWARE copyright "
+                "(GOAL outcome 5)",
+                "ci.yml does not prove HELLO prints hello, world "
+                "(GOAL outcome 5)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -2136,6 +2251,97 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "ci.yml does not make a fresh image (mkdisk)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+
+    def test_ci_without_outcome2_signon_and_program_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 2 naming the sign-on (`BBC BASIC (Z80) Version 5.00`,
+        # `(C) Copyright R.T.Russell 2025`), the typed FOR/PRINT/NEXT/RUN/
+        # LIST program and the `*BYE` exit — a ci.yml that runs
+        # `basic --headless` but never the program, the sign-on greps or
+        # *BYE must name every missing half in one run; the gate's
+        # `basic --headless` grep pinned the run act only.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_BASIC_OUTCOME, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_BASIC_OUTCOME, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not prove the BBC BASIC sign-on "
+                "(Version 5.00) (GOAL outcome 2)",
+                "ci.yml does not prove the BBC BASIC copyright "
+                "(R.T.Russell) (GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program "
+                "(FOR/PRINT/NEXT) (GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program (RUN) "
+                "(GOAL outcome 2)",
+                "ci.yml does not show the outcome-2 program with LIST "
+                "(GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 *BYE exit "
+                "(GOAL outcome 2)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_outcome4_content_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 4 naming "`DIR` at `A>` lists the Digital Research tools,
+        # and `STAT` reports about 4 MB of space" — a ci.yml that runs DIR
+        # and STAT but never checks the PIP listing or the ~4 MB space must
+        # name BOTH content halves in one run; the gate's DIR/STAT run
+        # greps pinned the acts only.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_DISK_CONTENT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_DISK_CONTENT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not prove DIR lists the Digital Research tools "
+                "(PIP) (GOAL outcome 4)",
+                "ci.yml does not prove STAT reports about 4 MB of space "
+                "(GOAL outcome 4)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_outcome5_content_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 5 naming the compiler sign-on (`Hi-Tech C Compiler
+        # (CP/M-80) V3.09-…`, `Copyright (C) 1984-87 HI-TECH SOFTWARE`) and
+        # "`HELLO` prints `hello, world`" — a ci.yml that compiles and runs
+        # the 8080 refusal but never checks the banner or the output must
+        # name all three halves in one run; the compile/refusal greps
+        # pinned those acts only.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_HITECH_CONTENT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_HITECH_CONTENT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not prove the HI-TECH C compiler sign-on "
+                "(GOAL outcome 5)",
+                "ci.yml does not prove the HI-TECH SOFTWARE copyright "
+                "(GOAL outcome 5)",
+                "ci.yml does not prove HELLO prints hello, world "
+                "(GOAL outcome 5)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
