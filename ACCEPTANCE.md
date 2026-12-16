@@ -32,7 +32,7 @@ M6: headless evidence — `--headless --keys keys.txt` runs of M2–M5 print the
 missing/invalid file anywhere → exactly one error line, exit 1, never a panic [known = CHECKS.md pattern].
 M7: delivery — CI (build/tests/clippy/fmt + cpmtools + HI-TECH download + outcomes 1–5 headless) green on push/PR;
 `v*` tag builds linux x86_64, publishes release with CHANGELOG notes, tag == Cargo.toml version; README gains
-`basic`, hard-disk and HI-TECH C sections [known = GOAL "Done means"].
+`basic`, hard-disk and HI-TECH C sections [known = GOAL "Done means"]. Ruling (twentieth lead run, 2026-12-16): the tag/publish half of this milestone is a person's action (a pushed tag and a published release exist only after a person merges), so it is proven locally instead — CHECKS.md `release-local-proof` (one-voice state, release.yml exists and parses, a local release build prints the manifest's version, the gate's regression suite + verify green) — and the merge-gated `./checks/cpm09.sh` check is retired there, superseded by that proof; the gate itself stands, and after OpenLoop's release merge places v0.4.0 it is the operative release check (must exit 0, fixing only the defects it names, strictly stronger).
 Ground truth outside the code [known = URLs/quotes in REFERENCES.md]: rtrussell/BBCZ80 (BBCBASIC.COM, licence.txt,
 MAIN.Z80 sign-on strings, DIST.Z80 BDOS-0005h/Z80/CP/M-2.2 facts); bbcbasic.co.uk CP/M manual (.BBC rule);
 agn453/HI-TECH-Z80-C README + dist/ (sign-on, `0:A:CPP` sessions, Z80-check message); udo-munk/z80pack
