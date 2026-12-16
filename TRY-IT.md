@@ -29,8 +29,11 @@ is exact.
   ```sh
   mkdir -p fixtures
   base=https://altairclone.com/downloads/cpu_tests
-  for f in TST8080.COM TST8080.ASM 8080EXM.COM; do curl -fsSL -o "fixtures/$f" "$base/$f"; done
-  for f in zexdoc zexall; do curl -fsSL -o "fixtures/${f^^}.COM" "https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/$f.com"; done
+  curl -fsSL -o fixtures/TST8080.COM "$base/TST8080.COM"
+  curl -fsSL -o fixtures/TST8080.ASM "$base/TST8080.ASM"
+  curl -fsSL -o fixtures/8080EXM.COM "$base/8080EXM.COM"
+  curl -fsSL -o fixtures/ZEXDOC.COM https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexdoc.com
+  curl -fsSL -o fixtures/ZEXALL.COM https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexall.com
   ```
 
   (The HI-TECH C compiler files come from their own URL, fetched in step 6.)
@@ -142,8 +145,8 @@ is exact.
     Evidence: `sw04.txt`; the real-terminal DIR screen is
     `.git/openloop-evidence/ux/M7-1216-0046-re-check-grep-q-EXEC/02-after-DIR.txt`.
 11. cpmtools reads it too: `cpmls -f z80pack-hd hd.img` lists the same files
-    as `./target/release/i8080 disk ls hd.img` (my run: normalized diff
-    clean over the nine tools).
+    as `./target/release/i8080 disk ls hd.img` — including `SQUARES.BBC`
+    (my run: normalized diff clean over all listed files).
 
 ## Step 5 — outcome 5: HI-TECH C builds and runs a program
 
@@ -178,8 +181,13 @@ is exact.
     Evidence: `sw05.txt`.
 14. The 8080 stays an 8080: `./target/release/i8080 disk get hd.img
     HELLO.COM` (13,029 bytes, my run), then `./target/release/i8080 cpm
-    HELLO.COM` — no `--cpu z80` — prints `This CP/M program requires a Z80
-    CPU.` instead (rc 0). Evidence: `sw05.txt`.
+    HELLO.COM` — no `--cpu z80` — prints this instead (rc 0):
+
+    ```
+    This CP/M program requires a Z80 CPU.
+    ```
+
+    Evidence: `sw05.txt`.
 
 ## Step 6 — outcome 6: headless proofs, and errors are one line
 
