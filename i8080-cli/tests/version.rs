@@ -17,10 +17,10 @@ fn i8080(args: &[&str]) -> (bool, String, String) {
     )
 }
 
-/// The version number documented in Cargo.toml (workspace version 0.3.0,
-/// moved by the Z80 goal's M14 next-minor move); the binary must print
-/// exactly this.
-const EXPECTED_VERSION: &str = "0.3.0";
+/// The version number documented in Cargo.toml (workspace version 0.4.0,
+/// moved by the Z80-software goal's M7 next-minor move, superseding the
+/// 0.3.0 pin); the binary must print exactly this.
+const EXPECTED_VERSION: &str = "0.4.0";
 
 #[test]
 fn version_exits_zero_and_prints_the_version() {

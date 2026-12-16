@@ -20,14 +20,18 @@ grep -q '^## What to install or build' "$doc" || fail "no '## What to install or
 grep -q 'cargo build --release -p i8080-cli' "$doc" || fail "build section does not name 'cargo build --release -p i8080-cli'"
 grep -q 'mkdir -p fixtures' "$doc" || fail "fetch section does not create fixtures/"
 grep -q 'curl -fsSL -o fixtures/TST8080.COM' "$doc" || fail "no fetch of fixtures/TST8080.COM"
-grep -q 'curl -fsSL -o fixtures/cpm2-plm.zip http://www.cpm.z80.de/download/cpm2-plm.zip' "$doc" || fail "no http fetch of cpm2-plm.zip (DIRECTION ruling)"
+grep -q 'curl -fsSL -o fixtures/TST8080.ASM' "$doc" || fail "no fetch of fixtures/TST8080.ASM"
+grep -q 'curl -fsSL -o fixtures/8080EXM.COM' "$doc" || fail "no fetch of fixtures/8080EXM.COM"
+grep -q 'curl -fsSL -o fixtures/ZEXDOC.COM' "$doc" || fail "no fetch of fixtures/ZEXDOC.COM"
+grep -q 'curl -fsSL -o fixtures/ZEXALL.COM' "$doc" || fail "no fetch of fixtures/ZEXALL.COM"
+grep -q 'github.com/agn453/HI-TECH-Z80-C' "$doc" || fail "no fetch source for the HI-TECH C files"
 
 # 2. Every GOAL "Success looks like" outcome covered by a step heading.
 n_out=$(awk '/^## Success looks like/{f=1;next} /^## /{f=0} f&&/^[0-9]+\. /{n++} END{print n+0}' "$REPO_DIR/GOAL.md")
 [ "$n_out" -ge 1 ] || fail "GOAL.md has no numbered outcomes"
 i=1
 while [ "$i" -le "$n_out" ]; do
-	grep -Eq "^## Step .*\(outcome $i([^0-9]|$)" "$doc" || fail "outcome $i is not covered by any step heading"
+	grep -Eq "^## Step [0-9]+[^#]*outcome $i([^0-9]|$)" "$doc" || fail "outcome $i is not covered by any step heading"
 	i=$((i + 1))
 done
 
@@ -35,22 +39,25 @@ done
 grep -q 'verify: OK' "$doc" || fail "outcome 1: 'verify: OK' not quoted"
 grep -q 'CPU IS OPERATIONAL' "$doc" || fail "outcome 1: 'CPU IS OPERATIONAL' not quoted"
 grep -q 'SPACE INVADERS' "$doc" || fail "outcome 1: game list 'SPACE INVADERS' not quoted"
-grep -q 'TST8080.ASM' "$doc" || fail "outcome 2: TST8080.ASM not named"
-grep -q 'DUMP.ASM' "$doc" || fail "outcome 2: DUMP.ASM not named"
-grep -q '64K CP/M 2.2' "$doc" || fail "outcome 3: sign-on '64K CP/M 2.2' not quoted"
-grep -q 'A: PIP      COM :' "$doc" || fail "outcome 3: DIR format 'A: PIP      COM :' not quoted"
-grep -q 'NO FILE' "$doc" || fail "outcome 3: 'NO FILE' not quoted"
-grep -q '8080EXM' "$doc" || fail "outcome 4: 8080EXM not named"
-grep -q 'Tests complete' "$doc" || fail "outcome 4: 'Tests complete' not quoted"
-grep -q 'END OF ASSEMBLY' "$doc" || fail "outcome 5: 'END OF ASSEMBLY' not quoted"
-grep -q 'RECORDS WRITTEN 03' "$doc" || fail "outcome 5: 'RECORDS WRITTEN 03' not quoted"
-grep -q '0000 21 00 00 39' "$doc" || fail "outcome 5: hex line '0000 21 00 00 39' not quoted"
-grep -q 'ED NOTE.TXT' "$doc" || fail "outcome 6: 'ED NOTE.TXT' not named"
-grep -q 'WRITTEN UNDER ED, SURVIVES REBOOT' "$doc" || fail "outcome 6: TYPE line not quoted"
-grep -q 'disk get' "$doc" || fail "outcome 6: 'disk get' not named"
-grep -q -e '--headless --keys' "$doc" || fail "outcome 7: '--headless --keys' not named"
-grep -q -e "--until 'A>'" "$doc" || fail "outcome 7: \"--until 'A>'\" not named"
-grep -q '100 DIR' "$doc" || fail "outcome 7: keys format '100 DIR' not shown"
+grep -q 'Tests complete' "$doc" || fail "outcome 1: 'Tests complete' not quoted"
+grep -q 'BBC BASIC (Z80) Version 5.00' "$doc" || fail "outcome 2: BBC BASIC sign-on not quoted"
+grep -q 'R.T.Russell' "$doc" || fail "outcome 2: BBC BASIC credit not quoted"
+grep -q '\*BYE' "$doc" || fail "outcome 2: '*BYE' exit not named"
+grep -q 'SQUARES.BBC' "$doc" || fail "outcome 3: saved 'SQUARES.BBC' not quoted"
+grep -q '4177920' "$doc" || fail "outcome 4: 4 MB image size '4177920' not quoted"
+grep -q '64K CP/M 2.2' "$doc" || fail "outcome 4: sign-on '64K CP/M 2.2' not quoted"
+grep -q 'A: PIP      COM :' "$doc" || fail "outcome 4: DIR format 'A: PIP      COM :' not quoted"
+grep -q 'Space: 4004k' "$doc" || fail "outcome 4: STAT 'Space: 4004k' not quoted"
+grep -q 'Hi-Tech Z80 C Compiler' "$doc" || fail "outcome 5: compiler sign-on not quoted"
+grep -q 'HI-TECH SOFTWARE' "$doc" || fail "outcome 5: 'HI-TECH SOFTWARE' copyright not quoted"
+grep -q 'hello, world' "$doc" || fail "outcome 5: 'hello, world' not quoted"
+grep -q 'This CP/M program requires a Z80 CPU.' "$doc" || fail "outcome 5: 8080 refusal not quoted"
+grep -q -e '--headless --keys' "$doc" || fail "outcome 6: '--headless --keys' not named"
+grep -q -e "--until 'A>'" "$doc" || fail "outcome 6: \"--until 'A>'\" not named"
+grep -q '100 DIR' "$doc" || fail "outcome 6: keys format '100 DIR' not shown"
+grep -q 'i8080: disk get:' "$doc" || fail "outcome 6: one-line disk error not quoted"
+grep -q 'i8080: boot:' "$doc" || fail "outcome 6: one-line boot error not quoted"
+grep -q 'i8080: cpm:' "$doc" || fail "outcome 6: one-line cpm error not quoted"
 
 # 4. Numbered steps 1..N: each names an exact command/keys and quotes real
 # output; the final step is the Ctrl-] quit. (The step's own marker line
@@ -59,7 +66,7 @@ awk '
 	BEGIN {
 		cmdre = "(\\.\\./target/release/i8080|\\./target/release/i8080|\\./verify\\.sh|cargo |printf |--headless|--until|--keys)"
 		keyre = "(Backspace|Ctrl-C|Ctrl-\\]|Enter)"
-		outre = "(A>|PASS|OK|NO FILE|i8080:|SPACE INVADERS|Tests complete|END OF ASSEMBLY|RECORDS WRITTEN|256256|CP/M 2\\.2|CPU IS OPERATIONAL|WRITTEN UNDER ED|silent|identical)"
+		outre = "(A>|PASS|OK|NO FILE|i8080:|SPACE INVADERS|Tests complete|END OF ASSEMBLY|RECORDS WRITTEN|256256|CP/M 2\\.2|CPU IS OPERATIONAL|WRITTEN UNDER ED|silent|identical|BBC BASIC|Version 5\\.00|R\\.T\\.Russell|SQUARES\\.BBC|4177920|Space: 4004k|Hi-Tech|HI-TECH SOFTWARE|hello, world|requires a Z80)"
 	}
 	/^[0-9]+\. / {
 		n = $0; sub(/\..*/, "", n); n += 0

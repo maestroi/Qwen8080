@@ -14,5 +14,10 @@
 ## The BIOS
 Written for this project in 8080 assembly, following Digital Research's CBIOS.ASM skeleton and the CP/M 2.2 Alteration Guide, under the project's own licence.
 
+## BBC BASIC (Z80): the embedded program
+- Source: https://github.com/rtrussell/BBCZ80 — the ready-built CP/M program `bin/cpm/BBCBASIC.COM` (18944 bytes), fetched from https://raw.githubusercontent.com/rtrussell/BBCZ80/master/bin/cpm/BBCBASIC.COM (REFERENCES.md).
+- Author: R.T. Russell. Licence (licence.txt, zlib-style): "Copyright (c) 2024, Richard T. Russell, http://www.rtrussell.co.uk/ — provided 'as-is' … Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the restrictions: 1. the origin must not be misrepresented … 2. altered versions must be plainly marked … 3. this notice may not be removed or altered."
+- Use here: the unmodified program, committed at `i8080-cli/bbc/BBCBASIC.COM` and embedded in the binary (GOAL Constraints allow this with the licence); the name "BBC BASIC" is used by permission of the BBC and does not pass to derived or forked works (the repo README), so the emulator ships the original file, unchanged — never modified, never linked into or derived from.
+
 ## The game
 Written for this project in 8080 assembly, under the project's own licence. No Space Invaders (Taito/Midway) ROM or graphics are used.

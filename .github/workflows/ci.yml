@@ -237,3 +237,131 @@ jobs:
             exit 1
           fi
           echo "outcome 5: OK (the 8080 did not complete ZEXDOC)"
+
+  z80-software:
+    # GOAL outcomes 2-5 of the Z80-software goal, headless: BBC BASIC
+    # (outcomes 2-3), the 4 MB hard disk with cpmtools as the independent
+    # reader (outcome 4) and the HI-TECH C compile-and-run (outcome 5, the
+    # compiler files downloaded from their source URL — never committed).
+    # Outcome 1 ("nothing that works today breaks") is the verify,
+    # cpu-tests, cpm-boot and z80-exercisers jobs above. cpmtools comes
+    # from apt (its 2.23 diskdefs carry z80pack-hd); BBCBASIC.COM ships
+    # inside the binary, so nothing is downloaded for BASIC.
+    name: GOAL outcomes 2-5 headless (BBC BASIC, hard disk, HI-TECH C)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-ci-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-ci-cargo-
+
+      - name: Install cpmtools (the independent image reader)
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y cpmtools
+          command -v cpmls
+
+      - name: Build release binary
+        run: cargo build --release --locked -p i8080-cli
+
+      - name: Download the HI-TECH C files from their source URL (agn453/HI-TECH-Z80-C)
+        run: |
+          set -e
+          mkdir -p fixtures/hitech
+          curl -fsSL --retry 2 --max-time 300 \
+            -o fixtures/hitech/master.tar.gz \
+            https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
+          tar -xzf fixtures/hitech/master.tar.gz -C fixtures/hitech
+          cp fixtures/hitech/HI-TECH-Z80-C-master/dist/* fixtures/
+          mv fixtures/C309-22.COM fixtures/C.COM
+          ls -l fixtures
+
+      - name: "Outcome 2 - BBC BASIC: sign-on, FOR/PRINT/NEXT, RUN, LIST, *BYE"
+        run: |
+          set -e
+          printf '100 10 FOR I=1 TO 3\n100 \n100 20 PRINT I*I\n100 \n100 30 NEXT\n100 \n100 RUN\n100 \n100 LIST\n100 \n100 *BYE\n100 \n' > fixtures/basic2.keys
+          timeout 300 ./target/release/i8080 basic --headless --keys fixtures/basic2.keys > basic2.log 2>&1
+          cr=$(tr -d '\r' < basic2.log)
+          printf '%s\n' "$cr" | grep -q 'BBC BASIC (Z80) Version 5.00'
+          printf '%s\n' "$cr" | grep -q 'Copyright R.T.Russell 2025'
+          # RUN prints three lines ending in 1, 4 and 9 — GOAL's wording
+          # (BBC BASIC right-aligns and pads them; a full-line grep would be
+          # stricter than GOAL, per the standing ruling).
+          for v in 1 4 9; do printf '%s\n' "$cr" | grep -q "$v\$"; done
+          listed=$(printf '%s\n' "$cr" | awk '/^>LIST$/{f=1;next} f&&/\*BYE/{f=0} f')
+          [ -n "$listed" ]
+          printf '%s\n' "$listed" | grep -qE '20 +PRINT +I\*I'
+          # T4 / GOAL outcome 2 as restored (552d9cb): *BYE leaves the
+          # emulator back at the host shell — the warm boot ends the session,
+          # so CP/M's A> never appears and the run ends on the *BYE echo on a
+          # clean line.
+          if printf '%s\n' "$cr" | grep -q 'A>'; then echo "reached CP/M's A> prompt"; exit 1; fi
+          printf '%s\n' "$cr" | grep -v '^[[:space:]]*$' | tail -n 1 | grep -q '\*BYE'
+          echo "outcome 2: OK"
+
+      - name: "Outcome 3 - SAVE/LOAD survives a restart; SQUARES.BBC on the image"
+        run: |
+          set -e
+          ./target/release/i8080 mkdisk --force fixtures/basic3.img
+          printf '100 10 FOR I=1 TO 3\n100 \n100 20 PRINT I*I\n100 \n100 30 NEXT\n100 \n100 RUN\n100 \n100 SAVE "SQUARES"\n100 \n100 *BYE\n100 \n' > fixtures/basic3.keys
+          timeout 300 ./target/release/i8080 basic --headless --keys fixtures/basic3.keys fixtures/basic3.img > basic3.log 2>&1
+          ./target/release/i8080 disk ls fixtures/basic3.img | grep -qx 'SQUARES.BBC'
+          printf '100 LOAD "SQUARES"\n100 \n100 RUN\n100 \n100 *BYE\n100 \n' > fixtures/basic3b.keys
+          timeout 300 ./target/release/i8080 basic --headless --keys fixtures/basic3b.keys fixtures/basic3.img > basic3b.log 2>&1
+          cr=$(tr -d '\r' < basic3b.log)
+          for v in 1 4 9; do printf '%s\n' "$cr" | grep -q "$v\$"; done
+          echo "outcome 3: OK"
+
+      - name: "Outcome 4 - 4 MB hard disk: boot, DIR, STAT ~4 MB, cpmls parity"
+        run: |
+          set -e
+          ./target/release/i8080 mkdisk --hd fixtures/hd4.img
+          [ "$(stat -c %s fixtures/hd4.img)" -eq 4177920 ]
+          printf '100 DIR\n100 \n100 STAT\n100 \n100 ^]\n' > fixtures/hd4.keys
+          timeout 600 ./target/release/i8080 boot --cpu z80 --headless --keys fixtures/hd4.keys fixtures/hd4.img > hd4.log 2>&1
+          grep -q 'A>' hd4.log
+          grep -q 'PIP' hd4.log
+          grep -Eq 'Space: 4[01][0-9][0-9]k' hd4.log
+          # cpmtools parity — the independent reader lists exactly the same
+          # files: cpmls prints a user header per user and lowercases names,
+          # disk ls keeps its uppercase contract, so normalize both (the
+          # M4 ruling, as checks/sw04.sh).
+          norm_names() {
+            awk 'NF==1 { print $1; next } NF>=2 { print $1 "." $2; next }' |
+              sed '/^$/d; /^[0-9][0-9]*:$/d' | tr '[:upper:]' '[:lower:]' | sort
+          }
+          cpmls -f z80pack-hd fixtures/hd4.img | norm_names > cpmls4.txt
+          ./target/release/i8080 disk ls fixtures/hd4.img | norm_names > ls4.txt
+          diff cpmls4.txt ls4.txt
+          echo "outcome 4: OK"
+
+      - name: "Outcome 5 - HI-TECH C: C HELLO.C compiles, HELLO prints hello, world; the 8080 says no"
+        run: |
+          set -e
+          printf 'main() { printf("hello, world\\n"); }\n' > fixtures/HELLO.C
+          ./target/release/i8080 disk put fixtures/hd4.img \
+            fixtures/C.COM fixtures/CPP.COM fixtures/P1.COM fixtures/CGEN.COM \
+            fixtures/OPTIM.COM fixtures/ZAS.COM fixtures/LINQ.COM \
+            'fixtures/$EXEC.COM' fixtures/CRTCPM.OBJ fixtures/LIBC.LIB \
+            fixtures/*.H fixtures/HELLO.C
+          printf '100 C HELLO.C\n100 \n100 HELLO\n100 \n' > fixtures/hd5.keys
+          timeout 1800 ./target/release/i8080 boot --cpu z80 --headless --keys fixtures/hd5.keys --until 'A>' fixtures/hd4.img > hd5.log 2>&1
+          grep -q 'Hi-Tech Z80 C Compiler (CP/M-80) V3.09-22' hd5.log
+          grep -q 'HI-TECH SOFTWARE' hd5.log
+          grep -q 'hello, world' hd5.log
+          ./target/release/i8080 disk get fixtures/hd4.img HELLO.COM -o fixtures/HELLO8080.COM
+          ./target/release/i8080 cpm fixtures/HELLO8080.COM > hello8080.log 2>&1 || true
+          grep -q 'This CP/M program requires a Z80 CPU.' hello8080.log
+          echo "outcome 5: OK"

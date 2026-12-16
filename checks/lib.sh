@@ -3,7 +3,10 @@
 # real product command, writes evidence to .git/openloop-evidence/<MILE>.*,
 # and prints "<MILE>: PASS" or "<MILE>: FAIL: why" (exit 0/1).
 
-REPO_DIR=$(cd "$(dirname "$0")/.." && pwd)
+# Z_REPO override (probe hook, Z_FIXTURES precedent): points every gate at a
+# fixture repo so a gate's defect naming can be regression-tested (checks/
+# test_cpm09.py) without touching the real repo's state. Default unchanged.
+REPO_DIR=${Z_REPO:-$(cd "$(dirname "$0")/.." && pwd)}
 # Z_FIXTURES override (probe hook, tryit.sh target-arg precedent): points
 # fetch_fixture at a directory of deliberately wrong fixtures so a check can
 # be seen to fail without touching the repo's fixtures/ or its verdicts.
@@ -32,6 +35,21 @@ fetch_zip() {
 		rm -rf "$dir" && mkdir -p "$dir" || return 1
 		curl -fsSL --retry 2 --max-time 300 -o "$dir/$1.zip" "$2" \
 			&& unzip -q -o "$dir/$1.zip" -d "$dir" \
+			&& touch "$dir/.fetched" \
+			|| { rm -rf "$dir"; return 1; }
+	fi
+	printf '%s\n' "$dir"
+}
+
+# fetch_tar NAME URL — download a tar.gz into fixtures/NAME/ (cached via a
+# .fetched marker) and extract it there; echoes the extract dir. Used for
+# the HI-TECH C dist (agn453/HI-TECH-Z80-C master.tar.gz) — data, never run.
+fetch_tar() {
+	dir=$FIXTURES/$1
+	if [ ! -f "$dir/.fetched" ]; then
+		rm -rf "$dir" && mkdir -p "$dir" || return 1
+		curl -fsSL --retry 2 --max-time 300 -o "$dir/$1.tar.gz" "$2" \
+			&& tar -xzf "$dir/$1.tar.gz" -C "$dir" \
 			&& touch "$dir/.fetched" \
 			|| { rm -rf "$dir"; return 1; }
 	fi

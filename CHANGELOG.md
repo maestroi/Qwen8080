@@ -8,6 +8,43 @@ The release workflow (`.github/workflows/release.yml`) uses the `## [x.y.z]`
 section matching the pushed `v*` tag as the GitHub Release notes; the tag must
 match the version in `Cargo.toml`.
 
+## [0.4.0] - 2026-12-16
+
+### Added
+
+- BBC BASIC: `i8080 basic [work.img]` starts BBC BASIC (Z80) at once — no
+  CP/M prompt, nothing to download (the unmodified 18,944-byte
+  `BBCBASIC.COM` ships inside the emulator); sign-on `BBC BASIC (Z80)
+  Version 5.00` / `(C) Copyright R.T.Russell 2025`, numbered lines, `RUN`,
+  `LIST`, `*BYE` back to the shell; with an image, `SAVE`/`LOAD` persist
+  (`SQUARES.BBC`); without one, a one-line warning says saved programs are
+  lost on exit.
+- The 4 MB hard disk: `i8080 mkdisk --hd work.img` writes the z80pack-hd
+  image (128-byte sectors × 128 × 255 tracks, 2K blocks, no system tracks)
+  with the Digital Research tools; `disk ls/put/get` work on both image
+  kinds (the kind is known from the file size); `boot --cpu z80` boots it
+  as A: (`DIR` lists the tools, `STAT` about 4 MB); cpmtools
+  (`cpmls -f z80pack-hd`) lists the same files as `disk ls`.
+- HI-TECH C: the compiler files (agn453/HI-TECH-Z80-C `dist/`, never
+  committed) plus `HELLO.C` go onto the hard disk with `disk put`;
+  `C HELLO.C` at `A>` shows the sign-on `Hi-Tech Z80 C Compiler (CP/M-80)
+  V3.09-22` and `HELLO` prints `hello, world`; the same `HELLO.COM` run by
+  the 8080 prints `This CP/M program requires a Z80 CPU.` instead.
+- Headless runs for checks (GOAL outcome 6): `i8080 basic` and
+  `i8080 boot --cpu z80` take `--headless --keys keys.txt [--until 'A>']`
+  and print the console output with no terminal, exit 0.
+- CI done state: the push/PR workflow installs cpmtools, downloads the
+  HI-TECH C files from their source URL and runs GOAL outcomes 1–5 headless
+  (BBC BASIC, SAVE/LOAD persistence, the hard disk with cpmtools parity,
+  the C compile-and-run); README gains the `i8080 basic` (with BBC BASIC's
+  licence and credit), hard-disk and HI-TECH C (download URLs and a first
+  program) sections.
+
+### Changed
+
+- Version moves to 0.4.0; the release is tagged `v0.4.0` (the tag must match
+  Cargo.toml, and the GitHub Release notes are this section).
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

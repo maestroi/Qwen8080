@@ -66,15 +66,11 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        // `mkdisk [--force] <img>`: write the CP/M 2.2 system disk image.
+        // `mkdisk [--force] [--hd] <img>`: write the CP/M 2.2 system disk
+        // image; `--hd` writes the 4 MB z80pack hard-disk image instead (M4a).
         // Without --force an existing image is a one-line error, exit 1 —
         // the image is never overwritten by accident.
-        ["mkdisk", "--force", path] => run_mkdisk(path, true),
-        ["mkdisk", path] => run_mkdisk(path, false),
-        ["mkdisk"] => {
-            eprintln!("i8080: mkdisk: missing image argument (see i8080 --help)");
-            ExitCode::FAILURE
-        }
+        ["mkdisk", rest @ ..] => run_mkdisk(rest),
         // `disk put <img> <file>...`: store host files in a CP/M image (M5),
         // so they run from the A> prompt.
         ["disk", rest @ ..] => run_disk(rest),
@@ -82,6 +78,11 @@ fn main() -> ExitCode {
         // <img> [b.img]`: boot the real CP/M 2.2 (M4) — a terminal session,
         // or the headless proof that prints the console output.
         ["boot", rest @ ..] => run_boot(rest),
+        // `basic [--headless --keys keys.txt] [work.img]` (M2a): BBC BASIC
+        // (Z80) at once — the embedded unmodified BBCBASIC.COM on the Z80
+        // core with no CP/M prompt first; *BYE (OSCLI) is the exit-to-CP/M
+        // command — bare `BYE` answers "Mistake" in the unmodified COM.
+        ["basic", rest @ ..] => run_basic(rest),
         // Bare `cpm` is the edges rung's missing-argument case: exactly one
         // line on stderr, exit 1 — not the 4-line usage block (usage stays
         // available via --help and bare i8080).
@@ -102,12 +103,18 @@ fn usage_text() -> String {
     let mut s = String::new();
     s.push_str("usage: i8080 <command>\n");
     s.push_str("  cpm [--cpu 8080|z80] <file.com>  run a CP/M program (default 8080)\n");
-    s.push_str("  mkdisk [--force] <img>        write a CP/M 2.2 system disk image\n");
+    s.push_str(
+        "  mkdisk [--force] [--hd] <img>  write a CP/M 2.2 system disk image; --hd: the 4 MB one\n",
+    );
     s.push_str("  disk put <img> <file>...      store host files in a CP/M disk image\n");
-    s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image\n");
+    s.push_str("  disk get <img> <file> [-o out]  extract a file from a CP/M disk image (the output path may also be positional)\n");
     s.push_str("  disk ls <img>                list the files of a CP/M disk image\n");
     s.push_str("  boot [--cpu 8080|z80] [--headless --keys keys.txt --until 'A>'] [--trace-keys] <img> [b.img]\n");
     s.push_str("             boot a CP/M 2.2 disk image and work at its A> prompt\n");
+    s.push_str("  basic [--headless --keys keys.txt] [work.img]\n");
+    // The unmodified ROM answers bare `BYE` with "Mistake" (it is not a
+    // keyword); the exit is the OSCLI `*BYE`, and Ctrl-] always works.
+    s.push_str("             run BBC BASIC (Z80) at once; *BYE leaves the emulator back at your shell (Ctrl-] quits from anywhere)\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
     s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
     s.push_str("             --headless --frames N --screenshot out.png [--keys keys.txt]:\n");
@@ -133,10 +140,39 @@ fn usage() -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// `mkdisk [--force] <img>`: write the system disk image. Every failure
-/// path is a single line on stderr and exit 1; success is silent.
-fn run_mkdisk(path: &str, force: bool) -> ExitCode {
-    match i8080_cli::mkdisk::mkdisk_file(std::path::Path::new(path), force) {
+/// `mkdisk [--force] [--hd] <img>`: write the system disk image — the 8"
+/// IBM 3740 one by default, the 4 MB z80pack-hd one with `--hd` (M4a).
+/// Every failure path is a single line on stderr and exit 1; success is
+/// silent. The flags may come in any order; a second image argument is a
+/// one-line error.
+fn run_mkdisk(args: &[&str]) -> ExitCode {
+    let mut force = false;
+    let mut hd = false;
+    let mut path: Option<&str> = None;
+    for arg in args {
+        match *arg {
+            "--force" => force = true,
+            "--hd" => hd = true,
+            other => {
+                if path.is_some() {
+                    eprintln!("i8080: mkdisk: unexpected argument '{other}' (see i8080 --help)");
+                    return ExitCode::FAILURE;
+                }
+                path = Some(other);
+            }
+        }
+    }
+    let Some(path) = path else {
+        eprintln!("i8080: mkdisk: missing image argument (see i8080 --help)");
+        return ExitCode::FAILURE;
+    };
+    let path = std::path::Path::new(path);
+    let result = if hd {
+        i8080_cli::mkdisk::mkdisk_hd_file(path, force)
+    } else {
+        i8080_cli::mkdisk::mkdisk_file(path, force)
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("{why}");
@@ -162,6 +198,7 @@ fn run_disk(args: &[&str]) -> ExitCode {
             }
         }
         ["get", img, file, "-o", out] => run_disk_get(img, file, Some(out)),
+        ["get", img, file, out] => run_disk_get(img, file, Some(out)),
         ["get", img, file] => run_disk_get(img, file, None),
         // `disk ls <img>`: list the image's files without booting (M8).
         ["ls", img] => run_disk_ls(img),
@@ -334,6 +371,113 @@ fn run_boot(args: &[&str]) -> ExitCode {
     }
 }
 
+/// `basic`: BBC BASIC (Z80) at once (M2a) — the embedded unmodified
+/// BBCBASIC.COM loaded at 0100h on the Z80 core, with a blank CP/M system
+/// in memory (no image) or the given image; no CP/M prompt first. The
+/// headless run plays the keys file and ends when the keys are exhausted
+/// (the guest's console-status polling counts toward `blocked`) or at the
+/// guest's warm boot (`*BYE` — T4: the emulator leaves back at the shell);
+/// the terminal session is the boot tty driver (Ctrl-] quits, Ctrl-C
+/// warm-boots — which also ends the session). Every failure path is one
+/// line on stderr, exit 1.
+fn run_basic(args: &[&str]) -> ExitCode {
+    let mut headless = false;
+    let mut keys: Option<&str> = None;
+    let mut trace_keys = false;
+    let mut pos: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "--headless" => {
+                headless = true;
+                i += 1;
+            }
+            "--trace-keys" => {
+                trace_keys = true;
+                i += 1;
+            }
+            "--keys" => {
+                if i + 1 >= args.len() {
+                    eprintln!("i8080: basic: --keys needs a value (see i8080 --help)");
+                    return ExitCode::FAILURE;
+                }
+                keys = Some(args[i + 1]);
+                i += 2;
+            }
+            other => {
+                pos.push(other);
+                i += 1;
+            }
+        }
+    }
+    let image = match pos.as_slice() {
+        [] => None,
+        [a] => Some(std::path::Path::new(a)),
+        _ => {
+            eprintln!("i8080: basic: expected at most one image (see i8080 --help)");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mut machine = match i8080_cli::basic::machine(image) {
+        Ok(m) => m,
+        Err(why) => {
+            eprintln!("{why}");
+            return ExitCode::FAILURE;
+        }
+    };
+    // GOAL outcome 3 / ACCEPTANCE M3: without an image BASIC runs on a
+    // blank in-memory disk — the ONE line before the sign-on says saved
+    // programs are lost on exit (host-side, stdout, in both modes: the tty
+    // path rides boot_tty's sign-on slot so it lands after the screen
+    // clear, ahead of the guest's sign-on).
+    const NO_IMAGE_WARNING: &str =
+        "i8080: basic: no disk image — programs you SAVE are lost on exit";
+    if headless {
+        let keys = match keys {
+            Some(k) => match i8080_cli::boot::parse_keys_file(std::path::Path::new(k)) {
+                Ok(k) => k,
+                Err(why) => {
+                    eprintln!("{why}");
+                    return ExitCode::FAILURE;
+                }
+            },
+            None => Vec::new(),
+        };
+        if trace_keys {
+            for (_, bytes) in &keys {
+                eprintln!("i8080: key: {}", hex_bytes(bytes));
+            }
+        }
+        let stdout = std::io::stdout();
+        let mut sink = stdout.lock();
+        if image.is_none() {
+            let _ = writeln!(sink, "{NO_IMAGE_WARNING}");
+        }
+        match i8080_cli::boot::run_headless(&mut machine, None, &keys, &mut sink) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(why) => {
+                eprintln!("{why}");
+                ExitCode::FAILURE
+            }
+        }
+    } else {
+        if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            eprintln!(
+                "i8080: basic: a terminal session needs a terminal (see i8080 --help for --headless)"
+            );
+            return ExitCode::FAILURE;
+        }
+        let signon = if image.is_none() {
+            // raw mode: `\n` alone keeps the column — the boot sign-on's
+            // `\r\n` (line 303) is the terminal's own convention.
+            format!("{NO_IMAGE_WARNING}\r\n")
+        } else {
+            String::new()
+        };
+        boot_tty(&mut machine, &signon, trace_keys)
+    }
+}
+
 /// The trace flag's hex rendering: space-separated lowercase byte pairs.
 fn hex_bytes(bytes: &[u8]) -> String {
     bytes
@@ -388,8 +532,8 @@ fn boot_tty(
                 budget_hit = true;
                 break;
             }
-            if machine.bus.blocked {
-                break; // the guest waits at its prompt — go read a key
+            if machine.bus.blocked || machine.bus.quit {
+                break; // the guest waits at its prompt (or its warm boot ended the session, T4) — go read a key / leave
             }
         }
         if budget_hit {
@@ -410,12 +554,14 @@ fn boot_tty(
                 }
             }
         }
-        if machine.bus.quit {
-            break;
-        }
         let data = machine.bus.take_output();
         if !data.is_empty() && out.write_all(&data).and_then(|()| out.flush()).is_err() {
             ok = false;
+            break;
+        }
+        if machine.bus.quit {
+            // Ctrl-] or the guest's warm boot ending the session (T4: `*BYE`
+            // leaves back at the shell) — leave; the terminal is restored below.
             break;
         }
         // The drain above may have fed the guest while it sat blocked: with

@@ -158,6 +158,18 @@ fn foreign_entry_stays_record_aligned() {
     let off = found.expect("FOR.TXT not in the directory");
     img_bytes[off + 13] = 0;
     img_bytes[off + 14] = 0;
+    // The record tail: `disk put` tail-fills with 0x1A (CP/M's EOF
+    // character — M5a-6), but a guest's fnew+write record on a fresh disk
+    // leaves zeros behind the text. Zero the tail so the entry simulates
+    // that guest record — get's trailing-1Ah strip (ED's <ENDFILE>
+    // padding) must not fire here; this test is about record alignment.
+    let rec = img_bytes
+        .windows(9)
+        .position(|w| w == b"HELLO\r\n\x1a\x1a")
+        .expect("FOR.TXT's record");
+    for b in &mut img_bytes[rec + 7..rec + 128] {
+        *b = 0;
+    }
     std::fs::write(&img, &img_bytes).unwrap();
     let got = get(&img, "FOR.TXT", &dir.join("got.txt"), &dir);
     assert_eq!(
