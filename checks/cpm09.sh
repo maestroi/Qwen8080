@@ -64,6 +64,19 @@ if [ -f "$ci" ]; then
 	# image boot must itself run headless, on the stripped body.
 	has 'boot.*--headless' "$ci_body" \
 		|| note "ci.yml does not run the fresh-image boot headless"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — the two
+	# make/boot halves GOAL names per outcome: outcome 4's `i8080 mkdisk
+	# --hd work.img` (the bare `mkdisk` grep never pinned the --hd half — a
+	# ci.yml making only the 8" image passed) and outcome 1's "the 8" CP/M
+	# disk" boot run headless (the `boot.*--headless` grep is satisfied by
+	# the z80 HD form alone; the 8" form is `boot --headless`, the z80 form
+	# carries `--cpu z80` between the words). One grep per half on the
+	# stripped body, strictly stronger (the cargo build|--release split
+	# precedent).
+	has 'mkdisk[[:space:]]+--hd' "$ci_body" \
+		|| note "ci.yml does not make the 4 MB hard disk (mkdisk --hd) (GOAL outcome 4)"
+	has 'boot --headless' "$ci_body" \
+		|| note "ci.yml does not run the 8-inch disk headless (boot --headless) (GOAL outcome 1)"
 	# GOAL Done means bullet 1: "build, tests, clippy, fmt" — one grep per
 	# tool on the stripped body (the fmt/clippy split precedent).
 	has 'clippy' "$ci_body" || note "ci.yml does not run clippy"

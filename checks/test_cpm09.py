@@ -294,6 +294,23 @@ CI_HITECH_CONTENT_RUN = ("      - run: grep -q 'Hi-Tech Z80 C Compiler "
                          "SOFTWARE' hd5.log && grep -q 'hello, world' "
                          "hd5.log\n")
 
+# The two make/boot halves GOAL names per outcome (bullet 1 "runs outcomes
+# 1-5 headless"): outcome 4's `i8080 mkdisk --hd work.img` (the 4 MB make —
+# the bare `mkdisk` grep never pinned the --hd half) and outcome 1's "the 8"
+# CP/M disk" boot run headless (the 8" form is `boot --headless`; the z80 HD
+# form carries `--cpu z80` between the words, so the `boot.*--headless`
+# grep is satisfied by the z80 line alone). Each kept free of every word the
+# OTHER clauses grep (the attempt-30 discipline) so no derived fixture's set
+# shrinks — the two clause-word exceptions (`mkdisk` in the A line,
+# `boot`/`--headless`/`--keys` in the B line) are handled in the same
+# increment: CI_BOOT_ONLY drops the A line too (its no-make intent),
+# CI_BASIC_ONLY drops the B line (its basic-only-headless intent), and
+# CI_BOOT_COMMENT/CI_HEADLESS_COMMENT comment the B line out (their
+# comment-only intents).
+CI_HD_MKDISK_RUN = "      - run: i8080 mkdisk --hd fixtures/hd4.img\n"
+CI_8INCH_BOOT_RUN = ("      - run: i8080 boot --headless --keys keys8.img "
+                     "fixtures/cpm8.img\n")
+
 CI_OK = """name: ci
 on:
   push:
@@ -312,6 +329,8 @@ jobs:
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM
       - run: mkdisk fixtures/cpm.img && boot cpm.img
+      - run: i8080 mkdisk --hd fixtures/hd4.img
+      - run: i8080 boot --headless --keys keys8.img fixtures/cpm8.img
       - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img
 @@PERSIST@@
 """.replace("@@OUTCOME_REST@@", CI_ASM_RUN + CI_DISK_TOOLS_RUN + CI_8080_NEG_RUN
@@ -335,10 +354,27 @@ CI_NO_8080_NEG = CI_OK.replace(CI_8080_NEG_RUN, "")
 # CI_OK's fresh-image line reduced to `boot cpm.img` alone — a ci.yml that
 # never MAKES an image (GOAL outcome 4: `i8080 mkdisk --hd work.img`; the
 # gate's disjunctive `mkdisk|boot` grep was satisfied by the boot alone,
-# the cargo build|--release split precedent).
+# the cargo build|--release split precedent). The A line drops with it (its
+# `mkdisk` word would keep the bare mkdisk clause green — the no-make intent
+# and its defect set stay intact; the 8" headless boot line stays, the
+# fixture's point is the absent MAKE).
 CI_BOOT_ONLY = CI_OK.replace(
     "      - run: mkdisk fixtures/cpm.img && boot cpm.img\n",
-    "      - run: boot cpm.img\n")
+    "      - run: boot cpm.img\n").replace(
+    CI_HD_MKDISK_RUN, "")
+
+# CI_OK minus the 4 MB make half (`mkdisk --hd fixtures/hd4.img`) — a ci.yml
+# that makes only the 8" image: GOAL outcome 4 names `i8080 mkdisk --hd
+# work.img`; the bare `mkdisk` grep never pinned the --hd half (the cargo
+# build|--release split precedent).
+CI_NO_HD_MKDISK = CI_OK.replace(CI_HD_MKDISK_RUN, "")
+
+# CI_OK minus the 8" headless boot (`boot --headless ... fixtures/cpm8.img`)
+# — a ci.yml whose only headless boot is the z80 HD form
+# (`boot --cpu z80 --headless`): GOAL outcome 1 names "the 8" CP/M disk" and
+# bullet 1 runs the outcomes headless; the `boot.*--headless` grep is
+# satisfied by the z80 form alone.
+CI_NO_8INCH_BOOT = CI_OK.replace(CI_8INCH_BOOT_RUN, "")
 
 # CI_OK's outcome-2 run removed — a ci.yml that runs `basic --headless` but
 # never types the FOR/PRINT/NEXT program, never greps the sign-on
@@ -634,7 +670,9 @@ CI_BOOT_COMMENT = CI_OK.replace(
     "      - run: mkdisk fixtures/cpm.img && boot cpm.img\n",
     "      # TODO: mkdisk fixtures/cpm.img && boot cpm.img\n").replace(
     "      - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img\n",
-    "      # TODO: i8080 basic --headless && i8080 boot --cpu z80 --headless\n")
+    "      # TODO: i8080 basic --headless && i8080 boot --cpu z80 --headless\n").replace(
+    CI_HD_MKDISK_RUN, "      # TODO: i8080 mkdisk --hd fixtures/hd4.img\n").replace(
+    CI_8INCH_BOOT_RUN, "      # TODO: i8080 boot --headless fixtures/cpm8.img\n")
 
 CI_BUILD_TEST_COMMENT = CI_OK.replace(
     "      - run: ./verify.sh\n",
@@ -642,7 +680,8 @@ CI_BUILD_TEST_COMMENT = CI_OK.replace(
 
 CI_HEADLESS_COMMENT = CI_OK.replace(
     "      - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img\n",
-    "      # TODO: i8080 basic --headless && i8080 boot --cpu z80 --headless\n")
+    "      # TODO: i8080 basic --headless && i8080 boot --cpu z80 --headless\n").replace(
+    CI_8INCH_BOOT_RUN, "      # TODO: i8080 boot --headless fixtures/cpm8.img\n")
 
 # REL_OK with EVERY release.yml clause content comment-only — the release
 # block's greps (publish, linux, x86_64, build, changelog, CHANGELOG.md,
@@ -713,7 +752,8 @@ CI_BUILD_ONLY = CI_OK.replace("      - run: ./verify.sh\n",
 # `basic --headless|--cpu z80 --headless` grep alone never pinned that half).
 CI_BASIC_ONLY = CI_OK.replace(
     "      - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img\n",
-    "      - run: i8080 basic --headless --keys keys.txt\n")
+    "      - run: i8080 basic --headless --keys keys.txt\n").replace(
+    CI_8INCH_BOOT_RUN, "")
 
 # CI_OK's Z80 exerciser runs kept but moved to the end WITHOUT --cpu z80 —
 # GOAL outcome 1 names "ZEXDOC and ZEXALL under `--cpu z80`"; the gate's bare
@@ -1146,6 +1186,10 @@ class Cpm09GateTest(unittest.TestCase):
                 "(GOAL outcome 5)",
                 "ci.yml does not prove HELLO prints hello, world "
                 "(GOAL outcome 5)",
+                "ci.yml does not make the 4 MB hard disk "
+                "(mkdisk --hd) (GOAL outcome 4)",
+                "ci.yml does not run the 8-inch disk headless "
+                "(boot --headless) (GOAL outcome 1)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1219,6 +1263,10 @@ class Cpm09GateTest(unittest.TestCase):
                 "(GOAL outcome 5)",
                 "ci.yml does not run the headless outcomes with the key "
                 "file (--keys) (GOAL outcome 6)",
+                "ci.yml does not make the 4 MB hard disk "
+                "(mkdisk --hd) (GOAL outcome 4)",
+                "ci.yml does not run the 8-inch disk headless "
+                "(boot --headless) (GOAL outcome 1)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1538,6 +1586,8 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not run the hard disk and HI-TECH C outcomes "
                 "headless under --cpu z80",
                 "ci.yml does not run the fresh-image boot headless",
+                "ci.yml does not run the 8-inch disk headless "
+                "(boot --headless) (GOAL outcome 1)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -2065,7 +2115,11 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "ci.yml does not make a fresh image (mkdisk)",
+                "ci.yml does not make the 4 MB hard disk "
+                "(mkdisk --hd) (GOAL outcome 4)",
                 "ci.yml does not run the fresh-image boot headless",
+                "ci.yml does not run the 8-inch disk headless "
+                "(boot --headless) (GOAL outcome 1)",
                 "ci.yml does not run the GOAL outcomes headless",
                 "ci.yml does not run the hard disk and HI-TECH C outcomes "
                 "headless under --cpu z80",
@@ -2121,6 +2175,8 @@ class Cpm09GateTest(unittest.TestCase):
                 "headless under --cpu z80",
                 "ci.yml does not run the BBC BASIC outcome headless",
                 "ci.yml does not run the fresh-image boot headless",
+                "ci.yml does not run the 8-inch disk headless "
+                "(boot --headless) (GOAL outcome 1)",
                 "ci.yml does not run ZEXDOC headless under --cpu z80",
                 "ci.yml does not run ZEXALL headless under --cpu z80",
                 "release build failed",  # the fixture has no Rust source
@@ -2326,6 +2382,55 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "ci.yml does not make a fresh image (mkdisk)",
+                "ci.yml does not make the 4 MB hard disk "
+                "(mkdisk --hd) (GOAL outcome 4)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_hd_mkdisk_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 4 naming `i8080 mkdisk --hd work.img` — a ci.yml that
+        # makes only the 8" image must name the 4 MB make half; the bare
+        # `mkdisk` grep never pinned the --hd half (the cargo build
+        # |--release split precedent).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_HD_MKDISK, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_HD_MKDISK, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not make the 4 MB hard disk "
+                "(mkdisk --hd) (GOAL outcome 4)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_8inch_headless_boot_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 1 naming "the 8" CP/M disk" — a ci.yml whose only headless
+        # boot is the z80 HD form (`boot --cpu z80 --headless`) must name
+        # the 8" headless boot half; the `boot.*--headless` grep is
+        # satisfied by the z80 form alone (the 8" form is `boot --headless`,
+        # the z80 form carries `--cpu z80` between the words).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_8INCH_BOOT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_8INCH_BOOT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run the 8-inch disk headless "
+                "(boot --headless) (GOAL outcome 1)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
