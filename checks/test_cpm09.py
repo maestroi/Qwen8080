@@ -37,6 +37,10 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
     cpmtools install and HI-TECH C download is named for EVERY missing
     half in one run (GOAL Done means bullet 1; the gate's fmt/clippy and
     program-name greps alone never pinned them);
+  * a ci.yml that keeps every pinned half but never runs the GOAL
+    outcomes headless (no BBC BASIC / Z80 headless run) is named (GOAL
+    Done means bullet 1: "runs outcomes 1-5 headless" — the gate's
+    mkdisk/boot grep pins the fresh-image boot, not the outcome runs);
   * a release.yml without the `v*` tag trigger is named (GOAL Done means
     bullet 2: "pushing a `v*` tag builds ..." — the linux/x86_64 and
     changelog greps alone never pinned the trigger).
@@ -76,6 +80,7 @@ jobs:
       - run: sudo apt-get install -y cpmtools
       - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
       - run: mkdisk fixtures/cpm.img && boot cpm.img
+      - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img
 """
 
 # CI_OK minus GOAL Done means bullet 1's trigger, build+tests, cpmtools and
@@ -86,6 +91,27 @@ jobs:
     steps:
       - run: cargo fmt --check && cargo clippy
       - run: TST8080.COM 8080EXM.COM CPUTEST.COM 8080PRE.COM
+      - run: mkdisk fixtures/cpm.img && boot cpm.img
+      - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img
+"""
+
+# CI_OK minus the headless-outcome run — a ci.yml that keeps the trigger,
+# build+tests, fmt/clippy, cpmtools and the HI-TECH download but never runs
+# the GOAL outcomes headless (GOAL Done means bullet 1: "runs outcomes
+# 1-5 headless"; the gate's mkdisk/boot grep pins the fresh-image boot, not
+# the Z80 outcome runs).
+CI_NO_OUTCOMES = """name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  t:
+    steps:
+      - run: ./verify.sh
+      - run: cargo fmt --check && cargo clippy
+      - run: TST8080.COM 8080EXM.COM CPUTEST.COM 8080PRE.COM
+      - run: sudo apt-get install -y cpmtools
+      - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
       - run: mkdisk fixtures/cpm.img && boot cpm.img
 """
 
@@ -380,6 +406,28 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not build and run tests",
                 "ci.yml does not install cpmtools",
                 "ci.yml does not download the HI-TECH C files",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_headless_outcomes_is_named(self):
+        # GOAL Done means bullet 1: CI "... runs outcomes 1-5 headless" —
+        # a ci.yml that keeps the trigger, build+tests, fmt/clippy, cpmtools
+        # and the HI-TECH download but never runs the Z80 outcomes headless
+        # (no `basic --headless`, no `boot --cpu z80 --headless`) must be
+        # named; the gate's mkdisk/boot grep pins the fresh-image boot, not
+        # the outcome runs, so that half had no clause.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_OUTCOMES, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run the GOAL outcomes headless",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 

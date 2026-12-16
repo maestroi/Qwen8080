@@ -39,6 +39,11 @@ if [ -f "$ci" ]; then
 	grep -Eq 'verify\.sh|cargo (build|test)' "$ci" || note "ci.yml does not build and run tests"
 	grep -Eqi 'cpmtools' "$ci" || note "ci.yml does not install cpmtools"
 	grep -Eqi 'hi-tech' "$ci" || note "ci.yml does not download the HI-TECH C files"
+	# GOAL Done means bullet 1: "... and runs outcomes 1-5 headless" —
+	# the mkdisk/boot grep above pins the fresh-image boot, not the Z80
+	# outcome runs (BBC BASIC / hard disk / HI-TECH C headless).
+	grep -Eq 'basic --headless|--cpu z80 --headless' "$ci" \
+		|| note "ci.yml does not run the GOAL outcomes headless"
 fi
 
 # Versioning is one voice: Cargo.toml == CHANGELOG section == tag.
