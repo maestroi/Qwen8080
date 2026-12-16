@@ -101,3 +101,5 @@ passes and nothing else is filed.
 - Weakened-check trap: align any future clause to GOAL wording, not the
   product; prove a check can fail by breaking the product deliberately
   (LESSONS.md:33).
+## T4 (from the web UI)
+User ruling 2026-12-16: in `i8080 basic`, `*BYE` leaves the emulator and returns to the host shell (GOAL.md outcome 2 and the `i8080 basic` bullet), not to CP/M `A>`. Keep BBCBASIC.COM unmodified; the earlier wontfix rested on a GOAL.md line a session had rewritten.
