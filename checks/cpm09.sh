@@ -19,114 +19,75 @@ log=$(evidence_file cpm09.txt)
 
 FAILS=0
 note() { printf '%s: FAIL: %s\n' "$MILE" "$1"; FAILS=$((FAILS + 1)); }
+# The comment-mention class, closed across the WHOLE ci.yml and release.yml
+# blocks in ONE rework (the fmt/clippy, cpmtools, HI-TECH and C-HELLO
+# clause-by-clause precedents finished): every content grep runs on the
+# comment-stripped body, passed as the second argument — a workflow naming
+# a clause word only in a comment names that defect. Strictly stronger
+# everywhere (the stripped body is a subset of the file); every defect is
+# still named in the same run, no clause weakened.
+has() { printf '%s\n' "$2" | grep -Eq -e "$1"; }
+hasi() { printf '%s\n' "$2" | grep -Eqi -e "$1"; }
 
 ci=$REPO_DIR/.github/workflows/ci.yml
 rel=$REPO_DIR/.github/workflows/release.yml
 [ -f "$ci" ] || note "no .github/workflows/ci.yml"
 [ -f "$rel" ] || note "no .github/workflows/release.yml"
 if [ -f "$ci" ]; then
-	grep -q 'TST8080' "$ci" || note "ci.yml does not download/run TST8080"
-	for t in 8080EXM CPUTEST 8080PRE; do grep -q "$t" "$ci" || note "ci.yml does not run $t"; done
+	ci_body=$(grep -Ev '^[[:space:]]*#' "$ci")
+	has 'TST8080' "$ci_body" || note "ci.yml does not download/run TST8080"
+	for t in 8080EXM CPUTEST 8080PRE; do
+		has "$t" "$ci_body" || note "ci.yml does not run $t"
+	done
 	# GOAL Done means bullet 1: "... and runs outcomes 1-5 headless" —
-	# outcome 1 names "ZEXDOC and ZEXALL under `--cpu z80`"; the bare
-	# word greps never pinned the `--cpu z80` half (a ci.yml running the
-	# exercisers on any CPU passed, though this very message says "under
-	# --cpu z80"). Require `--cpu z80` within 8 lines after a mention of
-	# the program (the match line included) — no mention at all fails the
-	# same way, so this strictly subsumes the bare word grep. The real
-	# ci.yml's z80-exercisers job names both programs in its outcome-4
-	# step, whose `boot --cpu z80 --headless` run sits inside the window.
+	# outcome 1 names "ZEXDOC and ZEXALL under `--cpu z80`": require
+	# `--cpu z80` and `--headless` within 8 lines after a mention of the
+	# program ON THE STRIPPED BODY (a window anchored on a comment line
+	# passed before). No mention at all fails the same way, so this
+	# strictly subsumes the bare word grep. The real ci.yml's z80-
+	# exercisers job names both programs in its outcome-4 step, whose
+	# `boot --cpu z80 --headless` run sits inside the window.
 	for z in ZEXDOC ZEXALL; do
-		grep -A8 -E "$z" "$ci" | grep -q -- '--cpu z80' \
+		printf '%s\n' "$ci_body" | grep -A8 -E "$z" | grep -q -- '--cpu z80' \
 			|| note "ci.yml does not run $z under --cpu z80"
-		# GOAL Done means bullet 1: "runs outcomes 1-5 headless" —
-		# outcome 1 names "ZEXDOC and ZEXALL under `--cpu z80`"; the
-		# window clause above pinned the CPU half, never the headless
-		# half (an interactive exerciser run passed). Same window,
-		# same OR-over-mentions shape — strictly stronger.
-		grep -A8 -E "$z" "$ci" | grep -q -- '--headless' \
+		printf '%s\n' "$ci_body" | grep -A8 -E "$z" | grep -q -- '--headless' \
 			|| note "ci.yml does not run $z headless under --cpu z80"
 	done
-	grep -Eq 'mkdisk|boot' "$ci" || note "ci.yml does not boot a fresh image headless"
-	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — the
-	# mkdisk/boot grep above never pinned that the fresh-image boot
-	# itself runs headless (an interactive `boot cpm.img` passed it);
-	# outcome 1's prompt run must be headless like the BASIC/Z80
-	# outcome runs below. Strictly stronger, same outcome family.
-	grep -Eq 'boot.*--headless' "$ci" \
+	has 'mkdisk|boot' "$ci_body" || note "ci.yml does not boot a fresh image headless"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — the fresh-
+	# image boot must itself run headless, on the stripped body.
+	has 'boot.*--headless' "$ci_body" \
 		|| note "ci.yml does not run the fresh-image boot headless"
-	# GOAL Done means bullet 1: "build, tests, clippy, fmt" — the
-	# disjunctive `fmt|clippy` grep never pinned each tool (a ci.yml
-	# running only fmt passed while clippy was absent). One grep per tool,
-	# same named-defect family — strictly stronger, nothing weakened.
-	# The bare word greps also never pinned the run half (a ci.yml naming
-	# clippy and fmt only in a comment passed them — the cpmtools
-	# comment-mention precedent shape): strip comment lines, then grep —
-	# strictly stronger (a non-comment mention passes both).
-	grep -Ev '^[[:space:]]*#' "$ci" | grep -Eq 'clippy' \
-		|| note "ci.yml does not run clippy"
-	grep -Ev '^[[:space:]]*#' "$ci" | grep -Eq 'fmt' \
-		|| note "ci.yml does not run fmt"
-	# GOAL Done means bullet 1: "CI on push and pull request: build, tests,
-	# clippy, fmt; it installs cpmtools, downloads the HI-TECH C files from
-	# their source URL" — the trigger, build+tests, cpmtools and HI-TECH
-	# halves had no clause (the fmt/clippy and program-name greps alone
-	# never pinned them).
-	grep -Eq '^[[:space:]]*push:' "$ci" || note "ci.yml does not run on push"
-	grep -Eq '^[[:space:]]*pull_request:' "$ci" || note "ci.yml does not run on pull request"
-	grep -Eq 'verify\.sh|cargo (build|test)' "$ci" || note "ci.yml does not build and run tests"
-	# GOAL Done means bullet 1: "build, tests" — the disjunctive grep above
-	# never pinned the tests half (a ci.yml running only `cargo build`
-	# passed it). verify.sh runs the tests (LESSONS: fmt, build, clippy,
-	# tests), so it counts for the tests half too.
-	grep -Eq 'cargo test|verify\.sh' "$ci" || note "ci.yml does not run tests"
-	# GOAL Done means bullet 1: "it installs cpmtools" — the bare
-	# cpmtools word grep never pinned the install act (a ci.yml naming
-	# cpmtools in a comment passed it). Require cpmtools in an install
-	# context (apt/install ... cpmtools, or cpmtools ... install), same
-	# named defect. The context grep itself matched a COMMENT line too
-	# (`# TODO: sudo apt-get install -y cpmtools` passed it) — strip
-	# comment lines first, then grep (the fmt/clippy comment-mention
-	# precedent) — strictly stronger.
-	grep -Ev '^[[:space:]]*#' "$ci" \
-		| grep -Eqi '(apt|install)[^#]*cpmtools|cpmtools[^#]*install' \
+	# GOAL Done means bullet 1: "build, tests, clippy, fmt" — one grep per
+	# tool on the stripped body (the fmt/clippy split precedent).
+	has 'clippy' "$ci_body" || note "ci.yml does not run clippy"
+	has 'fmt' "$ci_body" || note "ci.yml does not run fmt"
+	# GOAL Done means bullet 1: "CI on push and pull request: build, tests"
+	# — trigger, build+tests and tests greps, on the stripped body.
+	has '^[[:space:]]*push:' "$ci_body" || note "ci.yml does not run on push"
+	has '^[[:space:]]*pull_request:' "$ci_body" || note "ci.yml does not run on pull request"
+	has 'verify\.sh|cargo (build|test)' "$ci_body" || note "ci.yml does not build and run tests"
+	has 'cargo test|verify\.sh' "$ci_body" || note "ci.yml does not run tests"
+	# GOAL Done means bullet 1: "it installs cpmtools, downloads the HI-TECH
+	# C files from their source URL" — install context, name and URL, on
+	# the stripped body (the cpmtools/HI-TECH comment-mention precedents).
+	hasi '(apt|install)[^#]*cpmtools|cpmtools[^#]*install' "$ci_body" \
 		|| note "ci.yml does not install cpmtools"
-	grep -Ev '^[[:space:]]*#' "$ci" | grep -Eqi 'hi-tech' \
-		|| note "ci.yml does not download the HI-TECH C files"
-	# GOAL Done means bullet 1: "... downloads the HI-TECH C files from
-	# their source URL" — the bare hi-tech grep above never pinned the URL
-	# (a ci.yml naming hi-tech without any source URL passed it). Both
-	# greps comment-stripped (a comment-only mention passed both — the
-	# fmt/clippy comment-mention precedent) — strictly stronger.
-	grep -Ev '^[[:space:]]*#' "$ci" \
-		| grep -Eqi 'https?://[^[:space:]]*hi-tech' \
+	hasi 'hi-tech' "$ci_body" || note "ci.yml does not download the HI-TECH C files"
+	hasi 'https?://[^[:space:]]*hi-tech' "$ci_body" \
 		|| note "ci.yml does not download the HI-TECH C files from their source URL"
 	# GOAL Done means bullet 1: "... and runs outcomes 1-5 headless" —
-	# the mkdisk/boot grep above pins the fresh-image boot, not the Z80
-	# outcome runs (BBC BASIC / hard disk / HI-TECH C headless).
-	grep -Eq 'basic --headless|--cpu z80 --headless' "$ci" \
+	# the outcome runs, one grep per half (outcomes / BBC BASIC / hard
+	# disk + HI-TECH) plus the outcome-5 compile act, on the stripped
+	# body (the CI_Z80_ONLY / CI_CPMTOOLS_COMMENT / CI_HITECH_COMMENT /
+	# CI_HITECH_NO_RUN clause precedents).
+	has 'basic --headless|--cpu z80 --headless' "$ci_body" \
 		|| note "ci.yml does not run the GOAL outcomes headless"
-	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — outcomes
-	# 4-5 (the hard disk, HI-TECH C) run under `boot --cpu z80 --headless`;
-	# the disjunctive grep above never pinned that half (a ci.yml whose only
-	# headless run is `basic --headless` passed it).
-	grep -Eq -e '--cpu z80 --headless' "$ci" \
+	has '--cpu z80 --headless' "$ci_body" \
 		|| note "ci.yml does not run the hard disk and HI-TECH C outcomes headless under --cpu z80"
-	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — outcome 2
-	# is the BBC BASIC headless run (`i8080 basic --headless`); the
-	# disjunctive grep above is satisfied by the `--cpu z80 --headless`
-	# branch alone (a ci.yml whose only headless run is the Z80 boot
-	# passed it). One grep per half — strictly stronger (the fmt/clippy
-	# split precedent).
-	grep -Eq 'basic --headless' "$ci" \
+	has 'basic --headless' "$ci_body" \
 		|| note "ci.yml does not run the BBC BASIC outcome headless"
-	# GOAL Done means bullet 1: "... and runs outcomes 1-5 headless" —
-	# outcome 5 is the HI-TECH C compile-and-run (`C HELLO.C`); the
-	# download greps above pinned the download half, never the run
-	# (a ci.yml downloading the files without running them passed).
-	# Comment-stripped run-act grep (the fmt/clippy precedent) —
-	# strictly stronger, same outcome family.
-	grep -Ev '^[[:space:]]*#' "$ci" | grep -Eq 'C HELLO\.C' \
+	has 'C HELLO\.C' "$ci_body" \
 		|| note "ci.yml does not run the HI-TECH C outcome headless"
 fi
 
@@ -161,77 +122,49 @@ fi
 # release is published at all (a build-and-extract workflow passed
 # every clause until now).
 if [ -f "$rel" ]; then
-	grep -Eiq 'release create|action-gh-release|create-release' "$rel" \
+	# The release block's greps ran on the raw file — a comment naming the
+	# publish act, the linux/x86_64 targets, the build, the notes source,
+	# the section extraction, the tag comparison or the tags entry passed
+	# them. Same whole-block comment-stripping rework as the ci.yml block
+	# above, in ONE rework for every clause — strictly stronger, same
+	# named defects, every one still named in one run.
+	rel_body=$(grep -Ev '^[[:space:]]*#' "$rel")
+	hasi 'release create|action-gh-release|create-release' "$rel_body" \
 		|| note "release.yml does not publish a GitHub Release"
-	# GOAL Done means bullet 2: "builds the linux x86_64 binary" — the
-	# disjunctive grep is subsumed by the x86_64 grep below it, so the
-	# `linux` word was never independently pinned (an x86_64-only
-	# workflow passed both). One grep per word, same named defect —
-	# strictly stronger (the fmt/clippy split precedent).
-	grep -Eq 'linux' "$rel" || note "release.yml does not build the linux x86_64 binary"
-	# GOAL Done means bullet 2: "... builds the linux x86_64 binary" — the
-	# disjunctive grep above never pinned the x86_64 half (a workflow
-	# naming only `linux` passed it).
-	grep -Eq 'x86_64' "$rel" || note "release.yml does not build the x86_64 binary"
-	# GOAL Done means bullet 2: "... builds the linux x86_64 binary" — the
-	# target greps above pin the name, never the build act (a workflow that
-	# only publishes prebuilt artefacts passed them).
-	grep -Eq 'cargo build|--release' "$rel" \
+	# GOAL Done means bullet 2: "builds the linux x86_64 binary" — one
+	# grep per word (the fmt/clippy split precedent) plus the build act,
+	# on the stripped body.
+	has 'linux' "$rel_body" || note "release.yml does not build the linux x86_64 binary"
+	has 'x86_64' "$rel_body" || note "release.yml does not build the x86_64 binary"
+	has 'cargo build|--release' "$rel_body" \
 		|| note "release.yml does not build the binary"
-	grep -Eiq 'changelog' "$rel" || note "release.yml does not use the CHANGELOG section as notes"
 	# GOAL Done means bullet 2: "... publishes a GitHub Release with the
-	# CHANGELOG section as notes" — the word grep above never pinned the
-	# notes source (a workflow naming CHANGELOG in a step but publishing
-	# stub notes passed it). The notes must come from the CHANGELOG.md
-	# file, handed to the release as a notes file (gh --notes-file /
-	# action-gh-release body_path).
-	grep -Eq 'CHANGELOG\.md' "$rel" \
+	# CHANGELOG SECTION as notes" — the word, the file read, the notes
+	# file and the section extraction, on the stripped body (the
+	# REL_CHANGELOG_MENTION / REL_ALL_CHANGELOG precedents).
+	hasi 'changelog' "$rel_body" || note "release.yml does not use the CHANGELOG section as notes"
+	has 'CHANGELOG\.md' "$rel_body" \
 		|| note "release.yml does not read CHANGELOG.md for the notes"
-	grep -Eq 'notes-file|body_path' "$rel" \
+	has 'notes-file|body_path' "$rel_body" \
 		|| note "release.yml does not publish the notes from a file"
-	# GOAL Done means bullet 2: "... publishes a GitHub Release with the
-	# CHANGELOG SECTION as notes" — the CHANGELOG.md-read and notes-file
-	# greps above never pinned the section half (a workflow dumping the
-	# whole CHANGELOG as notes passed them). Require the `## [` section
-	# header the extraction keys on.
-	grep -Eq '## \[' "$rel" \
+	has '## \[' "$rel_body" \
 		|| note "release.yml does not extract the CHANGELOG section for the version"
 	# GOAL Done means bullet 2: "... the tag matches the Cargo.toml
-	# version" — the one-voice clause pins the repo state at gate time,
-	# never that the workflow enforces the match at push time (a
-	# release.yml publishing any tag without checking passed). The bare
-	# `Cargo.toml` word grep never pinned the version-read half either
-	# (a comment mention passed); require `version` within 8 lines after
-	# a Cargo.toml mention (the match line included) — the manifest
-	# version read the check needs — strictly subsuming the bare grep.
-	grep -A8 -E 'Cargo\.toml' "$rel" | grep -Eq 'version' \
+	# version" — the workflow READS the manifest version (the Cargo.toml
+	# window), references the pushed tag (GITHUB_REF / github.ref) and
+	# COMPARES the two (a shell comparison in the window), all on the
+	# stripped body — strictly stronger than each raw-file clause.
+	printf '%s\n' "$rel_body" | grep -A8 -E 'Cargo\.toml' | grep -Eq 'version' \
 		|| note "release.yml does not check the tag matches the Cargo.toml version"
-	# GOAL Done means bullet 2: "... the tag matches the Cargo.toml
-	# version" — the window clause above pins the workflow READS the
-	# manifest version, never that it references the pushed tag at all
-	# (a workflow reading the version against a hard-coded tag passed).
-	# A tag-triggered workflow knows the tag only through GITHUB_REF /
-	# github.ref — strictly stronger, same named defect.
-	grep -Eq 'GITHUB_REF|github\.ref' "$rel" \
+	has 'GITHUB_REF|github\.ref' "$rel_body" \
 		|| note "release.yml does not check the tag matches the Cargo.toml version"
-	# GOAL Done means bullet 2: "... the tag matches the Cargo.toml
-	# version" — the two clauses above pinned that the workflow READS
-	# the manifest version and references the tag, never that it
-	# COMPARES the two (a workflow reading both against separate
-	# purposes passed). Require a shell comparison within the
-	# Cargo.toml window — strictly stronger, same named defect.
-	grep -A8 -E 'Cargo\.toml' "$rel" | grep -Eq '\[.*[!=]=.*\]' \
+	printf '%s\n' "$rel_body" | grep -A8 -E 'Cargo\.toml' | grep -Eq '\[.*[!=]=.*\]' \
 		|| note "release.yml does not check the tag matches the Cargo.toml version"
 	# GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — the
-	# trigger had no clause (the linux/x86_64 and changelog greps alone
-	# never pinned it). The bare `tags:` grep never pinned the `v*` half
-	# either (a `tags: - "*"` workflow fired every clause), and the
-	# separate `v*` word grep never pinned WHERE it sits (a `tags: - "*"`
-	# with `v*` only in a comment passed both). Require the `v*` pattern
-	# as the tags trigger's own list entry — strictly stronger, same
-	# named defect.
-	grep -Eq 'tags:' "$rel" \
-		&& grep -Eq "^[[:space:]]*-[[:space:]]*[\"']?v\*[\"']?[[:space:]]*$" "$rel" \
+	# `tags:` trigger list and its own `v*` entry (the
+	# REL_TAGS_NO_V_MENTIONED precedent), on the stripped body.
+	has 'tags:' "$rel_body" \
+		&& has "^[[:space:]]*-[[:space:]]*[\"']?v\*[\"']?[[:space:]]*$" "$rel_body" \
 		|| note "release.yml does not trigger on a v* tag"
 fi
 

@@ -164,7 +164,16 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
     * a ci.yml naming the HI-TECH C files and their source URL only in a
       comment is named for both halves (GOAL Done means bullet 1: "downloads
       the HI-TECH C files from their source URL" — the bare name and URL
-      greps both matched comment lines).
+      greps both matched comment lines);
+    * the comment-mention class closed across the WHOLE ci.yml and
+      release.yml blocks in ONE rework: every content grep now runs on the
+      comment-stripped body, so a workflow naming the four CPU programs, the
+      ZEXDOC/ZEXALL windows, the fresh-image boot, build/tests, the headless
+      outcome runs, or any release.yml clause (publish, targets, build,
+      notes source, section extraction, tag comparison, `v*` tags entry)
+      only in a comment names every defect in one run (six fixtures:
+      CI_PROG_COMMENT, CI_ZEX_COMMENT, CI_BOOT_COMMENT,
+      CI_BUILD_TEST_COMMENT, CI_HEADLESS_COMMENT, REL_ALL_COMMENT).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -423,6 +432,64 @@ CI_CPMTOOLS_COMMENT = CI_OK.replace(
 CI_HITECH_COMMENT = CI_OK.replace(
     "      - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz\n",
     "      # download the HI-TECH C files from https://github.com/agn453/HI-TECH-Z80-C\n")
+
+# The comment-mention class closed across the WHOLE ci.yml block in ONE
+# rework (the fmt/clippy/cpmtools/HI-TECH/C-HELLO clause-by-clause precedents
+# finished): every remaining content grep runs on the comment-stripped body,
+# so a ci.yml naming a clause word only in a comment names that defect.
+# One fixture per clause family, each the comment-only mirror of a CI_OK run
+# line — before the rework all five slipped through on their comment lines.
+CI_PROG_COMMENT = CI_OK.replace(
+    "      - run: TST8080.COM 8080EXM.COM CPUTEST.COM 8080PRE.COM\n",
+    "      # TODO: run TST8080.COM 8080EXM.COM CPUTEST.COM 8080PRE.COM\n")
+
+CI_ZEX_COMMENT = CI_OK.replace(
+    "      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM\n"
+    "      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM\n",
+    "      # TODO: run ZEXDOC.COM and ZEXALL.COM under --cpu z80 --headless\n")
+
+CI_BOOT_COMMENT = CI_OK.replace(
+    "      - run: mkdisk fixtures/cpm.img && boot cpm.img\n",
+    "      # TODO: mkdisk fixtures/cpm.img && boot cpm.img\n").replace(
+    "      - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img\n",
+    "      # TODO: i8080 basic --headless && i8080 boot --cpu z80 --headless\n")
+
+CI_BUILD_TEST_COMMENT = CI_OK.replace(
+    "      - run: ./verify.sh\n",
+    "      # TODO: ./verify.sh && cargo test\n")
+
+CI_HEADLESS_COMMENT = CI_OK.replace(
+    "      - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img\n",
+    "      # TODO: i8080 basic --headless && i8080 boot --cpu z80 --headless\n")
+
+# REL_OK with EVERY release.yml clause content comment-only — the release
+# block's greps (publish, linux, x86_64, build, changelog, CHANGELOG.md,
+# notes-file, section extraction, Cargo.toml window, GITHUB_REF, comparison,
+# tags entry) all ran on the raw file, so a comment naming them passed. The
+# job is renamed `build` so the `linux-x86_64` job name carries neither word
+# outside comments; the `tags:` line stays real (only its `v*` entry is a
+# comment — the REL_TAGS_NO_V_MENTIONED shape).
+REL_ALL_COMMENT = """name: release
+on:
+  push:
+    tags:
+      # - "v*"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # - name: Check tag matches Cargo.toml version
+      #   run: |
+      #     tag_ver="${GITHUB_REF_NAME#v}"
+      #     manifest_ver="$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\\([^"]*\\)".*/\\1/p' Cargo.toml | head -1)"
+      #     if [ "$tag_ver" != "$manifest_ver" ]; then exit 1; fi
+      # - name: Build release binary
+      #   run: cargo build --release --locked -p i8080-cli
+      # - name: Publish GitHub Release with the CHANGELOG section as notes
+      #   run: |
+      #     awk 'index($0, "## [") == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > release-notes.md
+      #     gh release create "$GITHUB_REF_NAME" --notes-file release-notes.md
+"""
 
 # REL_OK minus every x86_64 mention — the job is named `linux` only, so the
 # gate's disjunctive `linux|x86_64` grep stays green while GOAL's "builds
@@ -1619,6 +1686,170 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "ci.yml does not download the HI-TECH C files",
                 "ci.yml does not download the HI-TECH C files from their source URL",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_programs_comment_only_is_named(self):
+        # GOAL Done means bullet 1: "downloads the four CPU test programs"
+        # (outcome 1's TST8080 run + the gate's 8080EXM/CPUTEST/8080PRE
+        # greps) — a ci.yml naming the programs only in a comment must be
+        # named for every one; the bare name greps matched comment lines
+        # (the comment-mention class, closed across the block).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_PROG_COMMENT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_PROG_COMMENT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not download/run TST8080",
+                "ci.yml does not run 8080EXM",
+                "ci.yml does not run CPUTEST",
+                "ci.yml does not run 8080PRE",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_zex_comment_only_is_named(self):
+        # GOAL outcome 1: "ZEXDOC and ZEXALL under --cpu z80", Done means
+        # bullet 1: "runs outcomes 1-5 headless" — a ci.yml naming the
+        # exercisers only in a comment (with --cpu z80 --headless on the
+        # comment line) must be named for both programs and both halves;
+        # the window clause anchored on the comment line before.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_ZEX_COMMENT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_ZEX_COMMENT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run ZEXDOC under --cpu z80",
+                "ci.yml does not run ZEXDOC headless under --cpu z80",
+                "ci.yml does not run ZEXALL under --cpu z80",
+                "ci.yml does not run ZEXALL headless under --cpu z80",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_fresh_image_boot_comment_only_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" — a ci.yml
+        # naming the fresh-image mkdisk/boot AND the Z80 outcome boots only
+        # in comments must be named for every half (the `mkdisk|boot`
+        # disjunction, the `boot.*--headless` clause, the outcomes and
+        # BASIC halves and the ZEX headless windows all matched the comment
+        # lines before); the CI_NO_OUTCOMES defect set plus the boot note.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_BOOT_COMMENT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_BOOT_COMMENT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not boot a fresh image headless",
+                "ci.yml does not run the fresh-image boot headless",
+                "ci.yml does not run the GOAL outcomes headless",
+                "ci.yml does not run the hard disk and HI-TECH C outcomes "
+                "headless under --cpu z80",
+                "ci.yml does not run the BBC BASIC outcome headless",
+                "ci.yml does not run ZEXDOC headless under --cpu z80",
+                "ci.yml does not run ZEXALL headless under --cpu z80",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_build_tests_comment_only_is_named(self):
+        # GOAL Done means bullet 1: "build, tests" — a ci.yml naming the
+        # build/tests act only in a comment must be named for both halves;
+        # the `verify.sh|cargo (build|test)` and `cargo test|verify.sh`
+        # greps matched the comment line before.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_BUILD_TEST_COMMENT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_BUILD_TEST_COMMENT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not build and run tests",
+                "ci.yml does not run tests",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_outcomes_headless_comment_only_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" — a ci.yml
+        # naming the headless outcome runs only in a comment must be named
+        # for every half (the disjunctive outcomes grep, the --cpu z80
+        # half, the BBC BASIC half, the ZEX headless windows and the
+        # fresh-image boot headless grep all matched the comment line);
+        # the CI_NO_OUTCOMES defect set, comment-only mirror.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_HEADLESS_COMMENT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_HEADLESS_COMMENT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run the GOAL outcomes headless",
+                "ci.yml does not run the hard disk and HI-TECH C outcomes "
+                "headless under --cpu z80",
+                "ci.yml does not run the BBC BASIC outcome headless",
+                "ci.yml does not run the fresh-image boot headless",
+                "ci.yml does not run ZEXDOC headless under --cpu z80",
+                "ci.yml does not run ZEXALL headless under --cpu z80",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_all_comment_only_is_named(self):
+        # GOAL Done means bullet 2 in full — a release.yml whose EVERY clause
+        # content (v* tags entry, publish act, linux, x86_64, build, changelog
+        # word, CHANGELOG.md read, notes file, section extraction, Cargo.toml
+        # window, GITHUB_REF, comparison) sits in comments must name every
+        # defect; the release block's greps all ran on the raw file before.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(REL_ALL_COMMENT, REL_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_ALL_COMMENT, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not trigger on a v* tag",
+                "release.yml does not publish a GitHub Release",
+                "release.yml does not build the linux x86_64 binary",
+                "release.yml does not build the x86_64 binary",
+                "release.yml does not build the binary",
+                "release.yml does not use the CHANGELOG section as notes",
+                "release.yml does not read CHANGELOG.md for the notes",
+                "release.yml does not publish the notes from a file",
+                "release.yml does not extract the CHANGELOG section for the "
+                "version",
+                "release.yml does not check the tag matches the Cargo.toml "
+                "version",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
