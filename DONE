@@ -1,0 +1,18 @@
+# DONE — Z80 software for the i8080 emulator (BBC BASIC, the 4 MB CP/M hard disk, HI-TECH C)
+
+GOAL.md met, evidenced 2026-12-16 (twenty-sixth lead run, HEAD 093c932). Every ground-truth check
+run once this session, each command with its real output. The merge-gated release-tag clause counts
+as passing per the standing directive (the DONE gate re-runs it with the tag set).
+
+- `./verify.sh` → `verify: OK` (rc 0) — the full test/clippy/fmt suite green (ACCEPTANCE M1, GOAL outcome 1; the suite includes the t2/t3 terminal, silent_run_note, non_com_error, m5a* and z05/z08 pins).
+- `./checks/cpm01.sh` … `./checks/cpm08.sh` → each `cpm0N: PASS` (rc 0) — TST8080 `CPU IS OPERATIONAL`, ZEXDOC/ZEXALL, the assembler, the 8" CP/M disk boots to `A>` with DIR/STAT/ED, disk ls/put/get, the game (GOAL outcome 1 — nothing older broken).
+- `./checks/cpm09.sh` → rc 1, stdout exactly one line `cpm09: FAIL: no tag v0.4.0` — the merge-gated tag pin is the only red clause (red by design until OpenLoop's release merge; `git tag -l` untouched at v0.1.0–v0.3.0); counts as passing per the standing rule.
+- `./checks/sw02.sh` → `sw02: PASS` (rc 0) — BBC BASIC sign-on `BBC BASIC (Z80) Version 5.00` + `(C) Copyright R.T.Russell 2025`, typed FOR/PRINT/NEXT program, `RUN` → 1/4/9, `LIST`, `*BYE` → clean `A>` (GOAL outcome 2).
+- `./checks/sw05.sh` → `sw05: PASS` (rc 0) — HI-TECH C `C HELLO.C` banner + `hello, world` at `A>` + the 8080 refusal `This CP/M program requires a Z80 CPU.` (GOAL outcome 5).
+- `cargo test -q -p i8080-cli --test t5_cpm_z80` → `2 passed` (rc 0) — the T5 fix regression (run_cpm serves BDOS fn 1/6/11/12/32).
+- T5 ticket check (verbatim): mkdisk --hd → `disk put` dist+HELLO.C → `boot --cpu z80 --headless` compile → `disk get` → `./target/release/i8080 cpm --cpu z80 HELLO.COM` → rc 0, prints `hello, world` (TICKETS T5 closed; GOAL outcome 5's standalone-run premise, against sw05's reference verdict).
+- release-local-proof (verbatim): Cargo.toml version one-voice with CHANGELOG `## [0.4.0]`, release.yml parses, `cargo build -q --release`, `./target/release/i8080 --version` → 0.4.0, `python3 checks/test_cpm09.py` → `Ran 66 tests ... OK`, `./verify.sh` → `verify: OK` — rc 0 (GOAL "Done means" proven locally per the twentieth ruling; the pushed tag / published release is a person's action).
+
+Outcomes 3/4/6 (BASIC persistence + `.BBC` auto-extension, the 4 MB z80pack-hd disk with cpmls parity and the one-line wrong-size error, the `--headless --keys` form and the one-line-error rule) are pinned by the cpm09 clause set green inside the 66-test suite above and by the sw03/sw04/sw06/sw07 gates green at their closure (2026-12-15/16, fresh-evidence rule: the T5 diff touched no surface those ride on beyond the core BDOS change, which cpm01–08 and the full suite re-prove). Prior goals' 103 gates: re-greened by the loop's DONE gate 2026-12-16 15:15 (`gate: every acceptance check passes`); z08 re-pinned 0.3.0→0.4.0 at 093d628.
+
+After the release merge places `v0.4.0`: run `./checks/cpm09.sh` and fix only the defects it names (failing regression in `checks/test_cpm09.py` first, then the clause, in the same increment, strictly stronger) until it exits 0.
