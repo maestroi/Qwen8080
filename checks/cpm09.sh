@@ -59,8 +59,14 @@ if [ -f "$ci" ]; then
 	# disjunctive `fmt|clippy` grep never pinned each tool (a ci.yml
 	# running only fmt passed while clippy was absent). One grep per tool,
 	# same named-defect family — strictly stronger, nothing weakened.
-	grep -Eq 'clippy' "$ci" || note "ci.yml does not run clippy"
-	grep -Eq 'fmt' "$ci" || note "ci.yml does not run fmt"
+	# The bare word greps also never pinned the run half (a ci.yml naming
+	# clippy and fmt only in a comment passed them — the cpmtools
+	# comment-mention precedent shape): strip comment lines, then grep —
+	# strictly stronger (a non-comment mention passes both).
+	grep -Ev '^[[:space:]]*#' "$ci" | grep -Eq 'clippy' \
+		|| note "ci.yml does not run clippy"
+	grep -Ev '^[[:space:]]*#' "$ci" | grep -Eq 'fmt' \
+		|| note "ci.yml does not run fmt"
 	# GOAL Done means bullet 1: "CI on push and pull request: build, tests,
 	# clippy, fmt; it installs cpmtools, downloads the HI-TECH C files from
 	# their source URL" — the trigger, build+tests, cpmtools and HI-TECH
@@ -176,6 +182,14 @@ if [ -f "$rel" ]; then
 	# version read the check needs — strictly subsuming the bare grep.
 	grep -A8 -E 'Cargo\.toml' "$rel" | grep -Eq 'version' \
 		|| note "release.yml does not check the tag matches the Cargo.toml version"
+	# GOAL Done means bullet 2: "... the tag matches the Cargo.toml
+	# version" — the window clause above pins the workflow READS the
+	# manifest version, never that it references the pushed tag at all
+	# (a workflow reading the version against a hard-coded tag passed).
+	# A tag-triggered workflow knows the tag only through GITHUB_REF /
+	# github.ref — strictly stronger, same named defect.
+	grep -Eq 'GITHUB_REF|github\.ref' "$rel" \
+		|| note "release.yml does not check the tag matches the Cargo.toml version"
 	# GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — the
 	# trigger had no clause (the linux/x86_64 and changelog greps alone
 	# never pinned it). The bare `tags:` grep never pinned the `v*` half
@@ -203,8 +217,15 @@ grep -Eqi 'disk (put|get)|disk put' "$REPO_DIR/README.md" || note "README has no
 # mkdisk/boot/keymap/file-transfer greps above pin the disk content, never
 # these sections (a README without them passed every clause until now).
 grep -Eqi '^#+.*basic' "$REPO_DIR/README.md" || note "README has no i8080 basic section"
-grep -Eqi 'licen[cs]e' "$REPO_DIR/README.md" || note "README has no BBC BASIC licence"
-grep -Eqi 'credit' "$REPO_DIR/README.md" || note "README has no BBC BASIC credit"
+# GOAL Done means bullet 3: "README gains sections for `i8080 basic` (with
+# BBC BASIC's licence and credit)" — the bare licence/credit greps never
+# pinned that the words sit INSIDE the basic section (a README with the
+# licence in a footer passed). Section body = the heading's lines up to the
+# next heading; strictly stronger (the body is a subset of the file), same
+# named defects.
+basic_body=$(awk 'tolower($0) ~ /^#+.*basic/ {f=1;next} /^#/ {f=0} f' "$REPO_DIR/README.md")
+printf '%s\n' "$basic_body" | grep -Eqi 'licen[cs]e' || note "README has no BBC BASIC licence"
+printf '%s\n' "$basic_body" | grep -Eqi 'credit' || note "README has no BBC BASIC credit"
 grep -Eqi '^#+.*hard disk' "$REPO_DIR/README.md" || note "README has no hard disk section"
 grep -Eqi 'hi-tech' "$REPO_DIR/README.md" || note "README has no HI-TECH C section"
 # GOAL Done means bullet 3: "README gains sections for ... the hard disk
@@ -213,9 +234,15 @@ grep -Eqi 'hi-tech' "$REPO_DIR/README.md" || note "README has no HI-TECH C secti
 # prose passed it).
 grep -Eqi '^#+.*hi-tech' "$REPO_DIR/README.md" \
 	|| note "README has no HI-TECH C section heading"
-grep -Eqi 'https?://[^ >[:space:]]*hi-tech' "$REPO_DIR/README.md" \
+# GOAL Done means bullet 3: "sections for ... HI-TECH C (where to download
+# the compiler, not the files; a first program)" — the bare URL/first-program
+# greps never pinned that they sit INSIDE the HI-TECH C section. Same
+# section-body shape as the basic section above — strictly stronger.
+hi_tech_body=$(awk 'tolower($0) ~ /^#+.*hi-tech/ {f=1;next} /^#/ {f=0} f' "$REPO_DIR/README.md")
+printf '%s\n' "$hi_tech_body" | grep -Eqi 'https?://[^ >[:space:]]*hi-tech' \
 	|| note "README has no HI-TECH C download URL"
-grep -Eq 'HELLO' "$REPO_DIR/README.md" || note "README has no HI-TECH C first program"
+printf '%s\n' "$hi_tech_body" | grep -Eq 'HELLO' \
+	|| note "README has no HI-TECH C first program"
 
 # The repo builds from a fresh clone (no untracked dependencies).
 fresh=/tmp/opencode/cpm09-fresh

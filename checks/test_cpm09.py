@@ -132,7 +132,18 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
     * a release.yml that mentions Cargo.toml in a comment but never reads
       a version from it is named (GOAL Done means bullet 2: "the tag
       matches the Cargo.toml version" — the bare word grep never pinned
-      the version-read half of the tag-vs-manifest check).
+      the version-read half of the tag-vs-manifest check);
+    * a ci.yml naming clippy and fmt only in a comment is named for both
+      (GOAL Done means bullet 1: "build, tests, clippy, fmt" — the bare
+      word greps never pinned the run half);
+    * a release.yml reading the manifest version against a hard-coded tag,
+      never referencing the pushed tag, is named (GOAL Done means bullet 2:
+      "the tag matches the Cargo.toml version" — the window clause pinned
+      the version-read half, never the tag half);
+    * a README whose BBC BASIC licence/credit or HI-TECH C download URL/
+      first program live outside their sections is named for both halves
+      (GOAL Done means bullet 3 — the bare word greps never pinned that
+      the words sit inside the sections they belong to).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -467,6 +478,45 @@ jobs:
 # disk and HI-TECH C" section half is unpinned (the basic and hard-disk
 # greps pin headings; the hi-tech grep never did).
 README_BODY_HITECH = README_OK.replace("## HI-TECH C\n", "")
+
+# CI_OK's fmt/clippy run line replaced by a comment — a ci.yml naming both
+# tools only in a comment (GOAL Done means bullet 1: "build, tests, clippy,
+# fmt"; the gate's bare word greps never pinned the run half — the cpmtools
+# comment-mention precedent shape).
+CI_LINT_MENTION_ONLY = CI_OK.replace(
+    "      - run: cargo fmt --check && cargo clippy\n",
+    "      # TODO: cargo fmt --check && cargo clippy\n")
+
+# REL_OK whose tag-match step reads the manifest version against a HARD-CODED
+# tag and whose publish step publishes a hard-coded tag — the workflow never
+# references the pushed tag (GITHUB_REF / github.ref) anywhere, so it cannot
+# compare the two (GOAL Done means bullet 2: "the tag matches the Cargo.toml
+# version" — the window clause pinned the version-read half, never that the
+# tag half is referenced at all).
+REL_NO_TAG_REF = (REL_OK
+                  .replace('tag_ver="${GITHUB_REF_NAME#v}"', 'tag_ver="0.4.0"')
+                  .replace('gh release create "$GITHUB_REF_NAME"',
+                           'gh release create "v0.4.0"'))
+
+# README_OK's basic-section licence/credit line moved to an Appendix section
+# — the words exist in the README (the bare greps stay green) but not inside
+# the `i8080 basic` section (GOAL Done means bullet 3: "sections for `i8080
+# basic` (with BBC BASIC's licence and credit)" — the licence and credit
+# belong to that section).
+README_LICENCE_ELSEWHERE = README_OK.replace(
+    "licence and credit: R.T. Russell, zlib-style licence\n", "") + (
+    "\n## Appendix\nlicence and credit: see LICENSES.md\n")
+
+# README_OK's HI-TECH download URL + first program moved to an Appendix
+# section — the words exist in the README (the bare greps stay green) but not
+# inside the HI-TECH C section (GOAL Done means bullet 3: "sections for ...
+# HI-TECH C (where to download the compiler, not the files; a first
+# program)" — the URL and first program belong to that section).
+README_HITECH_ELSEWHERE = README_OK.replace(
+    "download the compiler from <https://github.com/agn453/HI-TECH-Z80-C>\n"
+    "A first program — HELLO.C prints hello, world\n", "") + (
+    "\n## Appendix\nHI-TECH C download: <https://github.com/agn453/"
+    "HI-TECH-Z80-C>, first program HELLO.C\n")
 
 # A fixture that also builds: mirrors the real repo's virtual-workspace
 # shape (root Cargo.toml carries the version the gate's sed reads) with a
@@ -1099,7 +1149,9 @@ class Cpm09GateTest(unittest.TestCase):
         # disk and HI-TECH C" — a README that keeps the HI-TECH prose,
         # download URL and first program but drops the section heading must
         # be named; the bare hi-tech grep alone never pinned the section half
-        # the basic and hard-disk greps do.
+        # the basic and hard-disk greps do. Re-pinned with the section-scoped
+        # URL/first-program clause (strictly stronger): the URL and program
+        # sit outside any section now, so both are named too.
         with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
             root = Path(td) / "repo"
             root.mkdir()
@@ -1112,6 +1164,8 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "README has no HI-TECH C section heading",
+                "README has no HI-TECH C download URL",
+                "README has no HI-TECH C first program",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1286,6 +1340,95 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "release.yml does not check the tag matches the Cargo.toml version",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_lint_mention_without_run_is_named(self):
+        # GOAL Done means bullet 1: "build, tests, clippy, fmt" — a ci.yml
+        # naming clippy and fmt only in a comment must be named; the gate's
+        # bare word greps never pinned the run half (the cpmtools
+        # comment-mention precedent shape).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_LINT_MENTION_ONLY, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_LINT_MENTION_ONLY, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run clippy",
+                "ci.yml does not run fmt",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_tag_match_without_tag_reference_is_named(self):
+        # GOAL Done means bullet 2: "... the tag matches the Cargo.toml
+        # version" — a release.yml that reads the manifest version against a
+        # hard-coded tag and never references the pushed tag (GITHUB_REF /
+        # github.ref) cannot compare the two and must be named; the window
+        # clause pinned the version-read half, never the tag half.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(REL_NO_TAG_REF, REL_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_NO_TAG_REF, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not check the tag matches the Cargo.toml version",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_readme_basic_section_without_licence_is_named(self):
+        # GOAL Done means bullet 3: "README gains sections for `i8080 basic`
+        # (with BBC BASIC's licence and credit)" — a README whose licence and
+        # credit words live OUTSIDE the basic section must be named for both;
+        # the bare word greps never pinned that the words sit in the section.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(README_LICENCE_ELSEWHERE, README_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_LICENCE_ELSEWHERE, CI_OK, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "README has no BBC BASIC licence",
+                "README has no BBC BASIC credit",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_readme_hi_tech_section_without_url_and_program_is_named(self):
+        # GOAL Done means bullet 3: "README gains sections for ... HI-TECH C
+        # (where to download the compiler, not the files; a first program)" —
+        # a README whose download URL and first program live OUTSIDE the
+        # HI-TECH C section must be named for both; the bare word greps never
+        # pinned that they sit in the section.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(README_HITECH_ELSEWHERE, README_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_HITECH_ELSEWHERE, CI_OK, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "README has no HI-TECH C download URL",
+                "README has no HI-TECH C first program",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
