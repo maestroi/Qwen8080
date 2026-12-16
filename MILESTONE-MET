@@ -1,0 +1,3 @@
+T4 check (PLAN §3 reproduce/fix, verbatim): tmux probe — `i8080 basic` in a real terminal, `*BYE` one key at a time (~0.4 s pauses), Enter, then `echo T4SHELL`.
+Real output (fresh release build, commit a8a544d): `CHECK-RC=0`; capture: `>*BYE` → `openloop@vm-openloop-01:~/openloop-projects/qwen8080$ echo T4SHELL` → `T4SHELL` (bare line, bash's) → prompt.
+Pre-fix (same probe): `CHECK-RC=1` — `A>echo T4SHELL` / `ECHO?` / `A>`, the host shell never answered.
