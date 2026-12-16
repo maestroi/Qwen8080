@@ -103,6 +103,15 @@ if [ -f "$ci" ]; then
 		|| note "ci.yml does not use cpmtools (cpmls) for the outcome-4 disk parity"
 	has 'z80pack-hd' "$ci_body" \
 		|| note "ci.yml does not list the 4 MB image with cpmls (z80pack-hd)"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" with outcome 4
+	# naming "`cpmls -f z80pack-hd work.img` ... lists the SAME FILES AS
+	# `i8080 disk ls work.img`" — the cpmls/z80pack-hd clauses pinned the
+	# reader's invocation, never that its listing is compared with disk ls
+	# (a ci.yml running both listings without comparing passed). Window
+	# anchored on the cpmls line (the ZEXDOC window precedent), comparison
+	# act `diff`, stripped body — strictly stronger.
+	printf '%s\n' "$ci_body" | grep -A8 -E 'cpmls' | grep -q 'diff' \
+		|| note "ci.yml does not prove cpmls lists the same files as disk ls (GOAL outcome 4)"
 	hasi 'hi-tech' "$ci_body" || note "ci.yml does not download the HI-TECH C files"
 	hasi 'https?://[^[:space:]]*hi-tech' "$ci_body" \
 		|| note "ci.yml does not download the HI-TECH C files from their source URL"
@@ -197,6 +206,14 @@ if [ -f "$ci" ]; then
 		|| note "ci.yml does not show the outcome-2 program with LIST (GOAL outcome 2)"
 	has '\*BYE' "$ci_body" \
 		|| note "ci.yml does not run the outcome-2 *BYE exit (GOAL outcome 2)"
+	# GOAL outcome 2 closes "... and `Ctrl-]` quits from anywhere" (Done
+	# means bullet 1: "runs outcomes 1-5 headless" with outcome 6's headless
+	# form proving outcomes 2-5) — the sign-on/program/*BYE greps pinned the
+	# other halves, never the Ctrl-] quit (a ci.yml exiting only via *BYE
+	# passed). One grep per half on the stripped body, strictly stronger;
+	# the real ci.yml's outcome-4 step types `^]` in its keys.
+	has '\^\]' "$ci_body" \
+		|| note "ci.yml does not run the Ctrl-] quit (GOAL outcome 2)"
 	has 'PIP' "$ci_body" \
 		|| note "ci.yml does not prove DIR lists the Digital Research tools (PIP) (GOAL outcome 4)"
 	has 'Space: 4' "$ci_body" \

@@ -200,7 +200,19 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
       ...") is named for the missing act (the string greps pinned the
       compile act and the printed refusal, never the put and run acts —
       the CI_HITECH_NO_DOWNLOAD mirror; the CI_NO_GOAL/CI_NO_OUTCOMES/
-      CI_NO_8080_NEG expected sets re-pinned to the larger defect sets).
+      CI_NO_8080_NEG expected sets re-pinned to the larger defect sets);
+    * the Ctrl-] quit of outcome 2 ("... and `Ctrl-]` quits from
+      anywhere", Done means bullet 1: "runs outcomes 1-5 headless") — a
+      ci.yml that runs every other outcome-2 half but never exercises the
+      Ctrl-] quit (CI_NO_CTRLCLOSE) is named; the sign-on/program/*BYE
+      greps pinned the other halves only (the real ci.yml's outcome-4
+      step types `^]` in its keys);
+    * the cpmls↔disk-ls parity comparison of outcome 4 ("`cpmls -f
+      z80pack-hd work.img` ... lists the same files as `i8080 disk ls
+      work.img`", Done means bullet 1) — a ci.yml that runs both listings
+      but never compares them (CI_NO_PARITY) is named; the cpmls/z80pack-
+      hd and disk ls greps pinned the acts, never the comparison (the
+      real ci.yml diffs the two listings).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -253,15 +265,27 @@ CI_PERSIST_RUN = ("      - run: printf '100 SAVE \"SQUARES\"\\n100 LOAD \"SQUARE
 
 # CI_OK's remaining GOAL outcome halves, mirroring the real ci.yml's run
 # lines: outcome 1's assembler (`ASM HELLO`), outcome 4's DIR/STAT at A>
-# (the tools listing and the ~4 MB space), and outcome 5's 8080 half
+# (the tools listing and the ~4 MB space — the keys line mirrors the real
+# ci.yml's `^]` entry: outcome 2 names the Ctrl-] quit and Done means
+# bullet 1's headless form proves outcomes 2-5), and outcome 5's 8080 half
 # (`This CP/M program requires a Z80 CPU.`). Each kept free of the words the
 # other clauses grep (`boot`, `--headless`, `--cpu z80`, `basic --headless`,
 # `SAVE`/`LOAD`/`SQUARES`/`disk ls`, `mkdisk`, `C HELLO.C`) so the derived
 # fixtures' defect sets stay exactly as pinned.
 CI_ASM_RUN = "      - run: i8080 ASM HELLO\n"
 
-CI_DISK_TOOLS_RUN = ("      - run: printf '100 DIR\\n100 STAT\\n' "
+CI_DISK_TOOLS_RUN = ("      - run: printf '100 DIR\\n100 STAT\\n100 ^]\\n' "
                      "> fixtures/hd4.keys\n")
+
+# CI_OK's outcome-4 parity comparison — GOAL outcome 4: "`cpmls -f
+# z80pack-hd work.img` (cpmtools) lists the same files as `i8080 disk ls
+# work.img`"; the real ci.yml diffs the two listings (`diff cpmls4.txt
+# ls4.txt`, two lines below its cpmls line). The cpmls/z80pack-hd clauses
+# pinned the reader's invocation, never that the listings are compared.
+# Kept free of every word the other clauses grep (the attempt-30
+# discipline): the file names carry neither `cpmls` nor `disk ls` nor
+# `z80pack-hd`, so no derived fixture's set shrinks.
+CI_PARITY_RUN = "      - run: diff cpmtools.txt diskls.txt\n"
 
 CI_8080_NEG_RUN = ("      - run: i8080 cpm fixtures/HELLO8080.COM "
                    "> hello8080.log && grep -q 'This CP/M program requires "
@@ -347,6 +371,7 @@ jobs:
       - run: TST8080.COM 8080EXM.COM CPUTEST.COM 8080PRE.COM
       - run: sudo apt-get install -y cpmtools
       - run: cpmls -f z80pack-hd fixtures/hd4.img
+@@PARITY@@
       - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
       - run: printf '100 C HELLO.C' > fixtures/hd5.keys
       - run: i8080 disk put fixtures/hd4.img fixtures/C.COM fixtures/HELLO.C
@@ -360,7 +385,8 @@ jobs:
 @@PERSIST@@
 """.replace("@@OUTCOME_REST@@", CI_ASM_RUN + CI_DISK_TOOLS_RUN + CI_8080_NEG_RUN
            + CI_BASIC_OUTCOME_RUN + CI_DISK_CONTENT_RUN + CI_HITECH_CONTENT_RUN
-           + CI_BASIC_OUTPUT_RUN).replace("@@PERSIST@@", CI_PERSIST_RUN)
+           + CI_BASIC_OUTPUT_RUN).replace("@@PERSIST@@", CI_PERSIST_RUN
+           ).replace("@@PARITY@@", CI_PARITY_RUN)
 
 # CI_OK minus the outcome 1 assembler run — a ci.yml that runs every other
 # outcome but never the assembler (GOAL outcome 1 names "the assembler"; the
@@ -400,6 +426,23 @@ CI_NO_HD_MKDISK = CI_OK.replace(CI_HD_MKDISK_RUN, "")
 # bullet 1 runs the outcomes headless; the `boot.*--headless` grep is
 # satisfied by the z80 form alone.
 CI_NO_8INCH_BOOT = CI_OK.replace(CI_8INCH_BOOT_RUN, "")
+
+# CI_OK's Ctrl-] keys entry removed — a ci.yml that runs DIR/STAT and every
+# other outcome-2 half but never exercises the Ctrl-] quit (GOAL outcome 2:
+# "... and `Ctrl-]` quits from anywhere", Done means bullet 1: "runs outcomes
+# 1-5 headless" with outcome 6's headless form proving outcomes 2-5; the
+# sign-on/program/*BYE greps pinned the other halves only — the real ci.yml's
+# outcome-4 step types `^]` in its keys, the CI_NO_CTRLCLOSE mirror: pin the
+# act, not the word).
+CI_NO_CTRLCLOSE = CI_OK.replace("100 ^]\\n", "")
+
+# CI_OK's parity comparison removed — a ci.yml that runs `cpmls -f
+# z80pack-hd` and `disk ls` but never compares the two listings (GOAL
+# outcome 4: "`cpmls -f z80pack-hd work.img` ... lists the same files as
+# `i8080 disk ls work.img`"; the cpmls/z80pack-hd and disk ls greps pinned
+# the acts, never the comparison — the real ci.yml diffs them, the
+# CI_HITECH_NO_DOWNLOAD mirror: pin the act, not the word).
+CI_NO_PARITY = CI_OK.replace(CI_PARITY_RUN, "")
 
 # CI_OK's put act removed — a ci.yml that downloads the HI-TECH files,
 # types `C HELLO.C`, greps the banner and `hello, world` and runs the 8080
@@ -1235,6 +1278,9 @@ class Cpm09GateTest(unittest.TestCase):
                 "(mkdisk --hd) (GOAL outcome 4)",
                 "ci.yml does not run the 8-inch disk headless "
                 "(boot --headless) (GOAL outcome 1)",
+                "ci.yml does not run the Ctrl-] quit (GOAL outcome 2)",
+                "ci.yml does not prove cpmls lists the same files as "
+                "disk ls (GOAL outcome 4)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1316,6 +1362,9 @@ class Cpm09GateTest(unittest.TestCase):
                 "(mkdisk --hd) (GOAL outcome 4)",
                 "ci.yml does not run the 8-inch disk headless "
                 "(boot --headless) (GOAL outcome 1)",
+                "ci.yml does not run the Ctrl-] quit (GOAL outcome 2)",
+                "ci.yml does not prove cpmls lists the same files as "
+                "disk ls (GOAL outcome 4)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -2289,6 +2338,8 @@ class Cpm09GateTest(unittest.TestCase):
                 "disk parity",
                 "ci.yml does not list the 4 MB image with cpmls "
                 "(z80pack-hd)",
+                "ci.yml does not prove cpmls lists the same files as "
+                "disk ls (GOAL outcome 4)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -2385,6 +2436,7 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not run DIR at A> (GOAL outcome 4)",
                 "ci.yml does not run STAT for the ~4 MB space "
                 "(GOAL outcome 4)",
+                "ci.yml does not run the Ctrl-] quit (GOAL outcome 2)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -2531,6 +2583,53 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "ci.yml does not run the 8-inch disk headless "
                 "(boot --headless) (GOAL outcome 1)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_ctrl_close_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 2 closing "... and `Ctrl-]` quits from anywhere" — a
+        # ci.yml that runs DIR/STAT and every other outcome-2 half but
+        # never exercises the Ctrl-] quit must name that half in one run;
+        # the sign-on/program/*BYE greps pinned the other halves only (the
+        # real ci.yml's outcome-4 step types `^]` in its keys).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_CTRLCLOSE, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_CTRLCLOSE, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run the Ctrl-] quit (GOAL outcome 2)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_parity_comparison_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 4 naming "`cpmls -f z80pack-hd work.img` ... lists the
+        # same files as `i8080 disk ls work.img`" — a ci.yml that runs both
+        # listings but never compares them must name the comparison act;
+        # the cpmls/z80pack-hd and disk ls greps pinned the acts, never the
+        # comparison (the real ci.yml diffs the two listings).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_PARITY, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_PARITY, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not prove cpmls lists the same files as "
+                "disk ls (GOAL outcome 4)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
