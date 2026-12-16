@@ -110,7 +110,20 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
      outcomes 1-5 headless" — the `mkdisk|boot` grep never pinned that
      the fresh-image boot itself runs headless; re-pinned into the
      CI_NO_OUTCOMES and CI_BASIC_ONLY expected sets in the same
-     increment).
+     increment);
+    * a ci.yml that keeps the Z80 exerciser runs but drops the `--cpu
+      z80` flag is named for BOTH programs (GOAL outcome 1 names "ZEXDOC
+      and ZEXALL under `--cpu z80`" — the gate's bare word greps never
+      pinned the CPU half);
+    * a release.yml that dumps the whole CHANGELOG as notes (no `## [`
+      section extraction) is named (GOAL Done means bullet 2: "publishes
+      a GitHub Release with the CHANGELOG SECTION as notes" — the
+      CHANGELOG.md-read and notes-file greps never pinned the section
+      half);
+    * a release.yml that never reads Cargo.toml (no tag-vs-manifest
+      check) is named (GOAL Done means bullet 2: "the tag matches the
+      Cargo.toml version" — the one-voice clause pins the repo state,
+      never that the workflow enforces the match at push time).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -205,6 +218,14 @@ jobs:
       - run: mkdisk fixtures/cpm.img && boot cpm.img
 """
 
+# The tag-match step REL_OK carries (GOAL Done means bullet 2: "the tag
+# matches the Cargo.toml version") — fixtures that must still enforce it keep
+# it; REL_NO_TAG_MATCH removes it.
+TAG_MATCH_STEP = ("      - name: Check tag matches Cargo.toml version\n"
+                  "        run: |\n"
+                  "          tag_ver=\"${GITHUB_REF_NAME#v}\"\n"
+                  "          grep -Eq \"^version = \\\"$tag_ver\\\"\" Cargo.toml\n")
+
 REL_OK = """name: release
 on:
   push:
@@ -214,13 +235,14 @@ jobs:
   linux-x86_64:
     runs-on: ubuntu-latest
     steps:
+@@TAG_MATCH@@
       - name: Build release binary
         run: cargo build --release --locked -p i8080-cli
       - name: Publish GitHub Release with the CHANGELOG section as notes
         run: |
           awk 'index($0, "## [") == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > release-notes.md
           gh release create "$GITHUB_REF_NAME" --notes-file release-notes.md
-"""
+""".replace("@@TAG_MATCH@@", TAG_MATCH_STEP)
 
 # The build step REL_OK carries (GOAL Done means bullet 2: "pushing a `v*`
 # tag builds the linux x86_64 binary") — fixtures that must still build while
@@ -359,6 +381,33 @@ CI_BUILD_ONLY = CI_OK.replace("      - run: ./verify.sh\n",
 CI_BASIC_ONLY = CI_OK.replace(
     "      - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img\n",
     "      - run: i8080 basic --headless --keys keys.txt\n")
+
+# CI_OK's Z80 exerciser runs kept but moved to the end WITHOUT --cpu z80 —
+# GOAL outcome 1 names "ZEXDOC and ZEXALL under `--cpu z80`"; the gate's bare
+# word greps never pinned the CPU half (a ci.yml running the exercisers on any
+# CPU passed them, though the gate's own FAIL message says "--cpu z80"). The
+# runs sit after the last `--cpu z80` line, so no window after a mention finds
+# the flag.
+CI_ZEX_NO_CPU = (CI_OK.replace(CI_ZEX_RUNS, "") +
+                 "      - run: timeout 900 ./target/release/i8080 cpm "
+                 "fixtures/ZEXDOC.COM\n"
+                 "      - run: timeout 900 ./target/release/i8080 cpm "
+                 "fixtures/ZEXALL.COM\n")
+
+# REL_OK whose notes step dumps the WHOLE CHANGELOG instead of extracting the
+# version's section — GOAL Done means bullet 2: "publishes a GitHub Release
+# with the CHANGELOG SECTION as notes"; the CHANGELOG.md-read and notes-file
+# greps never pinned the section half (a whole-file dump passed them).
+REL_ALL_CHANGELOG = REL_OK.replace(
+    "awk 'index($0, \"## [\") == 1 { f = 1; next } f && /^## / { exit } f' "
+    "CHANGELOG.md > release-notes.md",
+    "cat CHANGELOG.md > release-notes.md")
+
+# REL_OK minus the tag-match step — GOAL Done means bullet 2: "... the tag
+# matches the Cargo.toml version"; the gate's one-voice clause pins the repo
+# state at gate time, never that the workflow enforces the match at push time
+# (a release.yml publishing any tag without checking passed).
+REL_NO_TAG_MATCH = REL_OK.replace(TAG_MATCH_STEP, "")
 
 # REL_OK minus the build step — a release.yml that publishes with the
 # CHANGELOG notes but never builds the binary (GOAL Done means bullet 2:
@@ -614,6 +663,8 @@ class Cpm09GateTest(unittest.TestCase):
                 "release.yml does not use the CHANGELOG section as notes",
                 "release.yml does not read CHANGELOG.md for the notes",
                 "release.yml does not publish the notes from a file",
+                "release.yml does not extract the CHANGELOG section for the version",
+                "release.yml does not check the tag matches the Cargo.toml version",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -690,6 +741,7 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "release.yml does not trigger on a v* tag",
+                "release.yml does not check the tag matches the Cargo.toml version",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -736,6 +788,7 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "release.yml does not publish a GitHub Release",
                 "release.yml does not publish the notes from a file",
+                "release.yml does not check the tag matches the Cargo.toml version",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1003,6 +1056,8 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "release.yml does not read CHANGELOG.md for the notes",
                 "release.yml does not publish the notes from a file",
+                "release.yml does not extract the CHANGELOG section for the version",
+                "release.yml does not check the tag matches the Cargo.toml version",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1084,6 +1139,73 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "release.yml does not trigger on a v* tag",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_zex_runs_without_cpu_z80_is_named(self):
+        # GOAL Done means bullet 1: CI "... runs outcomes 1-5 headless" —
+        # outcome 1 names "ZEXDOC and ZEXALL under --cpu z80"; a ci.yml that
+        # keeps the exerciser runs but drops the --cpu z80 flag must be named
+        # for BOTH programs; the gate's bare word greps alone never pinned
+        # the CPU half (its own FAIL message already says "--cpu z80").
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_ZEX_NO_CPU, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_ZEX_NO_CPU, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run ZEXDOC under --cpu z80",
+                "ci.yml does not run ZEXALL under --cpu z80",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_whole_changelog_as_notes_is_named(self):
+        # GOAL Done means bullet 2: "publishes a GitHub Release with the
+        # CHANGELOG SECTION as notes" — a release.yml that dumps the whole
+        # CHANGELOG as notes (no `## [` section extraction) must be named;
+        # the CHANGELOG.md-read and notes-file greps alone never pinned the
+        # section half.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(REL_ALL_CHANGELOG, REL_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_ALL_CHANGELOG, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not extract the CHANGELOG section for the version",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_without_tag_match_check_is_named(self):
+        # GOAL Done means bullet 2: "... the tag matches the Cargo.toml
+        # version" — a release.yml that never reads Cargo.toml (no tag-vs-
+        # manifest check) must be named; the gate's one-voice clause pins the
+        # repo state at gate time, never that the workflow enforces the match
+        # at push time (the real release.yml carries the check).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(REL_NO_TAG_MATCH, REL_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_NO_TAG_MATCH, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not check the tag matches the Cargo.toml version",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 

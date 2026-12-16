@@ -28,11 +28,17 @@ if [ -f "$ci" ]; then
 	grep -q 'TST8080' "$ci" || note "ci.yml does not download/run TST8080"
 	for t in 8080EXM CPUTEST 8080PRE; do grep -q "$t" "$ci" || note "ci.yml does not run $t"; done
 	# GOAL Done means bullet 1: "... and runs outcomes 1-5 headless" —
-	# outcome 1 names "ZEXDOC and ZEXALL under `--cpu z80`"; the four CP/M
-	# program greps above never pinned them (a ci.yml dropping the Z80
-	# exerciser runs passed every clause).
+	# outcome 1 names "ZEXDOC and ZEXALL under `--cpu z80`"; the bare
+	# word greps never pinned the `--cpu z80` half (a ci.yml running the
+	# exercisers on any CPU passed, though this very message says "under
+	# --cpu z80"). Require `--cpu z80` within 8 lines after a mention of
+	# the program (the match line included) — no mention at all fails the
+	# same way, so this strictly subsumes the bare word grep. The real
+	# ci.yml's z80-exercisers job names both programs in its outcome-4
+	# step, whose `boot --cpu z80 --headless` run sits inside the window.
 	for z in ZEXDOC ZEXALL; do
-		grep -q "$z" "$ci" || note "ci.yml does not run $z under --cpu z80"
+		grep -A8 -E "$z" "$ci" | grep -q -- '--cpu z80' \
+			|| note "ci.yml does not run $z under --cpu z80"
 	done
 	grep -Eq 'mkdisk|boot' "$ci" || note "ci.yml does not boot a fresh image headless"
 	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — the
@@ -146,6 +152,19 @@ if [ -f "$rel" ]; then
 		|| note "release.yml does not read CHANGELOG.md for the notes"
 	grep -Eq 'notes-file|body_path' "$rel" \
 		|| note "release.yml does not publish the notes from a file"
+	# GOAL Done means bullet 2: "... publishes a GitHub Release with the
+	# CHANGELOG SECTION as notes" — the CHANGELOG.md-read and notes-file
+	# greps above never pinned the section half (a workflow dumping the
+	# whole CHANGELOG as notes passed them). Require the `## [` section
+	# header the extraction keys on.
+	grep -Eq '## \[' "$rel" \
+		|| note "release.yml does not extract the CHANGELOG section for the version"
+	# GOAL Done means bullet 2: "... the tag matches the Cargo.toml
+	# version" — the one-voice clause pins the repo state at gate time,
+	# never that the workflow enforces the match at push time (a
+	# release.yml publishing any tag without checking passed).
+	grep -Eq 'Cargo\.toml' "$rel" \
+		|| note "release.yml does not check the tag matches the Cargo.toml version"
 	# GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — the
 	# trigger had no clause (the linux/x86_64 and changelog greps alone
 	# never pinned it). The bare `tags:` grep never pinned the `v*` half
