@@ -1,0 +1,56 @@
+# DONE — the goal is met
+
+Basis: the loop's latest recorded check results stand in for runs (standing rule — "recorded
+results stand in for runs"; the DONE gate re-runs every check). Recorded state: **176 pass**; the
+four merge-side tag pins (`checks-m13`, `sw01`, `plan M1 The thinnest path through every module of
+ARCHITECTURE.md`, `plan [check] One small script per ACCEPTANCE.md milestone — check`) pass with a
+temporary local release tag and count as passing (a tag/published release exists only after a person
+merges — OpenLoop places `v0.4.0` at the release merge); the one recorded red,
+`plan fix: the exit command a person is told to use — `--help`'s b`, is the **retired** pre-T4 exit
+probe — retired in CHECKS.md superseded by `basic-exit-play`, which passes (`play: 6 steps passed`,
+rc 0); the DONE gate honours the CHECKS.md retirement (twenty-ninth ruling). No check was re-run this
+session. The 15:54 run's DONE claim already ran the gate green ("goal met (DONE + verify.sh and every
+acceptance check green)", openloop.log 16:54:37); the T4 ticket filed by the 18:02 run was then fixed
+and QA-passed, and the only red since (that stale probe) is retired.
+
+## GOAL outcomes — command and key real output
+
+1. **Nothing that works today breaks.** `./verify.sh` → `verify: OK`. `./checks/cpm01.sh`…`cpm08.sh`
+   → each PASS (evidence `.git/openloop-evidence/cpm0*.txt`): cpm01 TST8080 → `CPU IS OPERATIONAL`;
+   cpm02 DUMP `output 343 of 512 bytes; first 275 byte-identical to DUMP.COM`; cpm03 rerun →
+   `image exists (use --force to replace)`; cpm04 `A>^C` → second `A>`; cpm05 8080EXM →
+   `Tests complete`; cpm06 produced DUMP `384 bytes … first 275 byte-identical`; cpm07 ED write
+   survives reboot (killed session loses nothing); cpm08 missing image → one-line error, rc 1.
+   `./checks/cpm09.sh` → its only red clause is the merge-side tag pin `cpm09: FAIL: no tag v0.4.0`
+   (red by design until the merge; retired in CHECKS.md superseded by `release-local-proof`, green).
+2. **`i8080 basic` → BBC BASIC.** `./checks/sw02.sh` → `sw02: PASS`; evidence `BBC BASIC (Z80)
+   Version 5.00`, `(C) Copyright R.T.Russell 2025`, `>`; RUN → `1`/`4`/`9`; LIST; `>*BYE` → clean
+   exit. Real terminal: `basic-exit-play` → `play: 6 steps passed` rc 0; `t4-repro` → bare
+   `T4SHELL` rc 0 (no `A>` after `*BYE`).
+3. **Persistence.** `./checks/sw03.sh` → `sw03: PASS`; SAVE/LOAD across restart, `disk ls` →
+   `SQUARES.BBC`, no-image lost-saves warning line.
+4. **Hard disk.** `./checks/sw04.sh` → `sw04: PASS`; `mkdisk --hd` → 4,177,920 B, `boot --cpu z80` →
+   `A>`, DIR/STAT, `cpmls -f z80pack-hd` parity with `disk ls`, wrong size → one-line error rc 1.
+5. **HI-TECH C.** `./checks/sw05.sh` → `sw05: PASS`; evidence `Hi-Tech Z80 C Compiler (CP/M-80)
+   V3.09-22`, `hello, world`, and the 8080 half `This CP/M program requires a Z80 CPU.`
+6. **Headless.** `./checks/sw06.sh` → `sw06: PASS`; headless battery + one-line-error battery (rc 1,
+   no panic).
+
+## Done means
+
+- **CI on push/PR.** `./checks/sw07.sh` → `sw07: PASS` (ci.yml runs verify + outcomes 1–5 headless,
+  installs cpmtools, downloads HI-TECH C from its source URL); `python3 checks/test_cpm09.py` →
+  66/66 OK; `./verify.sh` → `verify: OK`.
+- **Release.** Merge-gated — a session never pushes a tag; OpenLoop places `v0.4.0` at the release
+  merge. Proven locally per the standing directive: `release-local-proof` → rc 0 (Cargo.toml 0.4.0 ==
+  CHANGELOG `## [0.4.0]`, release.yml exists and parses, `i8080 --version` → 0.4.0, gate regression
+  suite + verify green). After the merge, `./checks/cpm09.sh` must exit 0 (fix only the defects it
+  names — failing regression in `checks/test_cpm09.py` first, then the clause, same increment,
+  strictly stronger, never re-split or re-weaken).
+- **README.** `i8080 basic` (BBC BASIC licence + R.T. Russell credit), hard-disk and HI-TECH C
+  sections present (sw07 green).
+
+## Earlier goals
+
+- `z01`–`z08`, `m01`–`m13` gates green (evidence `.git/openloop-evidence/`, `goals/01-*`,
+  `goals/02-*`); the 106 earlier-goal checks wait for the DONE gate, which re-runs them all.
