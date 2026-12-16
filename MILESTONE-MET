@@ -1,3 +1,4 @@
-T4 check (PLAN §3 reproduce/fix, verbatim): tmux probe — `i8080 basic` in a real terminal, `*BYE` one key at a time (~0.4 s pauses), Enter, then `echo T4SHELL`.
-Real output (fresh release build, commit a8a544d): `CHECK-RC=0`; capture: `>*BYE` → `openloop@vm-openloop-01:~/openloop-projects/qwen8080$ echo T4SHELL` → `T4SHELL` (bare line, bash's) → prompt.
-Pre-fix (same probe): `CHECK-RC=1` — `A>echo T4SHELL` / `ECHO?` / `A>`, the host shell never answered.
+T4 fix check (PLAN §3, verbatim tmux probe: `i8080 basic`, `*BYE` one key at a time ~0.4 s pauses, Enter, then `echo T4SHELL`), re-run this session on HEAD a6c19ba (fix commit a8a544d): `CHECK-RC=0`.
+Capture tail: `>*BYE` → `openloop@vm-openloop-01:~/openloop-projects/qwen8080$ echo T4SHELL` → bare `T4SHELL` (bash's) → prompt; zero `A>`, no `ECHO?`.
+Battery: `./verify.sh` → `verify: OK`; t4_bye 2/2, basic_m2 1/1, help_basic_exit 3/3, cpm04_boot 4/4 (`boot`'s ^C warm boot still reaches a second `A>`); `./checks/sw02.sh` → `sw02: PASS`.
+Pre-fix (same probe, lead run 27): `CHECK-RC=1` — `A>echo T4SHELL` / `ECHO?` / `A>`, the host shell never answered.
