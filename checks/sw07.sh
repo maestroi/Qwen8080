@@ -8,9 +8,10 @@
 # with its CHANGELOG section; README gains an `i8080 basic` section (with
 # BBC BASIC's licence and credit), a hard-disk section and a HI-TECH C
 # section (where to download the compiler — the URLs, not the files; a
-# first program). Red until M7 closes — the workflows know nothing of
-# BBC/hd/HI-TECH C, the README has no sections for them and the version has
-# not moved; that redness is the measurement. Evidence:
+# first program). Green at M7 closure (2026-12-16) — ci.yml's z80-software
+# job installs cpmtools, downloads the agn453 dist and runs the outcomes
+# headless, the README has the three sections and the version moved to
+# 0.4.0. Evidence:
 # .git/openloop-evidence/sw07.txt.
 set -u
 . "$(dirname "$0")/lib.sh"

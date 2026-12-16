@@ -1,3 +1,5 @@
-grep -q 'EXEC.COM' GOAL.md  (GOAL.md line 23 now lists "$EXEC.COM (the driver cannot load or run a program without it …)")
-→ check passes (exit 0); red before: grep -c EXEC.COM GOAL.md → 0
-./verify.sh → verify: OK (rc 0)
+M7 Done state — ./checks/sw07.sh
+$ ./checks/sw07.sh
+sw07: PASS
+rc=0 (evidence .git/openloop-evidence/sw07.txt: Cargo.toml version 0.4.0)
+CI z80-software job's outcome commands run locally before the flip: outcome 2/3/4/5 all OK (BBC BASIC sign-on/RUN/LIST/*BYE; SQUARES.BBC save/load; mkdisk --hd boot + cpmls parity; C HELLO.C → hello, world + 8080 refusal); ./verify.sh → verify: OK.

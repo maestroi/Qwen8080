@@ -93,11 +93,11 @@ dependencies = [
 
 [[package]]
 name = "i8080-asm"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "i8080-cli"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "crossterm",
  "i8080-asm",
@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "i8080-core"
-version = "0.3.0"
+version = "0.4.0"
 
 [[package]]
 name = "libc"
