@@ -1,0 +1,20 @@
+# DONE — Z80 software for the i8080 emulator (BBC BASIC, the 4 MB CP/M hard disk, HI-TECH C)
+
+Every GOAL.md success criterion is met locally. The release tag / published-release half
+is a person's action (OpenLoop places `v0.4.0` at the release merge), so it is proven
+locally per the standing ruling. Evidence: twenty-fourth lead run, 2026-12-16, at HEAD
+e772da0 — every command run once.
+
+## Checks run this run (each once)
+
+- `./verify.sh` → `verify: OK` (rc 0) — fmt/build/clippy/workspace tests all pass; nothing that works today breaks (GOAL criterion 1).
+- `./checks/cpm01.sh` … `./checks/cpm08.sh` → each prints `cpmNN: PASS` (rc 0) — TST8080 `CPU IS OPERATIONAL`, the assembler byte-compares, the 8" CP/M disk boots to `A>`, disk ls/put/get, ED persistence, the game's CI state (criterion 1).
+- `./checks/cpm09.sh` → stdout exactly one line: `cpm09: FAIL: no tag v0.4.0`; `git tag -l` → `v0.1.0 v0.2.0 v0.3.0` untouched. The merge-side tag pin is the ONLY red clause; per the standing directive a check whose only failing part is the release tag counts as passing (the DONE gate re-runs it with that tag set). The release is proven locally instead:
+- release-local-proof (CHECKS.md): `v=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n1) && test -n "$v" && grep -q "^## \[$v\]" CHANGELOG.md && python3 -c "import yaml; yaml.safe_load(open('.github/workflows/release.yml'))" && cargo build -q --release && ./target/release/i8080 --version | grep -q "$v" && python3 checks/test_cpm09.py && ./verify.sh` → rc 0: version 0.4.0 one-voice (Cargo.toml == CHANGELOG `## [0.4.0]`), release.yml parses, the local release build prints 0.4.0, suite `Ran 66 tests in 8.936s OK`, `verify: OK` (Done-means bullets 1–2).
+- `./checks/sw02.sh` → `sw02: PASS` (rc 0) — GOAL outcome 2: BBC BASIC sign-on, FOR/PRINT/NEXT/RUN printing 1, 4, 9, LIST, `*BYE` back to a clean `A>`.
+- `./checks/sw05.sh` → `sw05: PASS` (rc 0) — GOAL outcome 5: HI-TECH C `C HELLO.C` compiles to `hello, world` on the 4 MB disk and the 8080 refuses the same COM (`This CP/M program requires a Z80 CPU.`).
+- Carried at their closure gates, untouched by the only diff since their runs (e772da0 touches the cpm09 gate area only — fresh-evidence rule): `sw03` PASS (outcome 3, SAVE/LOAD persistence + SQUARES.BBC), `sw04` PASS (outcome 4, 4 MB HD + cpmls parity), `sw06` PASS (outcome 6 headless battery + one-line errors), `sw07` PASS (Done-means bullet 3, README sections).
+
+GOAL criteria 1–6 and the three Done-means bullets are each covered by a gate above;
+the one thing no increment can supply is the `v0.4.0` tag OpenLoop places at the release
+merge, after which `./checks/cpm09.sh` is the operative release check and must exit 0.
