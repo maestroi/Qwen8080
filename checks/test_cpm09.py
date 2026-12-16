@@ -143,7 +143,16 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
     * a README whose BBC BASIC licence/credit or HI-TECH C download URL/
       first program live outside their sections is named for both halves
       (GOAL Done means bullet 3 — the bare word greps never pinned that
-      the words sit inside the sections they belong to).
+      the words sit inside the sections they belong to);
+    * a release.yml reading the pushed tag and the manifest version but
+      never COMPARING them is named (GOAL Done means bullet 2: "the tag
+      matches the Cargo.toml version" — the window clause pinned the
+      version-read half and the GITHUB_REF clause pinned the tag
+      reference, never the comparison act);
+    * a ci.yml downloading the HI-TECH C files but never running the
+      outcome-5 compile (`C HELLO.C`) is named (GOAL Done means bullet 1:
+      "runs outcomes 1-5 headless" with outcome 5 naming the HI-TECH C
+      compile-and-run — the download greps pinned the download half).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -197,6 +206,7 @@ jobs:
       - run: TST8080.COM 8080EXM.COM CPUTEST.COM 8080PRE.COM
       - run: sudo apt-get install -y cpmtools
       - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
+      - run: printf '100 C HELLO.C' > fixtures/hd5.keys
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM
       - run: mkdisk fixtures/cpm.img && boot cpm.img
@@ -233,6 +243,7 @@ jobs:
       - run: TST8080.COM 8080EXM.COM CPUTEST.COM 8080PRE.COM
       - run: sudo apt-get install -y cpmtools
       - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
+      - run: printf '100 C HELLO.C' > fixtures/hd5.keys
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM
       - run: mkdisk fixtures/cpm.img && boot cpm.img
@@ -240,11 +251,17 @@ jobs:
 
 # The tag-match step REL_OK carries (GOAL Done means bullet 2: "the tag
 # matches the Cargo.toml version") — fixtures that must still enforce it keep
-# it; REL_NO_TAG_MATCH removes it.
+# it; REL_NO_TAG_MATCH removes it. The step COMPARES the two sides (the
+# shape the real release.yml carries); REL_NO_COMPARE keeps the reads and
+# drops only the comparison.
 TAG_MATCH_STEP = ("      - name: Check tag matches Cargo.toml version\n"
                   "        run: |\n"
                   "          tag_ver=\"${GITHUB_REF_NAME#v}\"\n"
-                  "          grep -Eq \"^version = \\\"$tag_ver\\\"\" Cargo.toml\n")
+                  "          manifest_ver=\"$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*\"\\([^\"]*\\)\".*/\\1/p' Cargo.toml | head -1)\"\n"
+                  "          if [ \"$tag_ver\" != \"$manifest_ver\" ]; then\n"
+                  "            echo \"ERROR: tag does not match Cargo.toml version\" >&2\n"
+                  "            exit 1\n"
+                  "          fi\n")
 
 REL_OK = """name: release
 on:
@@ -359,6 +376,13 @@ jobs:
 CI_HITECH_NO_URL = CI_OK.replace(
     "curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz",
     "curl -fsSL -o hi-tech.tar.gz https://example.invalid/files.tar.gz")
+
+# CI_OK's HI-TECH compile run removed — the download and its source URL stay
+# green (the gate's download greps pin the download half) while outcome 5
+# never runs (GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+# outcome 5 naming the HI-TECH C compile-and-run, `C HELLO.C`).
+CI_HITECH_NO_RUN = CI_OK.replace(
+    "      - run: printf '100 C HELLO.C' > fixtures/hd5.keys\n", "")
 
 # REL_OK minus every x86_64 mention — the job is named `linux` only, so the
 # gate's disjunctive `linux|x86_64` grep stays green while GOAL's "builds
@@ -497,6 +521,18 @@ REL_NO_TAG_REF = (REL_OK
                   .replace('tag_ver="${GITHUB_REF_NAME#v}"', 'tag_ver="0.4.0"')
                   .replace('gh release create "$GITHUB_REF_NAME"',
                            'gh release create "v0.4.0"'))
+
+# REL_OK's tag-match step without the COMPARISON — the workflow reads the
+# pushed tag and the manifest version but never compares them (both
+# reference greps stay green), so a mismatched tag still publishes (GOAL
+# Done means bullet 2: "the tag matches the Cargo.toml version" — the
+# window clause pinned the version-read half and the GITHUB_REF clause
+# pinned the tag reference, never that the two are compared).
+REL_NO_COMPARE = REL_OK.replace(
+    '          if [ "$tag_ver" != "$manifest_ver" ]; then\n'
+    '            echo "ERROR: tag does not match Cargo.toml version" >&2\n'
+    '            exit 1\n'
+    '          fi\n', "")
 
 # README_OK's basic-section licence/credit line moved to an Appendix section
 # — the words exist in the README (the bare greps stay green) but not inside
@@ -775,6 +811,7 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not run ZEXALL under --cpu z80",
                 "ci.yml does not run ZEXDOC headless under --cpu z80",
                 "ci.yml does not run ZEXALL headless under --cpu z80",
+                "ci.yml does not run the HI-TECH C outcome headless",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1429,6 +1466,51 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "README has no HI-TECH C download URL",
                 "README has no HI-TECH C first program",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_tag_match_reads_without_compare_is_named(self):
+        # GOAL Done means bullet 2: "... the tag matches the Cargo.toml
+        # version" — a release.yml that reads the pushed tag and the
+        # manifest version but never COMPARES them cannot enforce the
+        # match and must be named; the window clause pinned the
+        # version-read half and the GITHUB_REF clause pinned the tag
+        # reference, never the comparison act.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(REL_NO_COMPARE, REL_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_NO_COMPARE, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not check the tag matches the Cargo.toml version",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_hi_tech_download_without_run_is_named(self):
+        # GOAL Done means bullet 1: "... and runs outcomes 1-5 headless"
+        # with outcome 5 naming the HI-TECH C compile-and-run (`C HELLO.C`)
+        # — a ci.yml that downloads the HI-TECH C files (with their source
+        # URL) but never runs the compile must be named; the gate's
+        # download greps pinned the download half, never the outcome-5 run.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_HITECH_NO_RUN, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_HITECH_NO_RUN, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run the HI-TECH C outcome headless",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 

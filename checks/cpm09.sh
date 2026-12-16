@@ -104,6 +104,14 @@ if [ -f "$ci" ]; then
 	# headless run is `basic --headless` passed it).
 	grep -Eq -e '--cpu z80 --headless' "$ci" \
 		|| note "ci.yml does not run the hard disk and HI-TECH C outcomes headless under --cpu z80"
+	# GOAL Done means bullet 1: "... and runs outcomes 1-5 headless" —
+	# outcome 5 is the HI-TECH C compile-and-run (`C HELLO.C`); the
+	# download greps above pinned the download half, never the run
+	# (a ci.yml downloading the files without running them passed).
+	# Comment-stripped run-act grep (the fmt/clippy precedent) —
+	# strictly stronger, same outcome family.
+	grep -Ev '^[[:space:]]*#' "$ci" | grep -Eq 'C HELLO\.C' \
+		|| note "ci.yml does not run the HI-TECH C outcome headless"
 fi
 
 # Versioning is one voice: Cargo.toml == CHANGELOG section == tag.
@@ -189,6 +197,14 @@ if [ -f "$rel" ]; then
 	# A tag-triggered workflow knows the tag only through GITHUB_REF /
 	# github.ref — strictly stronger, same named defect.
 	grep -Eq 'GITHUB_REF|github\.ref' "$rel" \
+		|| note "release.yml does not check the tag matches the Cargo.toml version"
+	# GOAL Done means bullet 2: "... the tag matches the Cargo.toml
+	# version" — the two clauses above pinned that the workflow READS
+	# the manifest version and references the tag, never that it
+	# COMPARES the two (a workflow reading both against separate
+	# purposes passed). Require a shell comparison within the
+	# Cargo.toml window — strictly stronger, same named defect.
+	grep -A8 -E 'Cargo\.toml' "$rel" | grep -Eq '\[.*[!=]=.*\]' \
 		|| note "release.yml does not check the tag matches the Cargo.toml version"
 	# GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — the
 	# trigger had no clause (the linux/x86_64 and changelog greps alone
