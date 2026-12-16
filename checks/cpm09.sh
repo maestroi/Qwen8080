@@ -175,6 +175,21 @@ if [ -f "$ci" ]; then
 		|| note "ci.yml does not prove the HI-TECH SOFTWARE copyright (GOAL outcome 5)"
 	has 'hello, world' "$ci_body" \
 		|| note "ci.yml does not prove HELLO prints hello, world (GOAL outcome 5)"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — outcome 2
+	# names the typed program `20 PRINT I*I`, `30 NEXT` and "RUN prints
+	# three lines ending in 1, 4 and 9"; the gate's FOR/RUN/LIST/*BYE
+	# greps pinned the other halves only (the FOR clause's own message
+	# claimed FOR/PRINT/NEXT while pinning FOR alone — the message's
+	# over-promise was never the clause). One grep per half on the
+	# stripped body, strictly stronger; the real ci.yml carries all three
+	# on its outcome-2/3 run lines (`20 PRINT I*I`, `30 NEXT` in the keys
+	# printf; `for v in 1 4 9` in the output check).
+	has 'PRINT I\*I' "$ci_body" \
+		|| note "ci.yml does not run the outcome-2 program (PRINT I*I) (GOAL outcome 2)"
+	has '30 NEXT' "$ci_body" \
+		|| note "ci.yml does not run the outcome-2 program (30 NEXT) (GOAL outcome 2)"
+	has '1 4 9' "$ci_body" \
+		|| note "ci.yml does not prove RUN prints three lines ending in 1, 4 and 9 (GOAL outcome 2)"
 	# GOAL Done means bullet 1 with outcome 6's named headless form:
 	# `--headless --keys keys.txt` — the `basic --headless` and
 	# `--cpu z80 --headless` greps pinned the flags, never the key-file

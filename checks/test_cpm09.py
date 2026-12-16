@@ -277,6 +277,15 @@ CI_BASIC_OUTCOME_RUN = ("      - run: printf '100 10 FOR I=1 TO 3\\n100 \\n"
                         "&& i8080 basic --keys fixtures/basic2.keys "
                         "| grep -q 'R.T.Russell'\n")
 
+# CI_OK's outcome-2 output-value grep — the real ci.yml's "RUN prints three
+# lines ending in 1, 4 and 9" check (`for v in 1 4 9; do ... grep -q "$v\$"`):
+# the gate's program greps pinned the typed lines (FOR/RUN/LIST/*BYE), never
+# the output values GOAL outcome 2 names. Kept free of every word the other
+# clauses grep (the attempt-30 dead-end discipline) so the derived fixtures'
+# defect sets stay exactly as pinned.
+CI_BASIC_OUTPUT_RUN = ("      - run: for v in 1 4 9; do printf '%s\\n' \"$cr\" "
+                       "| grep -q \"$v\\$\"; done\n")
+
 CI_DISK_CONTENT_RUN = ("      - run: grep -q 'PIP' hd4.log "
                        "&& grep -Eq 'Space: 4[01][0-9][0-9]k' hd4.log\n")
 
@@ -307,7 +316,7 @@ jobs:
 @@PERSIST@@
 """.replace("@@OUTCOME_REST@@", CI_ASM_RUN + CI_DISK_TOOLS_RUN + CI_8080_NEG_RUN
            + CI_BASIC_OUTCOME_RUN + CI_DISK_CONTENT_RUN + CI_HITECH_CONTENT_RUN
-           ).replace("@@PERSIST@@", CI_PERSIST_RUN)
+           + CI_BASIC_OUTPUT_RUN).replace("@@PERSIST@@", CI_PERSIST_RUN)
 
 # CI_OK minus the outcome 1 assembler run — a ci.yml that runs every other
 # outcome but never the assembler (GOAL outcome 1 names "the assembler"; the
@@ -336,6 +345,20 @@ CI_BOOT_ONLY = CI_OK.replace(
 # (`Version 5.00`, `R.T.Russell`) and never exits with `*BYE` (GOAL outcome
 # 2; the gate's `basic --headless` grep pinned the run act only).
 CI_NO_BASIC_OUTCOME = CI_OK.replace(CI_BASIC_OUTCOME_RUN, "")
+
+# CI_OK's outcome-2 program lines removed — a ci.yml that types FOR/RUN/LIST
+# and exits *BYE but never types `20 PRINT I*I` or `30 NEXT` (GOAL outcome 2
+# names both typed lines; the gate's FOR/RUN/LIST/*BYE greps pinned the other
+# halves only — the FOR clause's own message claimed FOR/PRINT/NEXT while
+# pinning FOR alone).
+CI_NO_PROG_LINES = CI_OK.replace(
+    "100 20 PRINT I*I\\n100 \\n100 30 NEXT\\n100 \\n", "100 REM hello\\n")
+
+# CI_OK's outcome-2 output-value grep removed — a ci.yml that types the
+# program but never checks "RUN prints three lines ending in 1, 4 and 9"
+# (GOAL outcome 2; the gate's program greps pinned the typed lines, never
+# the output values).
+CI_NO_BASIC_OUTPUT = CI_OK.replace(CI_BASIC_OUTPUT_RUN, "")
 
 # CI_OK's outcome-4 content greps removed — a ci.yml that runs DIR and STAT
 # but never checks the listing for the Digital Research tools (PIP) or the
@@ -1107,6 +1130,12 @@ class Cpm09GateTest(unittest.TestCase):
                 "(GOAL outcome 2)",
                 "ci.yml does not run the outcome-2 *BYE exit "
                 "(GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program (PRINT I*I) "
+                "(GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program (30 NEXT) "
+                "(GOAL outcome 2)",
+                "ci.yml does not prove RUN prints three lines ending in "
+                "1, 4 and 9 (GOAL outcome 2)",
                 "ci.yml does not prove DIR lists the Digital Research tools "
                 "(PIP) (GOAL outcome 4)",
                 "ci.yml does not prove STAT reports about 4 MB of space "
@@ -1172,6 +1201,12 @@ class Cpm09GateTest(unittest.TestCase):
                 "(GOAL outcome 2)",
                 "ci.yml does not run the outcome-2 *BYE exit "
                 "(GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program (PRINT I*I) "
+                "(GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program (30 NEXT) "
+                "(GOAL outcome 2)",
+                "ci.yml does not prove RUN prints three lines ending in "
+                "1, 4 and 9 (GOAL outcome 2)",
                 "ci.yml does not prove DIR lists the Digital Research tools "
                 "(PIP) (GOAL outcome 4)",
                 "ci.yml does not prove STAT reports about 4 MB of space "
@@ -2327,6 +2362,60 @@ class Cpm09GateTest(unittest.TestCase):
                 "(GOAL outcome 2)",
                 "ci.yml does not run the outcome-2 *BYE exit "
                 "(GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program (PRINT I*I) "
+                "(GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program (30 NEXT) "
+                "(GOAL outcome 2)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_outcome2_print_next_lines_is_named(self):
+        # GOAL outcome 2 names the typed lines `20 PRINT I*I` and `30 NEXT`
+        # ("Typing `10 FOR I=1 TO 3`, `20 PRINT I*I`, `30 NEXT`, `RUN`
+        # prints three lines ...") — a ci.yml that types FOR/RUN/LIST and
+        # exits *BYE but never PRINTs or NEXTs must name both halves in one
+        # run; the gate's FOR/RUN/LIST/*BYE greps pinned the other halves
+        # only (the FOR clause's own message claimed FOR/PRINT/NEXT while
+        # pinning FOR alone).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_PROG_LINES, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_PROG_LINES, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run the outcome-2 program (PRINT I*I) "
+                "(GOAL outcome 2)",
+                "ci.yml does not run the outcome-2 program (30 NEXT) "
+                "(GOAL outcome 2)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_outcome2_output_values_is_named(self):
+        # GOAL outcome 2: "RUN prints three lines ending in 1, 4 and 9" — a
+        # ci.yml that types the program but never checks the output values
+        # must name that half in one run; the gate's program greps pinned
+        # the typed lines, never the values (the real ci.yml greps
+        # `for v in 1 4 9`).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_BASIC_OUTPUT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_BASIC_OUTPUT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not prove RUN prints three lines ending in "
+                "1, 4 and 9 (GOAL outcome 2)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
