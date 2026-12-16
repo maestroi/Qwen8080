@@ -35,7 +35,12 @@ if [ -f "$ci" ]; then
 		grep -q "$z" "$ci" || note "ci.yml does not run $z under --cpu z80"
 	done
 	grep -Eq 'mkdisk|boot' "$ci" || note "ci.yml does not boot a fresh image headless"
-	grep -Eq 'fmt|clippy' "$ci" || note "ci.yml does not run fmt/clippy"
+	# GOAL Done means bullet 1: "build, tests, clippy, fmt" — the
+	# disjunctive `fmt|clippy` grep never pinned each tool (a ci.yml
+	# running only fmt passed while clippy was absent). One grep per tool,
+	# same named-defect family — strictly stronger, nothing weakened.
+	grep -Eq 'clippy' "$ci" || note "ci.yml does not run clippy"
+	grep -Eq 'fmt' "$ci" || note "ci.yml does not run fmt"
 	# GOAL Done means bullet 1: "CI on push and pull request: build, tests,
 	# clippy, fmt; it installs cpmtools, downloads the HI-TECH C files from
 	# their source URL" — the trigger, build+tests, cpmtools and HI-TECH

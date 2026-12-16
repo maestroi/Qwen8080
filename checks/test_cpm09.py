@@ -70,7 +70,10 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
   * a one-voice repo whose version skips a minor (0.3.0 -> 0.5.0 with the
     latest other tag v0.3.0) is named (GOAL Done means bullet 2: "which
     moves to the next minor version" — the past-latest check alone never
-    pinned *next*; the gate reads tag state read-only).
+    pinned *next*; the gate reads tag state read-only);
+  * a ci.yml that keeps fmt but never runs clippy — and its mirror — is
+    named (GOAL Done means bullet 1: "build, tests, clippy, fmt" — the
+    gate's disjunctive `fmt|clippy` grep alone never pinned each tool).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -258,6 +261,16 @@ CI_ZEX_RUNS = ("      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 "
                "      - run: timeout 900 ./target/release/i8080 cpm --cpu z80 "
                "fixtures/ZEXALL.COM\n")
 CI_NO_ZEX = CI_OK.replace(CI_ZEX_RUNS, "")
+
+# CI_OK minus the clippy step — a ci.yml that keeps fmt and every other
+# pinned half but never runs clippy (GOAL Done means bullet 1: "build,
+# tests, clippy, fmt" — the gate's disjunctive `fmt|clippy` grep alone
+# never pinned each tool; a fmt-only ci.yml passed it).
+CI_NO_CLIPPY = CI_OK.replace("cargo fmt --check && cargo clippy",
+                             "cargo fmt --check")
+
+# CI_OK minus the fmt step — the mirror: clippy present, fmt absent.
+CI_NO_FMT = CI_OK.replace("cargo fmt --check && cargo clippy", "cargo clippy")
 
 # A fixture that also builds: mirrors the real repo's virtual-workspace
 # shape (root Cargo.toml carries the version the gate's sed reads) with a
@@ -715,6 +728,44 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "ci.yml does not run ZEXDOC under --cpu z80",
                 "ci.yml does not run ZEXALL under --cpu z80",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_clippy_is_named(self):
+        # GOAL Done means bullet 1: "build, tests, clippy, fmt" — a ci.yml
+        # that keeps fmt and every other pinned half but never runs clippy
+        # must be named; the gate's disjunctive `fmt|clippy` grep alone
+        # never pinned each tool.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_CLIPPY, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run clippy",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_fmt_is_named(self):
+        # The mirror of test_ci_without_clippy_is_named: clippy present,
+        # fmt absent — GOAL names both tools, so both halves are pinned.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_FMT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run fmt",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
