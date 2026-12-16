@@ -73,7 +73,27 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
     pinned *next*; the gate reads tag state read-only);
   * a ci.yml that keeps fmt but never runs clippy — and its mirror — is
     named (GOAL Done means bullet 1: "build, tests, clippy, fmt" — the
-    gate's disjunctive `fmt|clippy` grep alone never pinned each tool).
+    gate's disjunctive `fmt|clippy` grep alone never pinned each tool);
+   * a ci.yml that builds but never runs tests is named (GOAL Done means
+     bullet 1: "build, tests" — the gate's disjunctive `verify.sh|cargo
+     build|cargo test` grep alone never pinned the tests half);
+   * a ci.yml whose only headless run is `basic --headless` is named (GOAL
+     Done means bullet 1: "runs outcomes 1-5 headless" — outcomes 4-5 (the
+     hard disk, HI-TECH C) run under `boot --cpu z80 --headless`; the gate's
+     disjunctive `basic --headless|--cpu z80 --headless` grep alone never
+     pinned that half);
+   * a release.yml that never builds the binary is named (GOAL Done means
+     bullet 2: "pushing a `v*` tag builds the linux x86_64 binary" — the
+     publish/trigger/target greps alone never pinned the build act);
+   * a release.yml that mentions CHANGELOG but publishes stub notes (no
+     CHANGELOG.md read, no notes file) is named for both halves (GOAL Done
+     means bullet 2: "publishes a GitHub Release with the CHANGELOG section
+     as notes" — the gate's bare `changelog` word grep alone never pinned
+     the notes source);
+   * a README that mentions HI-TECH C in prose but has no section heading
+     is named (GOAL Done means bullet 3: "README gains sections for ... the
+     hard disk and HI-TECH C" — the bare hi-tech grep alone never pinned
+     the section half the basic and hard-disk greps do).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -177,11 +197,19 @@ jobs:
   linux-x86_64:
     runs-on: ubuntu-latest
     steps:
+      - name: Build release binary
+        run: cargo build --release --locked -p i8080-cli
       - name: Publish GitHub Release with the CHANGELOG section as notes
         run: |
           awk 'index($0, "## [") == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > release-notes.md
           gh release create "$GITHUB_REF_NAME" --notes-file release-notes.md
 """
+
+# The build step REL_OK carries (GOAL Done means bullet 2: "pushing a `v*`
+# tag builds the linux x86_64 binary") — fixtures that must still build while
+# defecting elsewhere keep it; REL_NO_BUILD removes it.
+BUILD_STEP = ("      - name: Build release binary\n"
+              "        run: cargo build --release --locked -p i8080-cli\n")
 
 # Publishes a release whose notes are NOT the CHANGELOG section — the half of
 # GOAL's Done means ("publishes a GitHub Release with the CHANGELOG section
@@ -195,6 +223,8 @@ jobs:
   linux-x86_64:
     runs-on: ubuntu-latest
     steps:
+      - name: Build release binary
+        run: cargo build --release --locked -p i8080-cli
       - name: Publish GitHub Release
         run: gh release create "$GITHUB_REF_NAME" --notes "stub"
 """
@@ -206,6 +236,8 @@ jobs:
   linux-x86_64:
     runs-on: ubuntu-latest
     steps:
+      - name: Build release binary
+        run: cargo build --release --locked -p i8080-cli
       - name: Publish GitHub Release with the CHANGELOG section as notes
         run: |
           awk 'index($0, "## [") == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > release-notes.md
@@ -235,6 +267,7 @@ jobs:
     steps:
       - name: Build the linux x86_64 binary and extract the CHANGELOG notes
         run: |
+          cargo build --release --locked -p i8080-cli
           awk 'index($0, "## [") == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > release-notes.md
 """
 
@@ -271,6 +304,54 @@ CI_NO_CLIPPY = CI_OK.replace("cargo fmt --check && cargo clippy",
 
 # CI_OK minus the fmt step — the mirror: clippy present, fmt absent.
 CI_NO_FMT = CI_OK.replace("cargo fmt --check && cargo clippy", "cargo clippy")
+
+# CI_OK's verify step replaced by a bare build — a ci.yml that builds but
+# never runs tests (GOAL Done means bullet 1: "build, tests" — the gate's
+# disjunctive `verify.sh|cargo build|cargo test` grep alone never pinned
+# the tests half; a build-only ci.yml passed it).
+CI_BUILD_ONLY = CI_OK.replace("      - run: ./verify.sh\n",
+                              "      - run: cargo build --release --locked -p i8080-cli\n")
+
+# CI_OK's headless line reduced to `basic --headless` alone — a ci.yml whose
+# only headless run is the BASIC one, so outcomes 4-5 (the hard disk, HI-TECH
+# C — run under `boot --cpu z80 --headless`) never run headless (GOAL Done
+# means bullet 1: "runs outcomes 1-5 headless"; the gate's disjunctive
+# `basic --headless|--cpu z80 --headless` grep alone never pinned that half).
+CI_BASIC_ONLY = CI_OK.replace(
+    "      - run: i8080 basic --headless --keys keys.txt && i8080 boot --cpu z80 --headless --keys keys.txt hd.img\n",
+    "      - run: i8080 basic --headless --keys keys.txt\n")
+
+# REL_OK minus the build step — a release.yml that publishes with the
+# CHANGELOG notes but never builds the binary (GOAL Done means bullet 2:
+# "pushing a `v*` tag builds the linux x86_64 binary ..." — the
+# publish/trigger/target greps alone never pinned the build act).
+REL_NO_BUILD = REL_OK.replace(BUILD_STEP, "")
+
+# REL_OK whose only CHANGELOG link is a step name: it publishes stub notes
+# with no CHANGELOG.md read and no notes file (GOAL Done means bullet 2:
+# "publishes a GitHub Release with the CHANGELOG section as notes" — the
+# gate's bare `changelog` word grep alone never pinned the notes source).
+REL_CHANGELOG_MENTION = """name: release
+on:
+  push:
+    tags:
+      - "v*"
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build release binary
+        run: cargo build --release --locked -p i8080-cli
+      - name: Publish GitHub Release with CHANGELOG notes
+        run: gh release create "$GITHUB_REF_NAME" --notes "stub"
+"""
+
+# README_OK with the HI-TECH C section heading removed — the prose, download
+# URL and first program stay, so the bare hi-tech/URL/HELLO greps stay green
+# while GOAL Done means bullet 3's "README gains sections for ... the hard
+# disk and HI-TECH C" section half is unpinned (the basic and hard-disk
+# greps pin headings; the hi-tech grep never did).
+README_BODY_HITECH = README_OK.replace("## HI-TECH C\n", "")
 
 # A fixture that also builds: mirrors the real repo's virtual-workspace
 # shape (root Cargo.toml carries the version the gate's sed reads) with a
@@ -492,6 +573,8 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "release.yml does not use the CHANGELOG section as notes",
+                "release.yml does not read CHANGELOG.md for the notes",
+                "release.yml does not publish the notes from a file",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -517,6 +600,7 @@ class Cpm09GateTest(unittest.TestCase):
                 "ci.yml does not run on push",
                 "ci.yml does not run on pull request",
                 "ci.yml does not build and run tests",
+                "ci.yml does not run tests",
                 "ci.yml does not install cpmtools",
                 "ci.yml does not download the HI-TECH C files",
                 "ci.yml does not download the HI-TECH C files from their source URL",
@@ -544,6 +628,8 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "ci.yml does not run the GOAL outcomes headless",
+                "ci.yml does not run the hard disk and HI-TECH C outcomes "
+                "headless under --cpu z80",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -609,6 +695,7 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "release.yml does not publish a GitHub Release",
+                "release.yml does not publish the notes from a file",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -637,6 +724,7 @@ class Cpm09GateTest(unittest.TestCase):
                 "README has no BBC BASIC credit",
                 "README has no hard disk section",
                 "README has no HI-TECH C section",
+                "README has no HI-TECH C section heading",
                 "README has no HI-TECH C download URL",
                 "README has no HI-TECH C first program",
                 "release build failed",  # the fixture has no Rust source
@@ -792,6 +880,113 @@ class Cpm09GateTest(unittest.TestCase):
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
+    def test_ci_build_only_without_tests_is_named(self):
+        # GOAL Done means bullet 1: "build, tests" — a ci.yml whose build+tests
+        # clause is satisfied by a bare `cargo build` (no tests, no verify.sh)
+        # must be named; the gate's disjunctive `verify.sh|cargo build|cargo
+        # test` grep alone never pinned the tests half.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_BUILD_ONLY, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run tests",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_basic_headless_only_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" — outcomes
+        # 4-5 (the hard disk, HI-TECH C) run under `boot --cpu z80
+        # --headless`; a ci.yml whose only headless run is `basic --headless`
+        # must be named; the gate's disjunctive `basic --headless|--cpu z80
+        # --headless` grep alone never pinned that half.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_BASIC_ONLY, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run the hard disk and HI-TECH C outcomes "
+                "headless under --cpu z80",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_without_build_step_is_named(self):
+        # GOAL Done means bullet 2: "pushing a `v*` tag builds the linux
+        # x86_64 binary and publishes a GitHub Release ..." — a release.yml
+        # that publishes with the CHANGELOG notes but never builds the binary
+        # must be named; the publish/trigger/target greps alone never pinned
+        # the build act.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_NO_BUILD, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not build the binary",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_changelog_mention_without_notes_file_is_named(self):
+        # GOAL Done means bullet 2: "publishes a GitHub Release with the
+        # CHANGELOG section as notes" — a release.yml that mentions CHANGELOG
+        # (step name) but publishes stub notes, with no CHANGELOG.md read and
+        # no notes file, must be named for BOTH halves; the gate's bare
+        # `changelog` word grep alone never pinned the notes source.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_CHANGELOG_MENTION, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not read CHANGELOG.md for the notes",
+                "release.yml does not publish the notes from a file",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_readme_hi_tech_mention_without_section_heading_is_named(self):
+        # GOAL Done means bullet 3: "README gains sections for ... the hard
+        # disk and HI-TECH C" — a README that keeps the HI-TECH prose,
+        # download URL and first program but drops the section heading must
+        # be named; the bare hi-tech grep alone never pinned the section half
+        # the basic and hard-disk greps do.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_BODY_HITECH, CI_OK, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "README has no HI-TECH C section heading",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+

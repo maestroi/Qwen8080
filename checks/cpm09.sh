@@ -49,6 +49,11 @@ if [ -f "$ci" ]; then
 	grep -Eq '^[[:space:]]*push:' "$ci" || note "ci.yml does not run on push"
 	grep -Eq '^[[:space:]]*pull_request:' "$ci" || note "ci.yml does not run on pull request"
 	grep -Eq 'verify\.sh|cargo (build|test)' "$ci" || note "ci.yml does not build and run tests"
+	# GOAL Done means bullet 1: "build, tests" — the disjunctive grep above
+	# never pinned the tests half (a ci.yml running only `cargo build`
+	# passed it). verify.sh runs the tests (LESSONS: fmt, build, clippy,
+	# tests), so it counts for the tests half too.
+	grep -Eq 'cargo test|verify\.sh' "$ci" || note "ci.yml does not run tests"
 	grep -Eqi 'cpmtools' "$ci" || note "ci.yml does not install cpmtools"
 	grep -Eqi 'hi-tech' "$ci" || note "ci.yml does not download the HI-TECH C files"
 	# GOAL Done means bullet 1: "... downloads the HI-TECH C files from
@@ -61,6 +66,12 @@ if [ -f "$ci" ]; then
 	# outcome runs (BBC BASIC / hard disk / HI-TECH C headless).
 	grep -Eq 'basic --headless|--cpu z80 --headless' "$ci" \
 		|| note "ci.yml does not run the GOAL outcomes headless"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — outcomes
+	# 4-5 (the hard disk, HI-TECH C) run under `boot --cpu z80 --headless`;
+	# the disjunctive grep above never pinned that half (a ci.yml whose only
+	# headless run is `basic --headless` passed it).
+	grep -Eq -e '--cpu z80 --headless' "$ci" \
+		|| note "ci.yml does not run the hard disk and HI-TECH C outcomes headless under --cpu z80"
 fi
 
 # Versioning is one voice: Cargo.toml == CHANGELOG section == tag.
@@ -101,7 +112,22 @@ if [ -f "$rel" ]; then
 	# disjunctive grep above never pinned the x86_64 half (a workflow
 	# naming only `linux` passed it).
 	grep -Eq 'x86_64' "$rel" || note "release.yml does not build the x86_64 binary"
+	# GOAL Done means bullet 2: "... builds the linux x86_64 binary" — the
+	# target greps above pin the name, never the build act (a workflow that
+	# only publishes prebuilt artefacts passed them).
+	grep -Eq 'cargo build|--release' "$rel" \
+		|| note "release.yml does not build the binary"
 	grep -Eiq 'changelog' "$rel" || note "release.yml does not use the CHANGELOG section as notes"
+	# GOAL Done means bullet 2: "... publishes a GitHub Release with the
+	# CHANGELOG section as notes" — the word grep above never pinned the
+	# notes source (a workflow naming CHANGELOG in a step but publishing
+	# stub notes passed it). The notes must come from the CHANGELOG.md
+	# file, handed to the release as a notes file (gh --notes-file /
+	# action-gh-release body_path).
+	grep -Eq 'CHANGELOG\.md' "$rel" \
+		|| note "release.yml does not read CHANGELOG.md for the notes"
+	grep -Eq 'notes-file|body_path' "$rel" \
+		|| note "release.yml does not publish the notes from a file"
 	# GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — the
 	# trigger had no clause (the linux/x86_64 and changelog greps alone
 	# never pinned it). The bare `tags:` grep never pinned the `v*` half
@@ -129,6 +155,12 @@ grep -Eqi 'licen[cs]e' "$REPO_DIR/README.md" || note "README has no BBC BASIC li
 grep -Eqi 'credit' "$REPO_DIR/README.md" || note "README has no BBC BASIC credit"
 grep -Eqi '^#+.*hard disk' "$REPO_DIR/README.md" || note "README has no hard disk section"
 grep -Eqi 'hi-tech' "$REPO_DIR/README.md" || note "README has no HI-TECH C section"
+# GOAL Done means bullet 3: "README gains sections for ... the hard disk
+# and HI-TECH C" — the bare hi-tech grep above never pinned the section
+# half the basic and hard-disk greps do (a README mentioning HI-TECH C in
+# prose passed it).
+grep -Eqi '^#+.*hi-tech' "$REPO_DIR/README.md" \
+	|| note "README has no HI-TECH C section heading"
 grep -Eqi 'https?://[^ >[:space:]]*hi-tech' "$REPO_DIR/README.md" \
 	|| note "README has no HI-TECH C download URL"
 grep -Eq 'HELLO' "$REPO_DIR/README.md" || note "README has no HI-TECH C first program"
