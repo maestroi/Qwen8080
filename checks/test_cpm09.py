@@ -47,7 +47,12 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
     program) — is named for EVERY missing half in one run;
   * a release.yml without the `v*` tag trigger is named (GOAL Done means
     bullet 2: "pushing a `v*` tag builds ..." — the linux/x86_64 and
-    changelog greps alone never pinned the trigger).
+    changelog greps alone never pinned the trigger);
+  * a release.yml that builds and extracts the CHANGELOG notes but never
+    publishes a GitHub Release is named (GOAL Done means bullet 2:
+    "... publishes a GitHub Release with the CHANGELOG section as notes"
+    — the trigger/notes/build-target greps alone never pinned the
+    publishing act).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -179,6 +184,26 @@ jobs:
         run: |
           awk 'index($0, "## [") == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > release-notes.md
           gh release create "$GITHUB_REF_NAME" --notes-file release-notes.md
+"""
+
+# REL_OK minus the publishing act — a release.yml that fires on the `v*`
+# tag, builds the linux x86_64 binary and extracts the CHANGELOG notes but
+# never publishes a GitHub Release (GOAL Done means bullet 2: "publishes a
+# GitHub Release with the CHANGELOG section as notes"; the gate's
+# linux/x86_64, changelog and tags: greps pin the build target, the notes
+# source and the trigger, never that a release is published at all).
+REL_NO_PUBLISH = """name: release
+on:
+  push:
+    tags:
+      - "v*"
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build the linux x86_64 binary and extract the CHANGELOG notes
+        run: |
+          awk 'index($0, "## [") == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > release-notes.md
 """
 
 # A fixture that also builds: mirrors the real repo's virtual-workspace
@@ -470,6 +495,29 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "release.yml does not trigger on a v* tag",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_without_publish_step_is_named(self):
+        # GOAL Done means bullet 2: "pushing a `v*` tag builds the linux
+        # x86_64 binary and publishes a GitHub Release with the CHANGELOG
+        # section as notes" — a release.yml that fires on the tag, builds
+        # the binary and extracts the CHANGELOG notes but never publishes a
+        # release must be named; the linux/x86_64, changelog and tags:
+        # greps pin the build target, the notes source and the trigger,
+        # never the publishing act itself.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_NO_PUBLISH, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not publish a GitHub Release",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 

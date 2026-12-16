@@ -55,7 +55,14 @@ else
 	git -C "$REPO_DIR" rev-parse -q --verify "refs/tags/v$ver" >/dev/null 2>&1 \
 		|| note "no tag v$ver"
 fi
+# GOAL Done means bullet 2: "pushing a `v*` tag builds the linux
+# x86_64 binary AND PUBLISHES A GITHUB RELEASE ..." — the trigger and
+# notes greps pin when it fires and what its notes are, never that a
+# release is published at all (a build-and-extract workflow passed
+# every clause until now).
 if [ -f "$rel" ]; then
+	grep -Eiq 'release create|action-gh-release|create-release' "$rel" \
+		|| note "release.yml does not publish a GitHub Release"
 	grep -Eq 'linux|x86_64' "$rel" || note "release.yml does not build the linux x86_64 binary"
 	grep -Eiq 'changelog' "$rel" || note "release.yml does not use the CHANGELOG section as notes"
 	# GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — the
