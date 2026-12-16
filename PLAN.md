@@ -27,7 +27,6 @@ session works on its item until that check passes and may take several sessions.
 
 ## 5. Polish and exact conformance (ACCEPTANCE M7)
 
-- [x] M7 Done state — CI on push and pull request runs build, tests, clippy and fmt, installs cpmtools, downloads the HI-TECH C files from their source URL and runs GOAL outcomes 1–5 headless; a `v*` tag builds the linux x86_64 binary and publishes a GitHub Release with the CHANGELOG section as notes, the tag matching the Cargo.toml version, which moves to the next minor (0.4.0) with its CHANGELOG section; README gains a `i8080 basic` section (with BBC BASIC's licence and credit), a hard-disk section and a HI-TECH C section (where to download the compiler — the URLs, not the files; a first program). (check: ./checks/sw07.sh)
 
 ## 6. Release prep, then the release play (last item, after the last ACCEPTANCE milestone)
 
