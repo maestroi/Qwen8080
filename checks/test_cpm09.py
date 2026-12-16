@@ -191,6 +191,16 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
       (CI_NO_HITECH_CONTENT); and runs headless without the `--keys` key
       file (outcome 6's named form, re-pinned into CI_NO_OUTCOMES) is
       named for every missing half in one run.
+    * the outcome-5 ACT halves closed: a ci.yml that downloads, compiles,
+      greps the output and runs the 8080 refusal but never puts HELLO.C on
+      the hard disk (CI_NO_DISK_PUT — GOAL outcome 5: "HELLO.C ... is put
+      on the hard disk with the compiler files") and one that keeps the
+      refusal grep but never runs HELLO.COM by the 8080 (CI_NO_8080_RUN —
+      "The same HELLO.COM run by the 8080 (`i8080 cpm HELLO.COM`) prints
+      ...") is named for the missing act (the string greps pinned the
+      compile act and the printed refusal, never the put and run acts —
+      the CI_HITECH_NO_DOWNLOAD mirror; the CI_NO_GOAL/CI_NO_OUTCOMES/
+      CI_NO_8080_NEG expected sets re-pinned to the larger defect sets).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -311,6 +321,20 @@ CI_HD_MKDISK_RUN = "      - run: i8080 mkdisk --hd fixtures/hd4.img\n"
 CI_8INCH_BOOT_RUN = ("      - run: i8080 boot --headless --keys keys8.img "
                      "fixtures/cpm8.img\n")
 
+# The two outcome-5 ACTS GOAL names that the gate's string greps never
+# pinned: "HELLO.C ... is put on the hard disk with the compiler files"
+# (the real ci.yml's `disk put fixtures/hd4.img ... fixtures/HELLO.C` —
+# the compile grep pinned the compile act, never the put) and "The same
+# HELLO.COM run by the 8080 (`i8080 cpm HELLO.COM`)" (the real ci.yml's
+# `i8080 cpm fixtures/HELLO8080.COM` line above the refusal grep — the
+# refusal clause pinned the printed string, never the run; the
+# CI_HITECH_NO_DOWNLOAD mirror: pin the act, not the word). The put
+# mirror is kept free of every word the other clauses grep (the
+# attempt-30 discipline); CI_HITECH_NO_RUN drops the keys line but keeps
+# this line, whose own `disk put` + `HELLO.C` keeps the put window green.
+CI_PUT_RUN = ("      - run: i8080 disk put fixtures/hd4.img fixtures/"
+              "C.COM fixtures/HELLO.C\n")
+
 CI_OK = """name: ci
 on:
   push:
@@ -325,6 +349,7 @@ jobs:
       - run: cpmls -f z80pack-hd fixtures/hd4.img
       - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
       - run: printf '100 C HELLO.C' > fixtures/hd5.keys
+      - run: i8080 disk put fixtures/hd4.img fixtures/C.COM fixtures/HELLO.C
 @@OUTCOME_REST@@
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM
       - run: timeout 900 ./target/release/i8080 cpm --cpu z80 fixtures/ZEXALL.COM
@@ -375,6 +400,22 @@ CI_NO_HD_MKDISK = CI_OK.replace(CI_HD_MKDISK_RUN, "")
 # bullet 1 runs the outcomes headless; the `boot.*--headless` grep is
 # satisfied by the z80 form alone.
 CI_NO_8INCH_BOOT = CI_OK.replace(CI_8INCH_BOOT_RUN, "")
+
+# CI_OK's put act removed — a ci.yml that downloads the HI-TECH files,
+# types `C HELLO.C`, greps the banner and `hello, world` and runs the 8080
+# refusal but never puts HELLO.C on the hard disk (GOAL outcome 5: "HELLO.C
+# ... is put on the hard disk with the compiler files"; the compile/output/
+# refusal greps pinned those acts, never the put — the CI_HITECH_NO_DOWNLOAD
+# mirror: pin the act, not the word).
+CI_NO_DISK_PUT = CI_OK.replace(CI_PUT_RUN, "")
+
+# CI_OK's 8080 refusal run reduced to the refusal grep alone — a ci.yml that
+# keeps the printed-string check but never runs HELLO.COM by the 8080 (GOAL
+# outcome 5: "The same HELLO.COM run by the 8080 (`i8080 cpm HELLO.COM`)
+# prints ..."; the refusal clause pinned the string, never the run act).
+CI_8080_RUN_LINE = ("      - run: grep -q 'This CP/M program requires "
+                    "a Z80 CPU.' hello8080.log\n")
+CI_NO_8080_RUN = CI_OK.replace(CI_8080_NEG_RUN, CI_8080_RUN_LINE)
 
 # CI_OK's outcome-2 run removed — a ci.yml that runs `basic --headless` but
 # never types the FOR/PRINT/NEXT program, never greps the sign-on
@@ -1186,6 +1227,10 @@ class Cpm09GateTest(unittest.TestCase):
                 "(GOAL outcome 5)",
                 "ci.yml does not prove HELLO prints hello, world "
                 "(GOAL outcome 5)",
+                "ci.yml does not put HELLO.C on the hard disk "
+                "(GOAL outcome 5)",
+                "ci.yml does not run HELLO.COM by the 8080 (i8080 cpm) "
+                "(GOAL outcome 5)",
                 "ci.yml does not make the 4 MB hard disk "
                 "(mkdisk --hd) (GOAL outcome 4)",
                 "ci.yml does not run the 8-inch disk headless "
@@ -1263,6 +1308,10 @@ class Cpm09GateTest(unittest.TestCase):
                 "(GOAL outcome 5)",
                 "ci.yml does not run the headless outcomes with the key "
                 "file (--keys) (GOAL outcome 6)",
+                "ci.yml does not put HELLO.C on the hard disk "
+                "(GOAL outcome 5)",
+                "ci.yml does not run HELLO.COM by the 8080 (i8080 cpm) "
+                "(GOAL outcome 5)",
                 "ci.yml does not make the 4 MB hard disk "
                 "(mkdisk --hd) (GOAL outcome 4)",
                 "ci.yml does not run the 8-inch disk headless "
@@ -2339,6 +2388,55 @@ class Cpm09GateTest(unittest.TestCase):
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
+    def test_ci_without_disk_put_is_named(self):
+        # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
+        # outcome 5 naming "HELLO.C ... is put on the hard disk with the
+        # compiler files" — a ci.yml that downloads, compiles, greps the
+        # output and runs the 8080 refusal but never puts HELLO.C on the
+        # hard disk must name the put act (the compile/output/refusal
+        # greps pinned those acts, never the put — the CI_HITECH_NO_DOWNLOAD
+        # mirror: pin the act, not the word).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_DISK_PUT, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_DISK_PUT, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not put HELLO.C on the hard disk "
+                "(GOAL outcome 5)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_without_8080_run_is_named(self):
+        # GOAL Done means bullet 1: outcome 5 closes "The same HELLO.COM
+        # run by the 8080 (`i8080 cpm HELLO.COM`) prints This CP/M program
+        # requires a Z80 CPU. instead" — a ci.yml that keeps the refusal
+        # grep but never runs HELLO.COM by the 8080 must name the run act
+        # (the refusal clause pinned the printed string, never the run —
+        # pin the act, not the word).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_NO_8080_RUN, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_8080_RUN, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run HELLO.COM by the 8080 (i8080 cpm) "
+                "(GOAL outcome 5)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
     def test_ci_without_8080_negative_is_named(self):
         # GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
         # outcome 5 closing "The same HELLO.COM run by the 8080 ... prints
@@ -2360,6 +2458,8 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "ci.yml does not run the 8080 half of GOAL outcome 5 "
                 "(This CP/M program requires a Z80 CPU.)",
+                "ci.yml does not run HELLO.COM by the 8080 (i8080 cpm) "
+                "(GOAL outcome 5)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 

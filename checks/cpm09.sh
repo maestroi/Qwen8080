@@ -157,6 +157,25 @@ if [ -f "$ci" ]; then
 		|| note "ci.yml does not run STAT for the ~4 MB space (GOAL outcome 4)"
 	has 'This CP/M program requires a Z80 CPU\.' "$ci_body" \
 		|| note "ci.yml does not run the 8080 half of GOAL outcome 5 (This CP/M program requires a Z80 CPU.)"
+	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" with outcome 5
+	# naming "HELLO.C ... is put on the hard disk with the compiler files" —
+	# the compile/output greps pinned the compile act and the `hello, world`
+	# output, never the put act (a ci.yml echoing both passed — the
+	# CI_HITECH_NO_DOWNLOAD mirror, pin the act not the word). Window
+	# anchored on a HELLO.C mention (the real ci.yml's printf line, the put
+	# one line below it), put act `disk put`, stripped body.
+	printf '%s\n' "$ci_body" | grep -A8 -E 'HELLO\.C' | grep -q 'disk put' \
+		|| note "ci.yml does not put HELLO.C on the hard disk (GOAL outcome 5)"
+	# GOAL Done means bullet 1: outcome 5 closes "The same HELLO.COM run by
+	# the 8080 (`i8080 cpm HELLO.COM`) prints This CP/M program requires a
+	# Z80 CPU. instead" — the refusal clause above pinned the printed
+	# string, never the run act (pin the act not the word). The run precedes
+	# the refusal check (the real ci.yml's `i8080 cpm fixtures/HELLO8080.COM`
+	# line sits one line above the grep), so the window looks BEFORE the
+	# refusal string; stripped body.
+	printf '%s\n' "$ci_body" | grep -B8 -E 'This CP/M program requires a Z80 CPU\.' \
+		| grep -Eq 'i8080 cpm' \
+		|| note "ci.yml does not run HELLO.COM by the 8080 (i8080 cpm) (GOAL outcome 5)"
 	# GOAL Done means bullet 1: "runs outcomes 1-5 headless" — the outcome
 	# CONTENT halves: outcome 2 names the sign-on (`BBC BASIC (Z80) Version
 	# 5.00`, `(C) Copyright R.T.Russell 2025`), the typed FOR/PRINT/NEXT/
