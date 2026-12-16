@@ -70,6 +70,7 @@ else
 	if [ -z "$tst" ]; then
 		note "fetch TST8080.COM"
 	else
+		mkdir -p "$REPO_DIR/fixtures"
 		img=$REPO_DIR/fixtures/cpm09.img
 		rm -f "$img"
 		"$bin" mkdisk "$img" >>"$log" 2>&1 || note "mkdisk failed"

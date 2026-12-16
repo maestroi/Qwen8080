@@ -22,7 +22,13 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
   * running the gate on a tag-less fixture leaves the fixture's refs
     untouched — the gate reads tag state only, never creates it (the
     session never creates/moves/pushes tag state either; LESSONS: a
-    session-placed v0.4.0 squats OpenLoop's merge-time name).
+    session-placed v0.4.0 squats OpenLoop's merge-time name);
+  * a one-voice fixture that also builds (stub i8080-cli bin whose
+    mkdisk/disk put/boot clauses emit the sign-on and verdict lines,
+    Z_FIXTURES TST8080.COM stub — no network) reaches the gate's
+    `pass`: rc 0, `cpm09: PASS`, zero FAIL lines — GOAL "Done means"
+    "exits 0 with every clause green", the half of the criterion the
+    four rc-1 tests above never exercise.
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -61,6 +67,44 @@ jobs:
     runs-on: ubuntu-latest
 """
 
+# A fixture that also builds: mirrors the real repo's virtual-workspace
+# shape (root Cargo.toml carries the version the gate's sed reads) with a
+# stub i8080-cli bin standing in for the emulator — mkdisk writes an image,
+# disk put appends the source file, boot prints the sign-on and verdict
+# lines the gate greps for, so every clause is satisfiable and the gate can
+# reach its `pass` (exit 0) on a fully green fixture.
+STUB_CLI = """[package]
+name = "i8080-cli"
+version.workspace = true
+edition.workspace = true
+"""
+
+STUB_MAIN = r"""fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("mkdisk") => {
+            if let Some(img) = args.get(1) {
+                std::fs::write(img, b"stub disk\n").expect("write image");
+            }
+        }
+        Some("disk") if args.get(1).map(String::as_str) == Some("put") => {
+            if let (Some(img), Some(src)) = (args.get(2), args.get(3)) {
+                use std::io::Write;
+                let data = std::fs::read(src).unwrap_or_default();
+                if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(img) {
+                    let _ = f.write_all(&data);
+                }
+            }
+        }
+        Some("boot") => {
+            println!("64K CP/M 2.2");
+            println!("CPU IS OPERATIONAL");
+        }
+        _ => {}
+    }
+}
+"""
+
 
 def make_repo(root: Path, version: str, changelog: str, readme: str,
               ci: str, rel: str, tag) -> None:
@@ -83,8 +127,36 @@ def make_repo(root: Path, version: str, changelog: str, readme: str,
         subprocess.run(git + ["tag", tag], check=True, capture_output=True)
 
 
-def run_gate(root: Path) -> subprocess.CompletedProcess:
+def make_green_repo(root: Path) -> None:
+    """A one-voice fixture that also builds: workspace root at 0.4.0 with a
+    stub i8080-cli bin (every gate clause satisfiable) and tag v0.4.0."""
+    (root / ".github" / "workflows").mkdir(parents=True)
+    (root / "i8080-cli" / "src" / "bin").mkdir(parents=True)
+    (root / "Cargo.toml").write_text(
+        '[workspace]\nresolver = "2"\nmembers = ["i8080-cli"]\n\n'
+        '[workspace.package]\nversion = "0.4.0"\nedition = "2021"\n')
+    (root / "i8080-cli" / "Cargo.toml").write_text(STUB_CLI)
+    (root / "i8080-cli" / "src" / "bin" / "i8080.rs").write_text(STUB_MAIN)
+    (root / "CHANGELOG.md").write_text(
+        "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n")
+    (root / "README.md").write_text(README_OK)
+    (root / ".github" / "workflows" / "ci.yml").write_text(CI_OK)
+    (root / ".github" / "workflows" / "release.yml").write_text(REL_OK)
+    verify = root / "verify.sh"
+    verify.write_text("#!/bin/sh\nexit 0\n")
+    verify.chmod(0o755)
+    git = ["git", "-C", str(root)]
+    for args in (["init", "-q"], ["config", "user.email", "fixture@local"],
+                 ["config", "user.name", "fixture"], ["add", "-A"],
+                 ["commit", "-qm", "fixture"]):
+        subprocess.run(git + args, check=True, capture_output=True)
+    subprocess.run(git + ["tag", "v0.4.0"], check=True, capture_output=True)
+
+
+def run_gate(root: Path, fixtures: Path = None) -> subprocess.CompletedProcess:
     env = dict(os.environ, Z_REPO=str(root))
+    if fixtures is not None:
+        env["Z_FIXTURES"] = str(fixtures)
     return subprocess.run(["sh", str(GATE)], env=env,
                           capture_output=True, text=True, timeout=600)
 
@@ -169,6 +241,29 @@ class Cpm09GateTest(unittest.TestCase):
             after = subprocess.run(git + ["tag", "-l"], capture_output=True,
                                    text=True, check=True).stdout
             self.assertEqual(after, "")
+
+
+    def test_every_clause_green_fixture_exits_zero(self):
+        # GOAL "Done means": the gate exits 0 with EVERY clause green — the
+        # half of the criterion the four rc-1 tests above never exercise.
+        # A one-voice fixture that also builds (stub i8080-cli bin emitting
+        # the sign-on and verdict lines), tag v0.4.0 in the temp repo, and a
+        # Z_FIXTURES TST8080.COM stub (no network) must reach the gate's
+        # `pass`: rc 0, `cpm09: PASS`, zero FAIL lines. Until OpenLoop's
+        # release merge places the real v0.4.0 this is the exact state the
+        # gate will be in; the fixture's tag never touches real tag state.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_green_repo(root)
+            fx = Path(td) / "fixtures"
+            fx.mkdir()
+            (fx / "TST8080.COM").write_text("stub TST8080\n")
+            out = run_gate(root, fx)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(named, set(), out.stdout)
+            self.assertEqual(out.returncode, 0, out.stdout)
+            self.assertIn("cpm09: PASS", out.stdout)
 
 
 if __name__ == "__main__":
