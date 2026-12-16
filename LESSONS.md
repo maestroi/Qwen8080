@@ -6,13 +6,13 @@
 - `i8080-cli/src/main.rs`: subcommands, one-line errors; `boot.rs`: `BootMachine`, `BootBus`, `BUDGET`, `IDLE_STRETCH`, `parse_keys_file`, `run_headless`; `disk.rs`: `Kind::of`, word maps, extent order; `mkdisk.rs`; `basic.rs` embeds BBCBASIC.
 - Tests: one file per check under `i8080-{core,asm,cli}/tests/`; integration CWD is the crate dir. `./verify.sh` = fmt, build, clippy `-D warnings`, workspace tests, ends `verify: OK`.
 - `checks/`: active `sw01`–`sw07`, `cpm01`–`cpm09`; parked legacy `m01`–`m13` (`m08-fixed.sh` canonical) and `z01`–`z08`. Helpers: `lib.sh` (`Z_FIXTURES`, `Z_REPO` probe hooks; default = real repo), `pty_drive.py` (rc 2 = never exited), `png.py`, `tryit.sh`; many gates accept `$1` as product override; evidence → `.git/openloop-evidence/`.
-- `checks/cpm09.sh` = release-tag gate: collects every defect, exits 0 only when all clauses pass, reads tags read-only. `checks/test_cpm09.py` drives it via `Z_REPO` with temp fixtures (16 tests).
+- `checks/cpm09.sh` = release-tag gate: collects every defect, exits 0 only when all clauses pass, reads tags read-only. `checks/test_cpm09.py` drives it via `Z_REPO` with temp fixtures (17 tests).
 - CI: `.github/workflows/ci.yml`, `release.yml`; version pins in `i8080-cli/tests/{version,z08_done_state,cpm09_done}.rs` — re-pin on every version bump (now 0.4.0).
 - `cpm/` = DRI sources/tools; never commit fetched binaries, dists, run images, game `.bin`s. Docs: `README.md`, `TRY-IT.md`, `TOOLS.md`; state: `PLAN.md`; rulings: `DIRECTION.md`; interfaces: `ARCHITECTURE.md`.
 
 ## Commands that work
 - Source change: `cargo fmt --all`, `cargo build --release`, `./verify.sh`, then the PLAN item's `(check: ...)` verbatim; old-behaviour changes also `m02`–`m13`, input-path changes `cpm04/05/07`.
-- Release rung: `./checks/cpm09.sh` + `python3 checks/test_cpm09.py` (`Ran 16 tests ... OK`). Real-gate baseline: rc 1, only red clause `cpm09: FAIL: no tag v0.4.0` — merge-side, by design.
+- Release rung: `./checks/cpm09.sh` + `python3 checks/test_cpm09.py` (`Ran 17 tests ... OK`). Real-gate baseline: rc 1, only red clause `cpm09: FAIL: no tag v0.4.0` — merge-side, by design.
 - cpm09 clauses pin every GOAL Done-means half: one-voice version; bump past latest tag and exact next minor; CHANGELOG-as-notes; ci.yml triggers/build/tests/cpmtools/HI-TECH name + source URL + ZEXDOC/ZEXALL under `--cpu z80`; release.yml `v*` trigger + publish step + linux and x86_64; headless outcomes 1–5; README bullet-3 sections (basic+licence+credit, hard disk, HI-TECH URL+first program).
 - Slow Z80: `./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM` (or ZEXALL), ~37 s, streams output. Disks: `mkdisk --force /tmp/opencode/x.img` (256256 B) or `mkdisk --hd` (4177920 B), then `boot --cpu z80`.
 - Headless: `./target/release/i8080 basic [redacted] --keys keys.txt [work.img]`; `./target/release/i8080 boot --cpu z80 --headless --keys keys.txt --until 'A>' work.img`. Keys = [redacted] <text>` per line; empty text = CR; `^X` = control char (`boot.rs::parse_keys_file`). BASIC [redacted] with `*BYE`, not bare `BYE` (bare BYE → "Mistake"); no-image run prints one lost-saves warning before sign-on.
