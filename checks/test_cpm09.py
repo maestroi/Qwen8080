@@ -209,6 +209,12 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --notes-file release-notes.md
 """
 
+# REL_OK whose tag trigger fires on ANY tag, not a `v*` tag — GOAL Done
+# means bullet 2 says "pushing a `v*` tag builds ..."; the gate's bare
+# `tags:` grep alone never pinned the `v*` half (a workflow with
+# `tags: - "*"` fired every clause while the v* pattern was absent).
+REL_TAGS_NO_V = REL_OK.replace('- "v*"', '- "*"')
+
 # REL_OK minus the publishing act — a release.yml that fires on the `v*`
 # tag, builds the linux x86_64 binary and extracts the CHANGELOG notes but
 # never publishes a GitHub Release (GOAL Done means bullet 2: "publishes a
@@ -540,6 +546,28 @@ class Cpm09GateTest(unittest.TestCase):
                 root, "0.4.0",
                 "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
                 README_OK, CI_OK, REL_NO_TRIGGER, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not trigger on a v* tag",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_trigger_without_v_tag_pattern_is_named(self):
+        # GOAL Done means bullet 2: "pushing a `v*` tag builds the linux
+        # x86_64 binary ..." — a release.yml whose trigger fires on ANY tag
+        # (`tags: - "*"`, no `v*` pattern) must be named; the gate's bare
+        # `tags:` grep alone never pinned the `v*` half (its own FAIL message
+        # already says "v*"). One-voice fixture so the version/tag clauses
+        # stay green and the only clause defect named is the trigger pattern.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_TAGS_NO_V, "v0.4.0")
             out = run_gate(root)
             named = set(FAIL_LINE.findall(out.stdout))
             self.assertEqual(out.returncode, 1)

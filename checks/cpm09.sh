@@ -99,8 +99,11 @@ if [ -f "$rel" ]; then
 	grep -Eiq 'changelog' "$rel" || note "release.yml does not use the CHANGELOG section as notes"
 	# GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — the
 	# trigger had no clause (the linux/x86_64 and changelog greps alone
-	# never pinned it).
-	grep -Eq 'tags:' "$rel" || note "release.yml does not trigger on a v* tag"
+	# never pinned it). The bare `tags:` grep never pinned the `v*` half
+	# either (a `tags: - "*"` workflow fired every clause), so require a
+	# `v*` tag pattern as well — strictly stronger, same named defect.
+	grep -Eq 'tags:' "$rel" && grep -Eq 'v\*' "$rel" \
+		|| note "release.yml does not trigger on a v* tag"
 fi
 
 # README's CP/M section: make a disk, boot, the key map, file transfer.
