@@ -8,10 +8,12 @@
 # invalid file anywhere gives exactly one error line and exit code 1, never
 # a panic — basic on a missing or wrong-size image, disk ls/put/get on one,
 # boot --cpu z80 on one, cpm on a missing or non-.COM file. Verdicts are
-# GOAL.md's own quotes, never this program's output. Red until M6 closes —
-# `basic` and the hd boot do not exist yet; that redness is the measurement.
-# Evidence: .git/openloop-evidence/sw06.txt. Probe hooks: optional $1
-# product binary, Z_FIXTURES (lib.sh).
+# GOAL.md's own quotes, never this program's output. Line assertions follow
+# GOAL's wording ("ending in 42"), not an exact-line grep: BBC BASIC
+# right-aligns and pads its output and its console is CRLF-terminated (the
+# standing over-strict-grep ruling). Evidence:
+# .git/openloop-evidence/sw06.txt. Probe hooks: optional $1 product binary,
+# Z_FIXTURES (lib.sh).
 set -u
 . "$(dirname "$0")/lib.sh"
 MILE=sw06
@@ -29,15 +31,29 @@ fi
 d=$(mktemp -d /tmp/opencode/sw06-XXXX)
 
 # 1. Outcome 6, headless BASIC (no image): warning, 10 PRINT 6*7 → 42, BYE.
+# The keys type the program, RUN, then `*BYE` + Enter — the unmodified COM's
+# exit command (GOAL outcome 2: a bare BYE answers "Mistake"); the same
+# repair the lead made to M6a's inline keys.
 k=$d/basic.keys
-printf '100 10 PRINT 6*7\n100 \n100 BYE\n100 \n' >"$k"
+printf '100 10 PRINT 6*7\n100 \n100 RUN\n100 \n100 *BYE\n100 \n' >"$k"
 out=$(timeout 300 "$bin" basic --headless --keys "$k" 2>&1)
 rc=$?
-printf 'basic --headless (10 PRINT 6*7, BYE) -> rc %s:\n%s\n' "$rc" "$out" >>"$log"
+printf 'basic --headless (10 PRINT 6*7, RUN, *BYE) -> rc %s:\n%s\n' "$rc" "$out" >>"$log"
 [ "$rc" -eq 0 ] || fail "headless basic exited $rc, want 0"
-printf '%s\n' "$out" | grep -qx '42' || fail "no line '42' (10 PRINT 6*7, GOAL outcome 6)"
-printf '%s\n' "$out" | grep -q 'BBC BASIC (Z80) Version 5.00' \
+# BBC BASIC's console is CRLF-terminated and right-aligns its numbers; judge
+# the lines, not the bytes (GOAL outcome 2's "ending in" wording).
+cr=$(printf '%s\n' "$out" | tr -d '\r')
+printf '%s\n' "$cr" | grep -q '42$' \
+	|| fail "no line ending in '42' (10 PRINT 6*7, GOAL outcome 6)"
+printf '%s\n' "$cr" | grep -q 'BBC BASIC (Z80) Version 5.00' \
 	|| fail "no sign-on in the headless basic run"
+# GOAL outcome 3: without an image the ONE line before the sign-on says
+# saved programs are lost on exit.
+warn=$(printf '%s\n' "$cr" | grep -n 'lost on exit' | head -n1 | cut -d: -f1)
+signon=$(printf '%s\n' "$cr" | grep -n 'BBC BASIC (Z80) Version 5.00' | head -n1 | cut -d: -f1)
+if [ -z "$warn" ] || [ -z "$signon" ] || [ "$warn" -ge "$signon" ]; then
+	fail "no lost-saves warning before the sign-on (GOAL outcome 3)"
+fi
 
 # 2. Outcome 6, headless CP/M on the hard disk: DIR lists the tools.
 hd=$d/hd.img

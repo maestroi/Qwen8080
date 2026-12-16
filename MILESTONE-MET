@@ -1,3 +1,3 @@
-./checks/sw05.sh → sw05: PASS (rc 0)
-Evidence .git/openloop-evidence/sw05.txt — Z80 session: `Hi-Tech Z80 C Compiler (CP/M-80) V3.09-22`, `Copyright (C) 1984-87 HI-TECH SOFTWARE`, `HELLO` → `hello, world`, back at `A>` (rc 0); 8080 `cpm` on the same HELLO.COM → `This CP/M program requires a Z80 CPU.`
+./checks/sw06.sh → sw06: PASS (rc 0)
+Evidence .git/openloop-evidence/sw06.txt — headless basic (no image): `i8080: basic: no disk image — programs you SAVE are lost on exit` before `BBC BASIC (Z80) Version 5.00`, `10 PRINT 6*7` → `        42`, `*BYE` → `A>`; hd boot DIR lists the tools (PIP); error battery: 8 missing/invalid-file commands each exactly one line, rc 1, no panic.
 ./verify.sh → verify: OK
