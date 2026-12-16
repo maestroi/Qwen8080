@@ -29,6 +29,16 @@ if [ -f "$ci" ]; then
 	for t in 8080EXM CPUTEST 8080PRE; do grep -q "$t" "$ci" || note "ci.yml does not run $t"; done
 	grep -Eq 'mkdisk|boot' "$ci" || note "ci.yml does not boot a fresh image headless"
 	grep -Eq 'fmt|clippy' "$ci" || note "ci.yml does not run fmt/clippy"
+	# GOAL Done means bullet 1: "CI on push and pull request: build, tests,
+	# clippy, fmt; it installs cpmtools, downloads the HI-TECH C files from
+	# their source URL" — the trigger, build+tests, cpmtools and HI-TECH
+	# halves had no clause (the fmt/clippy and program-name greps alone
+	# never pinned them).
+	grep -Eq '^[[:space:]]*push:' "$ci" || note "ci.yml does not run on push"
+	grep -Eq '^[[:space:]]*pull_request:' "$ci" || note "ci.yml does not run on pull request"
+	grep -Eq 'verify\.sh|cargo (build|test)' "$ci" || note "ci.yml does not build and run tests"
+	grep -Eqi 'cpmtools' "$ci" || note "ci.yml does not install cpmtools"
+	grep -Eqi 'hi-tech' "$ci" || note "ci.yml does not download the HI-TECH C files"
 fi
 
 # Versioning is one voice: Cargo.toml == CHANGELOG section == tag.
@@ -43,6 +53,10 @@ fi
 if [ -f "$rel" ]; then
 	grep -Eq 'linux|x86_64' "$rel" || note "release.yml does not build the linux x86_64 binary"
 	grep -Eiq 'changelog' "$rel" || note "release.yml does not use the CHANGELOG section as notes"
+	# GOAL Done means bullet 2: "pushing a `v*` tag builds ..." — the
+	# trigger had no clause (the linux/x86_64 and changelog greps alone
+	# never pinned it).
+	grep -Eq 'tags:' "$rel" || note "release.yml does not trigger on a v* tag"
 fi
 
 # README's CP/M section: make a disk, boot, the key map, file transfer.

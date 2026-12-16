@@ -32,7 +32,14 @@ v0.4.0 squats OpenLoop's merge-time name). The tests pin:
   * a release.yml that publishes without the CHANGELOG section as notes
     is named (GOAL Done means: "publishes a GitHub Release with the
     CHANGELOG section as notes" — the gate's linux/x86_64 grep alone
-    never pinned that half).
+    never pinned that half);
+  * a ci.yml missing GOAL's push/pull_request trigger, build+tests,
+    cpmtools install and HI-TECH C download is named for EVERY missing
+    half in one run (GOAL Done means bullet 1; the gate's fmt/clippy and
+    program-name greps alone never pinned them);
+  * a release.yml without the `v*` tag trigger is named (GOAL Done means
+    bullet 2: "pushing a `v*` tag builds ..." — the linux/x86_64 and
+    changelog greps alone never pinned the trigger).
 
 Run: python3 checks/test_cpm09.py  (stdlib unittest; no network)
 """
@@ -57,6 +64,23 @@ disk put
 """
 
 CI_OK = """name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  t:
+    steps:
+      - run: ./verify.sh
+      - run: cargo fmt --check && cargo clippy
+      - run: TST8080.COM 8080EXM.COM CPUTEST.COM 8080PRE.COM
+      - run: sudo apt-get install -y cpmtools
+      - run: curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz
+      - run: mkdisk fixtures/cpm.img && boot cpm.img
+"""
+
+# CI_OK minus GOAL Done means bullet 1's trigger, build+tests, cpmtools and
+# HI-TECH download steps — one fixture planting all five defects at once.
+CI_NO_GOAL = """name: ci
 jobs:
   t:
     steps:
@@ -66,6 +90,10 @@ jobs:
 """
 
 REL_OK = """name: release
+on:
+  push:
+    tags:
+      - "v*"
 jobs:
   linux-x86_64:
     runs-on: ubuntu-latest
@@ -80,12 +108,29 @@ jobs:
 # GOAL's Done means ("publishes a GitHub Release with the CHANGELOG section
 # as notes") the gate's linux/x86_64 grep alone never pinned.
 REL_NO_NOTES = """name: release
+on:
+  push:
+    tags:
+      - "v*"
 jobs:
   linux-x86_64:
     runs-on: ubuntu-latest
     steps:
       - name: Publish GitHub Release
         run: gh release create "$GITHUB_REF_NAME" --notes "stub"
+"""
+
+# REL_OK minus the `v*` tag trigger — a release that never fires on a tag
+# push (GOAL Done means bullet 2: "pushing a `v*` tag builds ...").
+REL_NO_TRIGGER = """name: release
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish GitHub Release with the CHANGELOG section as notes
+        run: |
+          awk 'index($0, "## [") == 1 { f = 1; next } f && /^## / { exit } f' CHANGELOG.md > release-notes.md
+          gh release create "$GITHUB_REF_NAME" --notes-file release-notes.md
 """
 
 # A fixture that also builds: mirrors the real repo's virtual-workspace
@@ -308,6 +353,53 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "release.yml does not use the CHANGELOG section as notes",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+
+    def test_ci_done_means_clauses_are_named(self):
+        # GOAL Done means bullet 1: "CI on push and pull request: build,
+        # tests, clippy, fmt; it installs cpmtools, downloads the HI-TECH C
+        # files from their source URL" — a ci.yml with none of the trigger,
+        # build+tests, cpmtools or HI-TECH halves (only fmt/clippy, the four
+        # program names, mkdisk/boot) must be named for EVERY missing half
+        # in one run (collect-all), not just the first.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_NO_GOAL, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not run on push",
+                "ci.yml does not run on pull request",
+                "ci.yml does not build and run tests",
+                "ci.yml does not install cpmtools",
+                "ci.yml does not download the HI-TECH C files",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_release_without_tag_trigger_is_named(self):
+        # GOAL Done means bullet 2: "pushing a `v*` tag builds the linux
+        # x86_64 binary ..." — a release.yml with the CHANGELOG-notes step
+        # but no `v*` tag trigger must be named; the gate's linux/x86_64
+        # and changelog greps alone never pinned the trigger.
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_OK, REL_NO_TRIGGER, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "release.yml does not trigger on a v* tag",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 

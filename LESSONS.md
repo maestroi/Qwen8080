@@ -12,7 +12,7 @@
 
 ## Commands that work
 - For a source change run `cargo fmt --all`, `cargo build --release`, `./verify.sh`, then the PLAN item's `(check: ...)` verbatim; old-behaviour changes also `m02`–`m13`, input-path changes `cpm04/05/07`.
-- Release-tag rung: `./checks/cpm09.sh` and `python3 checks/test_cpm09.py` (currently six tests, `Ran 6 tests ... OK`). Real-gate baseline is rc 1 with exactly `cpm09: FAIL: no tag v0.4.0`; that red is merge-side by design.
+- Release-tag rung: `./checks/cpm09.sh` and `python3 checks/test_cpm09.py` (currently eight tests, `Ran 8 tests ... OK`). Real-gate baseline is rc 1 with exactly `cpm09: FAIL: no tag v0.4.0`; that red is merge-side by design.
 - Slow Z80: `./target/release/i8080 cpm --cpu z80 fixtures/ZEXDOC.COM` (or ZEXALL), about 37 s, output streams as produced. Disks: `mkdisk --force /tmp/opencode/x.img` (256256 B) or `mkdisk --hd` (4177920 B), then `boot --cpu z80`.
 - Headless: `./target/release/i8080 basic [redacted] --keys keys.txt [work.img]`; `./target/release/i8080 boot --cpu z80 --headless --keys keys.txt --until 'A>' work.img`. Keys are `<delay-ms> <text>` per line; empty text is CR; `^X` is a control char (`boot.rs::parse_keys_file`).
 - BASIC [redacted] with `*BYE`, not bare `BYE` (bare BYE answers "Mistake"); a no-image run prints one lost-saves warning before sign-on.
