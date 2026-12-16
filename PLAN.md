@@ -41,5 +41,5 @@ session works on its item until that check passes and may take several sessions.
 
 ## 6. Release prep, then the release play (last item, after the last ACCEPTANCE milestone)
 
-- [ ] [devops] Release prep: README covers every user-facing feature of GOAL.md, CHANGELOG.md has this goal's section for a version newer than the last release, ARCHITECTURE.md and TRY-IT.md match the code (check: v=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n1) && test -n "$v" && grep -q "^## \[$v\]" CHANGELOG.md)
+- [x] [devops] Release prep: README covers every user-facing feature of GOAL.md, CHANGELOG.md has this goal's section for a version newer than the last release, ARCHITECTURE.md and TRY-IT.md match the code (check: v=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n1) && test -n "$v" && grep -q "^## \[$v\]" CHANGELOG.md)
 - [ ] M8 [ux] Release play: a fresh tester, blind to the author's notes, installs the product the way the README says and uses it like a first-time person — runs `i8080 basic`, types the FOR/PRINT/NEXT program, `RUN`, `LIST`, `BYE`, makes the 4 MB disk with `mkdisk --hd` and boots it — and judges whether it is what such a person expects (no check: the play is the check)
