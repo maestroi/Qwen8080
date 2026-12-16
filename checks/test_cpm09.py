@@ -540,6 +540,17 @@ CI_HITECH_NO_URL = CI_OK.replace(
     "curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz",
     "curl -fsSL -o hi-tech.tar.gz https://example.invalid/files.tar.gz")
 
+# CI_OK's HI-TECH download reduced to an echo of its source URL — the name
+# and URL greps stay green (both words sit on the run line) but no download
+# act (curl/wget) ever fetches the files (GOAL Done means bullet 1:
+# "downloads the HI-TECH C files from their source URL"; the gate's name+URL
+# greps pinned the words, never the act — the CI_CPMTOOLS_NO_USE mirror:
+# pin the act, not the word). The echo line carries no curl/wget within the
+# window's ±8 lines (neighbouring CI_OK run lines carry none either).
+CI_HITECH_NO_DOWNLOAD = CI_OK.replace(
+    "curl -fsSL -o hitech.tar.gz https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz",
+    "echo https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz")
+
 # CI_OK's HI-TECH compile run removed — the download and its source URL stay
 # green (the gate's download greps pin the download half) while outcome 5
 # never runs (GOAL Done means bullet 1: "runs outcomes 1-5 headless" with
@@ -1066,6 +1077,8 @@ class Cpm09GateTest(unittest.TestCase):
                 "(z80pack-hd)",
                 "ci.yml does not download the HI-TECH C files",
                 "ci.yml does not download the HI-TECH C files from their source URL",
+                "ci.yml does not download the HI-TECH C files "
+                "(no download act at the source URL)",
                 "ci.yml does not run ZEXDOC under --cpu z80",
                 "ci.yml does not run ZEXALL under --cpu z80",
                 "ci.yml does not run ZEXDOC headless under --cpu z80",
@@ -1291,6 +1304,31 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(out.returncode, 1)
             self.assertEqual(named, {
                 "ci.yml does not download the HI-TECH C files from their source URL",
+                "ci.yml does not download the HI-TECH C files "
+                "(no download act at the source URL)",
+                "release build failed",  # the fixture has no Rust source
+            }, out.stdout)
+
+    def test_ci_hi_tech_url_without_download_act_is_named(self):
+        # GOAL Done means bullet 1: CI "... downloads the HI-TECH C files
+        # from their source URL" — a ci.yml that echoes the source URL but
+        # never downloads (no curl/wget at it) must be named; the gate's
+        # name and URL greps pinned the words, never the download act (the
+        # CI_CPMTOOLS_NO_USE mirror: pin the act, not the word).
+        with tempfile.TemporaryDirectory(dir="/tmp/opencode") as td:
+            root = Path(td) / "repo"
+            root.mkdir()
+            self.assertNotEqual(CI_HITECH_NO_DOWNLOAD, CI_OK)
+            make_repo(
+                root, "0.4.0",
+                "# Changelog\n\n## [0.4.0] - 2026-12-16\n\n- one\n",
+                README_OK, CI_HITECH_NO_DOWNLOAD, REL_OK, "v0.4.0")
+            out = run_gate(root)
+            named = set(FAIL_LINE.findall(out.stdout))
+            self.assertEqual(out.returncode, 1)
+            self.assertEqual(named, {
+                "ci.yml does not download the HI-TECH C files "
+                "(no download act at the source URL)",
                 "release build failed",  # the fixture has no Rust source
             }, out.stdout)
 
@@ -1911,6 +1949,8 @@ class Cpm09GateTest(unittest.TestCase):
             self.assertEqual(named, {
                 "ci.yml does not download the HI-TECH C files",
                 "ci.yml does not download the HI-TECH C files from their source URL",
+                "ci.yml does not download the HI-TECH C files "
+                "(no download act at the source URL)",
                 "ci.yml does not prove the HI-TECH C compiler sign-on "
                 "(GOAL outcome 5)",
                 "ci.yml does not prove the HI-TECH SOFTWARE copyright "

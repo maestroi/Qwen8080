@@ -93,6 +93,15 @@ if [ -f "$ci" ]; then
 	hasi 'hi-tech' "$ci_body" || note "ci.yml does not download the HI-TECH C files"
 	hasi 'https?://[^[:space:]]*hi-tech' "$ci_body" \
 		|| note "ci.yml does not download the HI-TECH C files from their source URL"
+	# GOAL Done means bullet 1: "... downloads the HI-TECH C files from
+	# their source URL" — the download ACT at the source URL: the name and
+	# URL greps above pinned the words, never that the files are fetched
+	# (a ci.yml echoing the URL passed — the CI_CPMTOOLS_NO_USE mirror,
+	# pin the act not the word). Window anchored on the source-URL line
+	# (the ZEXDOC window precedent), download act curl/wget, stripped body.
+	printf '%s\n' "$ci_body" | grep -B8 -A8 -Ei 'https?://[^[:space:]]*hi-tech' \
+		| grep -Eq 'curl|wget' \
+		|| note "ci.yml does not download the HI-TECH C files (no download act at the source URL)"
 	# GOAL Done means bullet 1: "... and runs outcomes 1-5 headless" —
 	# the outcome runs, one grep per half (outcomes / BBC BASIC / hard
 	# disk + HI-TECH) plus the outcome-5 compile act, on the stripped
