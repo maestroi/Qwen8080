@@ -1,3 +1,3 @@
-./checks/sw06.sh → sw06: PASS (rc 0)
-Evidence .git/openloop-evidence/sw06.txt — headless basic (no image): `i8080: basic: no disk image — programs you SAVE are lost on exit` before `BBC BASIC (Z80) Version 5.00`, `10 PRINT 6*7` → `        42`, `*BYE` → `A>`; hd boot DIR lists the tools (PIP); error battery: 8 missing/invalid-file commands each exactly one line, rc 1, no panic.
-./verify.sh → verify: OK
+grep -q 'EXEC.COM' GOAL.md  (GOAL.md line 23 now lists "$EXEC.COM (the driver cannot load or run a program without it …)")
+→ check passes (exit 0); red before: grep -c EXEC.COM GOAL.md → 0
+./verify.sh → verify: OK (rc 0)
