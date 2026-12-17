@@ -39,6 +39,70 @@ jobs:
       - name: Run ./verify.sh (fmt check, build, clippy, tests)
         run: ./verify.sh
 
+  spectrum:
+    # The ZX Spectrum goal's early CI (PLAN.md's [devops] pipeline item):
+    # the headless boot-screen outcome — sp01's assertion, run through the
+    # committed gate checks/sp01.sh (the ROM's own copyright screen: hash
+    # pin, the 352x288 screen-plus-border PNG, white border colour 7, white
+    # paper, the bottom line read out with the ROM's charset) — passes on
+    # this tree today. The z80doc run line (`i8080 spectrum z80doc.tap`
+    # ending `Result: all tests passed.`, M3a's visible outcome) lands with
+    # M3a: until the tape loader exists the product answers "tape and
+    # snapshot files come later", and the step skips on exactly that answer
+    # — like m6_counts skips without fixtures — so CI stays green meanwhile
+    # (M7's CI-green then demands the real run: once the loader exists the
+    # step asserts the verdict for real). The fixture is fetched at CI time,
+    # never committed (GOAL Constraints); the Spectrum tests in the suite
+    # skip without fixtures, so a fresh clone's ./verify.sh stays green.
+    name: ZX Spectrum — headless boot outcome (sp01) and the z80doc run line
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-ci-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-ci-cargo-
+
+      - name: sp01 — the headless boot-screen outcome (the ROM's copyright screen)
+        run: ./checks/sp01.sh
+
+      - name: "z80doc run line — `i8080 spectrum z80doc.tap` ends `Result: all tests passed.` (lands with M3a; skips until the tape loader exists)"
+        run: |
+          set -e
+          d=fixtures/z80test
+          mkdir -p "$d"
+          curl -fsSL --retry 2 --max-time 300 -o "$d/z80test-1.2a.zip" \
+            https://github.com/raxoft/z80test/releases/download/v1.2a/z80test-1.2a.zip
+          unzip -q -o "$d/z80test-1.2a.zip" -d "$d"
+          f=$(find "$d" -name 'z80doc.tap' | head -1)
+          [ -n "$f" ] || { echo "no z80doc.tap in the fetched zip" >&2; exit 1; }
+          set +e
+          out=$(timeout 1800 ./target/release/i8080 spectrum "$f" \
+            --headless --frames 20000 --screenshot /tmp/sp-z80doc.png 2>&1)
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -q 'tape and snapshot files come later'; then
+            echo "skip: the tape loader is M3a — the product answers: $out"
+            exit 0
+          fi
+          if [ "$rc" -ne 0 ]; then
+            echo "z80doc run failed (rc=$rc): $out" >&2
+            exit 1
+          fi
+          python3 checks/text.py /tmp/sp-z80doc.png | grep -q 'Result: all tests passed'
+          echo "z80doc run line: OK (Result: all tests passed.)"
+
   cpu-tests:
     name: download and run the four CP/M test programs
     runs-on: ubuntu-latest
