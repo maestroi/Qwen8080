@@ -1,4 +1,3 @@
-M1 — the machine switches on, complete
-Command: ./checks/sp01.sh
-Real output: sp01: PASS (rc 0); .git/openloop-evidence/sp01.txt: rom sha256 d55daa43…cb42 pinned, boot rc=0, png 352x288, border corners (2,2)/(349,2)/(2,285)/(349,285) = 215 215 215 (colour 7, the ROM OUT at 0x11CC), screen paper 215 215 215, bottom line © 1982 Sinclair Research Ltd via the ROM charset.
-Can-fail probe: corrupted ROM byte → sp01: FAIL: roms/48.rom hash … rc 1; restored, re-run PASS. ./verify.sh → verify: OK
+check: ls checks/sp01.sh checks/sp02.sh checks/sp03.sh checks/sp04.sh checks/sp05.sh checks/sp06.sh checks/sp07.sh | wc -l | grep -qx 7 && ./checks/sp01.sh | grep -q ': PASS'
+output: rc 0 — all seven scripts exist; ./checks/sp01.sh prints "sp01: PASS" rc 0
+state: sp02–sp07 each print "sp02: FAIL …" … "sp07: FAIL …" rc 1 (their milestones open — the measurement); ./verify.sh -> verify: OK
