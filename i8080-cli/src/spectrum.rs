@@ -7,6 +7,8 @@
 
 use std::path::Path;
 
+use std::io::Write;
+
 use i8080_core::{Cpu, CpuKind, SpectrumBus, SP_FRAME_TSTATES};
 
 /// The 48K ROM (Fuse's `roms/48.rom`, committed; SHA-256
@@ -144,6 +146,46 @@ pub struct KeyEvent {
     pub row: u8,
     pub bit: u8,
     pub pressed: bool,
+}
+
+/// Frames a chord stays held (M2, GOAL "Conventions"): the sp02 cadence's
+/// ten — long enough for the ROM to scan it once, short enough that its
+/// auto-repeat never re-types it (M2a: a 60-frame hold typed `PRINT` five
+/// times; ten is what the headless keys file proves).
+const HOLD_FRAMES: u64 = 10;
+/// Frames between one chord's release and the next chord's press (sp02's cadence).
+const GAP_FRAMES: u64 = 10;
+
+/// A terminal character to the Spectrum keys that print it (GOAL
+/// "Conventions"): letters, digits and SPACE the keys of the same name, an
+/// upper-case letter the CAPS SHIFT chord, `"` the SYMBOL SHIFT+P chord.
+pub fn typed_chords(c: char) -> Option<Vec<(u8, u8)>> {
+    Some(match c {
+        'a'..='z' | '0'..='9' | ' ' => vec![key_pos(&c.to_string())?],
+        'A'..='Z' => vec![(0, 0), key_pos(&c.to_lowercase().to_string())?],
+        '"' => vec![(7, 1), (5, 0)],
+        _ => return None,
+    })
+}
+
+/// The character code a cell shows: its eight glyph rows matched against the
+/// ROM's own charset (codes 0x20-0x7F at 0x3D00 — the same ground truth
+/// checks/text.py reads screenshots with); the first match, else SPACE.
+fn cell_code(bus: &SpectrumBus, rom: &[u8], cx: u16, cy: u16) -> u8 {
+    for code in 0x20..0x80u8 {
+        let base = 0x3D00 + usize::from(code - 0x20) * 8;
+        let mut hit = true;
+        for y in 0..8u16 {
+            if rom[base + usize::from(y)] != bus.peek(screen_addr(cx, cy * 8 + y)) {
+                hit = false;
+                break;
+            }
+        }
+        if hit {
+            return code;
+        }
+    }
+    b' '
 }
 
 /// The Spectrum key map (GOAL "Facts about the target"): half-row (0 = A8
@@ -312,4 +354,171 @@ fn png_rgb(path: &Path, w: u32, h: u32, rgb: &[u8]) -> std::io::Result<()> {
     out.extend_from_slice(&crate::png_chunk(b"IDAT", &crate::zlib_stored(&raw)));
     out.extend_from_slice(&crate::png_chunk(b"IEND", &[]));
     std::fs::write(path, out)
+}
+
+/// Ctrl-] — the emulator's quit key from anywhere (GOAL): crossterm 0.29
+/// reports the byte 0x1D as Char('5') with the control modifier, the literal
+/// Char(']') form is accepted too (main.rs's boot_tty rule).
+fn is_quit_key(k: &crossterm::event::KeyEvent) -> bool {
+    k.modifiers
+        .contains(crossterm::event::KeyModifiers::CONTROL)
+        && matches!(
+            k.code,
+            crossterm::event::KeyCode::Char(']') | crossterm::event::KeyCode::Char('5')
+        )
+}
+
+/// The interactive session (M2, GOAL "How a person uses it"): raw mode; the
+/// 24x32 screen drawn as coloured text — each cell its own charset character
+/// in its attribute's ink on paper (bright picks the brighter palette, a
+/// flashing cell swaps ink and paper every 16 frames), changed cells only;
+/// typed keys through the terminal→Spectrum map, a typed key held just long
+/// enough to register once and a held key (the terminal's auto-repeat) kept
+/// down; Ctrl-] quits and leaves the terminal exactly as it was.
+pub fn run_tty(rom: &[u8]) -> Result<(), String> {
+    let mut out = std::io::stdout();
+    if crossterm::terminal::enable_raw_mode().is_err() {
+        return Err("cannot initialize the terminal".into());
+    }
+    let res = run_tty_inner(rom, &mut out);
+    let _ = crossterm::execute!(out, crossterm::cursor::Show);
+    let _ = crossterm::terminal::disable_raw_mode();
+    res
+}
+
+/// The session loop: one frame per step — pace the machine, expire the holds,
+/// read the keys, redraw the changed cells; Ctrl-] ends it Ok.
+fn run_tty_inner(rom: &[u8], out: &mut std::io::Stdout) -> Result<(), String> {
+    use crossterm::event::{Event, KeyCode, KeyEventKind};
+    let mut machine = SpectrumMachine::new(rom);
+    if out
+        .write_all(b"\x1b[2J\x1b[H")
+        .and_then(|()| out.flush())
+        .is_err()
+    {
+        return Err("terminal write error".into());
+    }
+    let mut frame = 0u64;
+    // Typed keys go through a single lane: one chord held at a time — the ROM
+    // scans one key per pass, so a burst of simultaneous presses loses keys
+    // (a whole typed line in one write typed nothing). A chord taken off the
+    // queue is held one frame (M2a's repair: the ROM sees a key once); the
+    // terminal's auto-repeat of the lane's chord pushes its release out, so a
+    // held key stays held (GOAL Conventions); anything else queues.
+    let mut lane: Option<(Vec<(u8, u8)>, u64)> = None;
+    let mut queue: std::collections::VecDeque<Vec<(u8, u8)>> = std::collections::VecDeque::new();
+    let mut shown = vec![u32::MAX; 24 * 32];
+    let mut last_release = 0u64;
+    loop {
+        machine.frame();
+        frame += 1;
+        let mut released_now = false;
+        if lane.as_ref().is_some_and(|(_, until)| frame >= *until) {
+            if let Some((chord, _)) = lane.take() {
+                for &(row, bit) in &chord {
+                    machine.bus.set_key(row, bit, false);
+                }
+                last_release = frame;
+                released_now = true;
+            }
+        }
+        // The sp02 spacing: a frame of all-up between keys at least, and the
+        // next chord no sooner than GAP_FRAMES after the last release — the
+        // headless keys file's proven cadence (press f, release f+10, next
+        // press f+20); shorter cycles garble the ROM's key edges.
+        if lane.is_none() && !released_now && frame >= last_release + GAP_FRAMES {
+            if let Some(chord) = queue.pop_front() {
+                for &(row, bit) in &chord {
+                    machine.bus.set_key(row, bit, true);
+                }
+                // The whole chord stays held HOLD_FRAMES: a CAPS/SYMBOL chord
+                // is only a chord while its modifier is down (M2a's symbol+p
+                // held the shift 30 frames); one frame of it garbles the scan.
+                lane = Some((chord, frame + HOLD_FRAMES));
+            }
+        }
+        while crossterm::event::poll(std::time::Duration::ZERO).unwrap_or(false) {
+            let Ok(Event::Key(k)) = crossterm::event::read() else {
+                continue;
+            };
+            if is_quit_key(&k) {
+                return Ok(());
+            }
+            let chords: Vec<(u8, u8)> = match k.code {
+                KeyCode::Char(c) => match typed_chords(c) {
+                    Some(chords) => chords,
+                    None => continue,
+                },
+                KeyCode::Enter => vec![(6, 0)],
+                KeyCode::Backspace => vec![(0, 0), (4, 0)], // CAPS SHIFT+0 = DELETE
+                KeyCode::Left => vec![(0, 0), (3, 4)],
+                KeyCode::Right => vec![(0, 0), (3, 5)],
+                KeyCode::Up => vec![(0, 0), (3, 6)],
+                KeyCode::Down => vec![(0, 0), (3, 7)],
+                _ => continue,
+            };
+            match k.kind {
+                KeyEventKind::Release => {
+                    if lane.as_ref().is_some_and(|(chord, _)| *chord == chords) {
+                        for &(row, bit) in &chords {
+                            machine.bus.set_key(row, bit, false);
+                        }
+                        lane = None;
+                    }
+                }
+                KeyEventKind::Repeat => match lane.as_ref() {
+                    Some((chord, _)) if *chord == chords => {
+                        lane = Some((chord.clone(), frame + HOLD_FRAMES))
+                    }
+                    _ => queue.push_back(chords),
+                },
+                _ => queue.push_back(chords),
+            }
+        }
+        redraw(&machine, out, rom, frame, &mut shown)?;
+    }
+}
+
+/// Emit the cells whose picture changed (character, ink, paper, bright): one
+/// cursor positioning plus one colour per cell.
+fn redraw(
+    machine: &SpectrumMachine,
+    out: &mut std::io::Stdout,
+    rom: &[u8],
+    frame: u64,
+    shown: &mut [u32],
+) -> Result<(), String> {
+    let flash = (frame / 16) % 2 == 1;
+    let mut buf = String::new();
+    for cy in 0..24u16 {
+        for cx in 0..32u16 {
+            let attr = machine.bus.peek(0x5800 + 32 * cy + cx);
+            let code = cell_code(&machine.bus, rom, cx, cy);
+            let bright = attr & 0x40 != 0;
+            let mut ink = attr & 7;
+            let mut paper = (attr >> 3) & 7;
+            if attr & 0x80 != 0 && flash {
+                std::mem::swap(&mut ink, &mut paper);
+            }
+            let key = u32::from(code)
+                | (u32::from(ink) << 8)
+                | (u32::from(paper) << 11)
+                | (u32::from(bright) << 14);
+            let idx = usize::from(32 * cy + cx);
+            if shown[idx] == key {
+                continue;
+            }
+            shown[idx] = key;
+            let fg = if bright { 90 + ink } else { 30 + ink };
+            let bg = if bright { 100 + paper } else { 40 + paper };
+            buf.push_str(&format!("\x1b[{};{}H\x1b[0;{fg};{bg}m", cy + 1, cx + 1));
+            buf.push(if code == 0x7F { '©' } else { char::from(code) });
+        }
+    }
+    if buf.is_empty() {
+        return Ok(());
+    }
+    out.write_all(buf.as_bytes())
+        .and_then(|()| out.flush())
+        .map_err(|_| "terminal write error".to_string())
 }

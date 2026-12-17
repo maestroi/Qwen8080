@@ -142,8 +142,9 @@ fn usage_text() -> String {
         "             run N frames with scripted key events and write the picture, no terminal\n",
     );
     s.push_str("  spectrum [--headless --frames N --screenshot out.png] [--keys keys.txt]\n");
-    s.push_str("             switch on the ZX Spectrum 48K (the embedded ROM): headless runs N\n");
-    s.push_str("             frames and write the 352x288 picture (256x192 screen + border)\n");
+    s.push_str("             switch on the ZX Spectrum 48K (the embedded ROM): a terminal\n");
+    s.push_str("             session by default (Ctrl-] quits); --headless runs N frames and\n");
+    s.push_str("             writes the 352x288 picture (256x192 screen + border)\n");
     // A person who reads --help first must learn what the bare command does
     // (CP/M at once) and that the games are one command away (`games`).
     s.push_str("\nno arguments [--cpu 8080|z80]: boot CP/M at once (cpm.img in the current directory, created on first run);\n");
@@ -1023,11 +1024,12 @@ fn run_play_headless(
     }
 }
 
-/// `i8080 spectrum` (M1 — the machine switches on): the ZX Spectrum 48K on
-/// the embedded ROM. Headless only for now: `--headless --frames N
-/// --screenshot out.png [--keys keys.txt]` (the interactive terminal front
-/// end and tape/snapshot files are later milestones). Everything that is
-/// not "the headless run it knows" is a one-line error and exit 1.
+/// `i8080 spectrum` (M1 — the machine switches on; M2 — the session): the
+/// ZX Spectrum 48K on the embedded ROM. A bare run is the interactive
+/// terminal session (raw mode, coloured text, Ctrl-] quits); `--headless
+/// --frames N --screenshot out.png [--keys keys.txt]` is the scripted proof.
+/// Tape/snapshot files are later milestones. Everything that is not one of
+/// those is a one-line error and exit 1.
 fn run_spectrum(args: &[&str]) -> ExitCode {
     let mut headless = false;
     let mut frames: Option<u64> = None;
@@ -1077,10 +1079,19 @@ fn run_spectrum(args: &[&str]) -> ExitCode {
         return ExitCode::FAILURE;
     }
     if !headless {
-        eprintln!(
-            "i8080: spectrum: the terminal session comes later — for now --headless --frames N --screenshot out.png (see i8080 --help)"
-        );
-        return ExitCode::FAILURE;
+        if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            eprintln!(
+                "i8080: spectrum: the session needs a terminal (see i8080 --help for --headless)"
+            );
+            return ExitCode::FAILURE;
+        }
+        return match i8080_cli::spectrum::run_tty(i8080_cli::spectrum::SP48_ROM) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(why) => {
+                eprintln!("i8080: spectrum: {why}");
+                ExitCode::FAILURE
+            }
+        };
     }
     let (Some(frames), Some(screenshot)) = (frames, screenshot) else {
         eprintln!(
