@@ -228,6 +228,92 @@ pub struct KeyEvent {
 const HOLD_FRAMES: u64 = 10;
 /// Frames between one chord's release and the next chord's press (sp02's cadence).
 const GAP_FRAMES: u64 = 10;
+/// Frames of no typing after which a buffered word flushes (the tty's idle
+/// flush): long enough that a word typed at a normal speed is never split,
+/// short enough that a paused keyword appears without waiting for a key.
+const IDLE_FRAMES: u64 = 25;
+
+/// The word→keyword-key map: the ROM's own K-mode expansion, probed out of
+/// the committed ROM (a NEW, b BORDER, c CONTINUE, d DIM, e REM, f FOR,
+/// g GO TO, h GO SUB, i INPUT, j LOAD, k LIST, l LET, m PAUSE, n NEXT,
+/// o POKE, p PRINT, q PLOT, r RUN, s SAVE, t RANDOMIZE, u IF, v CLS,
+/// w DRAW, x CLEAR, y RETURN, z COPY — NOTES M2's K-mode probes). A word
+/// typed in K mode that is one of these reaches the ROM as the ROM's own
+/// key sequence for it — the keyword's key — with the rest of the word
+/// swallowed, so `PRINT` typed letter by letter enters the PRINT keyword
+/// with no `RINT` garbage.
+fn keyword_key(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "NEW" => "a",
+        "BORDER" => "b",
+        "CONTINUE" => "c",
+        "DIM" => "d",
+        "REM" => "e",
+        "FOR" => "f",
+        "GOTO" => "g",
+        "GOSUB" => "h",
+        "INPUT" => "i",
+        "LOAD" => "j",
+        "LIST" => "k",
+        "LET" => "l",
+        "PAUSE" => "m",
+        "NEXT" => "n",
+        "POKE" => "o",
+        "PRINT" => "p",
+        "PLOT" => "q",
+        "RUN" => "r",
+        "SAVE" => "s",
+        "RANDOMIZE" => "t",
+        "IF" => "u",
+        "CLS" => "v",
+        "DRAW" => "w",
+        "CLEAR" => "x",
+        "RETURN" => "y",
+        "COPY" => "z",
+        _ => return None,
+    })
+}
+
+/// The first key sent enters the editor, which starts in K mode: the tty's
+/// model of the K-mode state it presents to the ROM (the editor's K cursor).
+fn note_first_key(entered: &mut bool, k_mode: &mut bool) {
+    if !*entered {
+        *entered = true;
+        *k_mode = true;
+    }
+}
+
+/// Flush the buffered word: in K mode a keyword word is sent as the ROM's
+/// own key sequence for it — the keyword's key, and the model's K mode
+/// clears (the ROM exits K mode on a keyword); anything else is sent as
+/// typed (upper-case the CAPS SHIFT chord, lower-case the plain key), the
+/// model's K mode unchanged.
+fn flush_word(
+    word: &mut Vec<char>,
+    queue: &mut std::collections::VecDeque<Vec<(u8, u8)>>,
+    entered: &mut bool,
+    k_mode: &mut bool,
+) {
+    note_first_key(entered, k_mode);
+    if word.is_empty() {
+        return;
+    }
+    let up: String = word.iter().collect::<String>().to_ascii_uppercase();
+    if *k_mode {
+        if let Some(key) = keyword_key(&up).and_then(key_pos) {
+            queue.push_back(vec![key]);
+            *k_mode = false;
+            word.clear();
+            return;
+        }
+    }
+    for &c in word.iter() {
+        if let Some(chords) = typed_chords(c) {
+            queue.push_back(chords);
+        }
+    }
+    word.clear();
+}
 
 /// A terminal character to the Spectrum keys that print it (GOAL
 /// "Conventions"): letters, digits and SPACE the keys of the same name, an
@@ -482,6 +568,18 @@ fn run_tty_inner(rom: &[u8], out: &mut std::io::Stdout) -> Result<(), String> {
     let mut queue: std::collections::VecDeque<Vec<(u8, u8)>> = std::collections::VecDeque::new();
     let mut shown = vec![u32::MAX; 24 * 32];
     let mut last_release = 0u64;
+    // The K-mode state the tty presents to the ROM: K mode is on from the
+    // first key (the editor starts in K mode), clears when a keyword is
+    // sent, and is back on after ENTER. Typed letters buffer into a word
+    // that flushes on the next non-letter or after IDLE_FRAMES of quiet, so
+    // a keyword typed as a word reaches the ROM as the ROM's own key
+    // sequence for it (the keyword's key, the word swallowed) — `PRINT`
+    // typed letter by letter in K mode enters the PRINT keyword with no
+    // `RINT` garbage, and a space outside a keyword word types as SPACE.
+    let mut entered = false;
+    let mut k_mode = false;
+    let mut word: Vec<char> = Vec::new();
+    let mut last_char = 0u64;
     loop {
         machine.frame();
         frame += 1;
@@ -510,6 +608,10 @@ fn run_tty_inner(rom: &[u8], out: &mut std::io::Stdout) -> Result<(), String> {
                 lane = Some((chord, frame + HOLD_FRAMES));
             }
         }
+        // The idle flush: a word the typist paused on is sent as itself.
+        if !word.is_empty() && frame >= last_char + IDLE_FRAMES {
+            flush_word(&mut word, &mut queue, &mut entered, &mut k_mode);
+        }
         while crossterm::event::poll(std::time::Duration::ZERO).unwrap_or(false) {
             let Ok(Event::Key(k)) = crossterm::event::read() else {
                 continue;
@@ -517,17 +619,60 @@ fn run_tty_inner(rom: &[u8], out: &mut std::io::Stdout) -> Result<(), String> {
             if is_quit_key(&k) {
                 return Ok(());
             }
+            // A letter buffers into the word (it flushes on the next
+            // non-letter or on idle); its release is a no-op while it buffers
+            // (the lane holds what was sent), and a repeat of the word's last
+            // letter neither balloons the word nor re-types a held key.
+            if let KeyCode::Char(c) = k.code {
+                if c.is_ascii_alphabetic()
+                    && !k
+                        .modifiers
+                        .contains(crossterm::event::KeyModifiers::CONTROL)
+                {
+                    match k.kind {
+                        KeyEventKind::Release => continue,
+                        KeyEventKind::Repeat => {
+                            if word.last() == Some(&c) {
+                                continue;
+                            }
+                            let chords = typed_chords(c).unwrap_or_default();
+                            if lane.as_ref().is_some_and(|(chord, _)| *chord == chords) {
+                                lane = Some((chords, frame + HOLD_FRAMES));
+                            }
+                            continue;
+                        }
+                        _ => {
+                            word.push(c);
+                            last_char = frame;
+                            continue;
+                        }
+                    }
+                }
+            }
+            // A non-letter: flush the buffered word first, then this key.
+            flush_word(&mut word, &mut queue, &mut entered, &mut k_mode);
+            let ctrl = k
+                .modifiers
+                .contains(crossterm::event::KeyModifiers::CONTROL);
             let chords: Vec<(u8, u8)> = match k.code {
+                // The terminal's Enter byte 0x0a (play's Go-quoted `\n`):
+                // crossterm in raw mode parses it as Ctrl+J, not Enter —
+                // it is ENTER, the key that stores the line.
+                KeyCode::Char('j') if ctrl => vec![(6, 0)],
+                KeyCode::Char(_) if ctrl => continue,
                 KeyCode::Char(c) => match typed_chords(c) {
                     Some(chords) => chords,
                     None => continue,
                 },
                 KeyCode::Enter => vec![(6, 0)],
-                KeyCode::Backspace => vec![(0, 0), (4, 0)], // CAPS SHIFT+0 = DELETE
-                KeyCode::Left => vec![(0, 0), (3, 4)],
-                KeyCode::Right => vec![(0, 0), (3, 5)],
-                KeyCode::Up => vec![(0, 0), (3, 6)],
-                KeyCode::Down => vec![(0, 0), (3, 7)],
+                // GOAL's conventions through the key map: backspace is
+                // DELETE (CAPS SHIFT+0), the arrows the CAPS SHIFT+5/6/7/8
+                // chords (left 5, right 6, up 7, down 8).
+                KeyCode::Backspace => key_positions("caps+0").unwrap_or_default(),
+                KeyCode::Left => key_positions("left").unwrap_or_default(),
+                KeyCode::Right => key_positions("right").unwrap_or_default(),
+                KeyCode::Up => key_positions("up").unwrap_or_default(),
+                KeyCode::Down => key_positions("down").unwrap_or_default(),
                 _ => continue,
             };
             match k.kind {
@@ -546,6 +691,10 @@ fn run_tty_inner(rom: &[u8], out: &mut std::io::Stdout) -> Result<(), String> {
                     _ => queue.push_back(chords),
                 },
                 _ => queue.push_back(chords),
+            }
+            if matches!(k.code, KeyCode::Enter) || (ctrl && matches!(k.code, KeyCode::Char('j'))) {
+                // ENTER stores the line and the editor starts a K-mode line.
+                k_mode = true;
             }
         }
         redraw(&machine, out, rom, frame, &mut shown)?;
