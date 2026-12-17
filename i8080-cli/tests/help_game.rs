@@ -1,11 +1,10 @@
-//! Fix: `i8080 --help` names the no-argument mode (the full-screen game
-//! list) and the game keys, so a person who reads --help first learns the
-//! game exists and how to play it.
+//! Fix: `i8080 --help` names what the bare command does (CP/M at once) and
+//! the `games` command (the full-screen game list), plus the game keys, so a
+//! person who reads --help first learns the product's shape and how to play.
 //!
-//! Ground truth: GOAL.md/M10 document the bare-`i8080` full-screen list and
-//! the in-game status line `C coin  1 start  ←/→ or A/D move  Space fire
-//! P pause  Esc back/quit`; the help must name both, matching the item's
-//! check patterns (`game list|no arguments|interactive` and
+//! Ground truth: the bare `i8080` boots CP/M (`cpm.img`, created on first
+//! run) and `games` opens the list; the help must name both, matching the
+//! item's check patterns (`game list|no arguments|interactive` and
 //! `coin|start|fire|pause`).
 
 use std::process::Command;
@@ -26,7 +25,7 @@ fn help() -> (bool, String) {
 }
 
 #[test]
-fn help_names_the_no_argument_game_list_mode() {
+fn help_names_the_no_argument_mode_and_the_game_list() {
     let (ok, text) = help();
     assert!(ok, "--help must exit 0");
     // The item check's first pattern, case-insensitive.
@@ -35,7 +34,7 @@ fn help_names_the_no_argument_game_list_mode() {
         lower.contains("game list")
             || lower.contains("no arguments")
             || lower.contains("interactive"),
-        "--help must name the no-argument mode (the full-screen game list): {text}"
+        "--help must name the no-argument mode and the game list: {text}"
     );
 }
 

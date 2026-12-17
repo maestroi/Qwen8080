@@ -34,15 +34,22 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
-        // Bare `i8080`: the game list on a terminal, the usage block when
-        // there is no terminal to draw on (the piped-stdio contract).
-        [] => {
-            if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
-                tui_session(None)
-            } else {
-                usage()
+        // Bare `i8080` / `i8080 --cpu 8080|z80`: CP/M at once — `cpm.img` in
+        // the current directory, written on first run (never overwritten),
+        // then the same session `boot cpm.img` runs, on the selected core.
+        // The usage block when there is no terminal to draw on (the
+        // piped-stdio contract); an unknown `--cpu` value is the one-line
+        // error naming both values, before the terminal check (the `cpm`
+        // contract). The game list moved to the explicit `games` command.
+        [] => bare_entry(i8080_core::CpuKind::I8080),
+        ["--cpu", kind] => match *kind {
+            "8080" => bare_entry(i8080_core::CpuKind::I8080),
+            "z80" => bare_entry(i8080_core::CpuKind::Z80),
+            other => {
+                eprintln!("i8080: --cpu wants 8080 or z80, got '{other}'");
+                ExitCode::FAILURE
             }
-        }
+        },
         ["--help"] | ["-h"] => {
             print!("{}", usage_text());
             ExitCode::SUCCESS
@@ -92,6 +99,16 @@ fn main() -> ExitCode {
         }
         ["asm", rest @ ..] => run_asm(rest),
         ["play", rest @ ..] => run_play(rest),
+        // `games`: the full-screen game list — the bare `i8080` entry point
+        // before the bare path became CP/M-at-once.
+        ["games"] => {
+            if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+                tui_session(None, i8080_core::CpuKind::I8080, false)
+            } else {
+                eprintln!("i8080: games: the game list needs a terminal (see i8080 --help)");
+                ExitCode::FAILURE
+            }
+        }
         _ => usage(),
     }
 }
@@ -116,17 +133,19 @@ fn usage_text() -> String {
     // keyword); the exit is the OSCLI `*BYE`, and Ctrl-] always works.
     s.push_str("             run BBC BASIC (Z80) at once; *BYE leaves the emulator back at your shell (Ctrl-] quits from anywhere)\n");
     s.push_str("  asm <file.asm> -o <out.bin>  assemble 8080 source\n");
-    s.push_str("  play <game.bin>              play a game (Space Invaders machine)\n");
+    s.push_str("  play [--cpu 8080|z80] [--graphics] <game.bin>  play a game (Space\n");
+    s.push_str("             Invaders machine; --graphics draws real pixels: kitty\n");
+    s.push_str("             protocol on kitty, sixel on xterm -six/foot/tmux)\n");
     s.push_str("             --headless --frames N --screenshot out.png [--keys keys.txt]:\n");
     s.push_str(
         "             run N frames with scripted key events and write the picture, no terminal\n",
     );
-    // A person who reads --help first must learn the game exists: bare
-    // `i8080` (no arguments) opens the interactive full-screen game list,
-    // and the in-game keys are named here too (the same keys the status
-    // line shows during play).
-    s.push_str("\nno arguments: open the full-screen game list (interactive);\n");
-    s.push_str("             arrows choose a game, Enter plays it\n");
+    // A person who reads --help first must learn what the bare command does
+    // (CP/M at once) and that the games are one command away (`games`).
+    s.push_str("\nno arguments [--cpu 8080|z80]: boot CP/M at once (cpm.img in the current directory, created on first run);\n");
+    s.push_str(
+        "games:         open the full-screen game list (interactive; arrows choose, Enter plays)\n",
+    );
     s.push_str(
         "game keys:   C coin  1 start  ←/→ or A/D move  Space fire  P pause  Esc back/quit\n",
     );
@@ -249,6 +268,35 @@ fn run_disk_get(img: &str, file: &str, out: Option<&str>) -> ExitCode {
 /// `--until` stop string — `--until` optional: without it the run plays the
 /// whole keys file and ends at the prompt (exit 0). Every failure path is one
 /// line on stderr, exit 1.
+/// The bare-terminal entry: the usage block without a terminal, the CP/M
+/// session with one.
+fn bare_entry(kind: i8080_core::CpuKind) -> ExitCode {
+    if std::io::stdin().is_terminal() && std::io::stdout().is_terminal() {
+        run_bare_boot(kind)
+    } else {
+        usage()
+    }
+}
+
+/// The bare-terminal path: CP/M at once on `kind` — `cpm.img` in the current
+/// directory, written on first run with the mkdisk system image (an existing
+/// image is never overwritten: it is only created when missing), then the
+/// same session `boot --cpu <kind> cpm.img` runs. The 8080 is the default
+/// core, as everywhere else.
+fn run_bare_boot(kind: i8080_core::CpuKind) -> ExitCode {
+    let path = std::path::Path::new("cpm.img");
+    if !path.exists() {
+        if let Err(e) = std::fs::write(path, i8080_cli::mkdisk::build_image()) {
+            eprintln!("i8080: cpm.img: cannot write: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
+    match kind {
+        i8080_core::CpuKind::I8080 => run_boot(&["cpm.img"]),
+        i8080_core::CpuKind::Z80 => run_boot(&["--cpu", "z80", "cpm.img"]),
+    }
+}
+
 fn run_boot(args: &[&str]) -> ExitCode {
     let mut headless = false;
     let mut keys: Option<&str> = None;
@@ -832,6 +880,8 @@ fn run_play(args: &[&str]) -> ExitCode {
     let mut frames: Option<u64> = None;
     let mut screenshot: Option<&str> = None;
     let mut keys: Option<&str> = None;
+    let mut kind = i8080_core::CpuKind::I8080;
+    let mut graphics = false;
     let mut positional: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -839,6 +889,29 @@ fn run_play(args: &[&str]) -> ExitCode {
             "--headless" => {
                 headless = true;
                 i += 1;
+            }
+            // `--graphics`: draw the picture as real pixels instead of
+            // braille (kitty protocol on kitty, sixel elsewhere; TERM picks).
+            "--graphics" => {
+                graphics = true;
+                i += 1;
+            }
+            // `--cpu 8080|z80` (the same contract as `cpm --cpu`: an unknown
+            // value is a one-line error naming both values, exit 1).
+            "--cpu" => {
+                if i + 1 >= args.len() {
+                    eprintln!("i8080: play: --cpu needs a value (see i8080 --help)");
+                    return ExitCode::FAILURE;
+                }
+                match args[i + 1] {
+                    "8080" => kind = i8080_core::CpuKind::I8080,
+                    "z80" => kind = i8080_core::CpuKind::Z80,
+                    other => {
+                        eprintln!("i8080: play: --cpu wants 8080 or z80, got '{other}'");
+                        return ExitCode::FAILURE;
+                    }
+                }
+                i += 2;
             }
             "--frames" | "--screenshot" | "--keys" => {
                 let flag = args[i];
@@ -868,10 +941,14 @@ fn run_play(args: &[&str]) -> ExitCode {
             }
         }
     }
-    if headless {
-        return run_play_headless(frames, screenshot, keys, &positional);
+    if graphics && headless {
+        eprintln!("i8080: play: --graphics is a terminal option (see i8080 --help)");
+        return ExitCode::FAILURE;
     }
-    let path = match args {
+    if headless {
+        return run_play_headless(frames, screenshot, keys, &positional, kind);
+    }
+    let path = match positional.as_slice() {
         [] => {
             eprintln!("i8080: play: missing game file (see i8080 --help)");
             return ExitCode::FAILURE;
@@ -892,7 +969,7 @@ fn run_play(args: &[&str]) -> ExitCode {
         );
         return ExitCode::FAILURE;
     }
-    tui_session(Some(rom))
+    tui_session(Some(rom), kind, graphics)
 }
 
 /// The headless mode (GOAL.md success 7 / M12): `--headless` requires
@@ -904,6 +981,7 @@ fn run_play_headless(
     screenshot: Option<&str>,
     keys: Option<&str>,
     positional: &[&str],
+    kind: i8080_core::CpuKind,
 ) -> ExitCode {
     let (Some(frames), Some(screenshot)) = (frames, screenshot) else {
         eprintln!(
@@ -931,6 +1009,7 @@ fn run_play_headless(
         frames,
         std::path::Path::new(screenshot),
         keys.map(std::path::Path::new),
+        kind,
     ) {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
@@ -963,7 +1042,7 @@ fn read_rom(path: &str) -> Result<Vec<u8>, ExitCode> {
 /// One terminal session: the game first when `play` started it (Esc hands
 /// back to the list), then the game list (Esc or q quits). Raw mode and the
 /// alternate screen wrap everything, and the terminal is always restored.
-fn tui_session(game: Option<Vec<u8>>) -> ExitCode {
+fn tui_session(game: Option<Vec<u8>>, kind: i8080_core::CpuKind, graphics: bool) -> ExitCode {
     let mut out = std::io::stdout();
     if enable_raw_mode().is_err() || execute!(out, EnterAlternateScreen, cursor::Hide).is_err() {
         let _ = disable_raw_mode();
@@ -973,9 +1052,15 @@ fn tui_session(game: Option<Vec<u8>>) -> ExitCode {
     let _ = out.write_all(b"\x1b[2J");
     let mut ok = true;
     if let Some(rom) = &game {
-        if play_screen(&mut out, rom).is_err() {
+        if play_screen(&mut out, rom, kind, graphics).is_err() {
             ok = false;
         }
+    }
+    // A graphics frame paints pixels the list's text rows would otherwise
+    // draw over: clear once before handing back (braille rows overdraw
+    // themselves).
+    if graphics && ok && out.write_all(b"\x1b[2J\x1b[H").is_err() {
+        ok = false;
     }
     if ok && list_screen(&mut out).is_err() {
         ok = false;
@@ -993,8 +1078,13 @@ fn tui_session(game: Option<Vec<u8>>) -> ExitCode {
 /// The game screen: 60 fps — one machine frame (33,280 cycles, GOAL.md's
 /// 1.9968 MHz / 60) of work, a full braille redraw and the status line.
 /// Esc hands back to the game list.
-fn play_screen(out: &mut std::io::Stdout, rom: &[u8]) -> std::io::Result<()> {
-    let mut machine = Machine::new(rom);
+fn play_screen(
+    out: &mut std::io::Stdout,
+    rom: &[u8],
+    kind: i8080_core::CpuKind,
+    graphics: bool,
+) -> std::io::Result<()> {
+    let mut machine = Machine::with_kind(rom, kind);
     let mut paused = false;
     let frame_time = Duration::from_nanos(1_000_000_000 / 60);
     let mut tick = Instant::now();
@@ -1019,7 +1109,7 @@ fn play_screen(out: &mut std::io::Stdout, rom: &[u8]) -> std::io::Result<()> {
         if !paused {
             machine.frame();
         }
-        draw_game(out, &mut machine, paused)?;
+        draw_game(out, &mut machine, paused, graphics)?;
         let elapsed = tick.elapsed();
         if elapsed < frame_time {
             std::thread::sleep(frame_time - elapsed);
@@ -1035,24 +1125,41 @@ fn play_screen(out: &mut std::io::Stdout, rom: &[u8]) -> std::io::Result<()> {
 /// 55-57) and the whole picture stay visible on small terminals (GOAL "fills
 /// the terminal, centred"). A terminal that reports no size (a bare 0x0 pty,
 /// which is what the m10 checks drive against) keeps the fixed 112x65 grid —
-/// there is nothing to fit to.
+/// there is nothing to fit to. With `--graphics` the picture goes out as real
+/// pixels instead (graphics.rs); the status line is unchanged either way.
 fn draw_game(
     out: &mut std::io::Stdout,
     machine: &mut Machine,
     paused: bool,
+    graphics: bool,
 ) -> std::io::Result<()> {
     let grid = render_grid(&machine.bus);
     let (cols, rows) = match terminal_size() {
         Ok((c, r)) if c > 0 && r > 0 => (c, r),
         _ => (GRID_COLS as u16, (GRID_ROWS + 1) as u16),
     };
-    let fitted = fit_grid(&grid, cols, rows);
     let mut buf: Vec<u8> = Vec::with_capacity(8192);
-    for (i, row) in fitted.iter().enumerate() {
-        buf.extend_from_slice(format!("\x1b[{};1H", i + 1).as_bytes());
-        for &c in row {
-            let mut b = [0u8; 4];
-            buf.extend_from_slice(c.encode_utf8(&mut b).as_bytes());
+    if graphics {
+        // Real pixels at the machine's aspect; the status line still owns the
+        // last row below the picture. TERM picks the protocol: kitty speaks
+        // its own, everything else sixel (is_kitty). Home first: the placement
+        // anchors at the cursor, and after the status write that is the bottom
+        // row — an image anchored there overflows and scrolls the screen.
+        buf.extend_from_slice(b"\x1b[H");
+        let frame = if i8080_cli::graphics::is_kitty() {
+            i8080_cli::graphics::kitty_frame(&grid, cols, rows)
+        } else {
+            i8080_cli::graphics::sixel_frame(&grid, cols, rows)
+        };
+        buf.extend_from_slice(&frame);
+    } else {
+        let fitted = fit_grid(&grid, cols, rows);
+        for (i, row) in fitted.iter().enumerate() {
+            buf.extend_from_slice(format!("\x1b[{};1H", i + 1).as_bytes());
+            for &c in row {
+                let mut b = [0u8; 4];
+                buf.extend_from_slice(c.encode_utf8(&mut b).as_bytes());
+            }
         }
     }
     if rows >= 1 {
@@ -1126,7 +1233,10 @@ fn list_screen(out: &mut std::io::Stdout) -> std::io::Result<()> {
                     }
                     KeyCode::Enter => {
                         if let Some((_, rom)) = games.get(sel) {
-                            play_screen(out, rom)?;
+                            // The list has no --cpu or --graphics of its own:
+                            // games play on the default core (8080) in
+                            // braille; pixels are the explicit `play --graphics`.
+                            play_screen(out, rom, i8080_core::CpuKind::I8080, false)?;
                             // Esc hands back to this loop and draw_list only
                             // writes a few short rows — clear the stale game
                             // frame first or the list draws over the old

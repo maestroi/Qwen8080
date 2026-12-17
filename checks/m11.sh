@@ -1,8 +1,10 @@
 #!/bin/sh
-# M11 (headless proxy): bare `i8080` opens the list (naming the game), Esc
+# M11 (headless proxy): `i8080 games` opens the list (naming the game), Esc
 # returns to the list, q quits, and the terminal is left exactly as found:
 # in the same pty, `stty -a` before and after the session match, with echo
-# and icanon restored. Evidence: .git/openloop-evidence/m11.txt.
+# and icanon restored. (The list moved from the bare `i8080` path to the
+# `games` command when the bare path became CP/M-at-once.) Evidence:
+# .git/openloop-evidence/m11.txt.
 set -u
 . "$(dirname "$0")/lib.sh"
 MILE=m11
@@ -12,7 +14,7 @@ python3 "$REPO_DIR/checks/pty_drive.py" "$log" 45 -- bash --norc -i <<'ACTIONS'
 sleep 0.5
 send stty -a\n
 sleep 0.7
-send ./target/release/i8080\n
+send ./target/release/i8080 games\n
 sleep 1.5
 send \r
 sleep 2.0
@@ -33,7 +35,7 @@ import sys
 
 text = open(sys.argv[1], errors="replace").read()
 
-# bare `i8080` must open the list, which names the game (GOAL.md): if the
+# `i8080 games` must open the list, which names the game (GOAL.md): if the
 # product just printed usage and exited, "invaders" is absent.
 if "invaders" not in text:
     print("capture lacks the game list (no 'invaders' entry) — product did not open the list")

@@ -69,8 +69,9 @@ is exact.
 
    Each prints the banner `Z80 instruction exerciser`, then 67 dot-padded
    `  OK` lines, then `Tests complete` (my run: 67 each, rc 0).
-5. The game still opens: bare `./target/release/i8080` in a terminal shows
-   the game list — matches
+5. The game still opens: `./target/release/i8080 games` in a terminal shows
+   the game list (the same screen the bare command used to open, before the
+   bare path became CP/M-at-once) — matches
    `.git/openloop-evidence/ux/M15-1214-2209-Release-play-a-fresh-tester/01-noargs-list.txt`
    (`SPACE INVADERS — game list`, `↑/↓ choose   Enter play   Esc or q quit`,
    `invaders.bin   SPACE INVADERS`). Enter plays it; Esc or q quits.

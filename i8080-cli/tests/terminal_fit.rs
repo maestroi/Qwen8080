@@ -77,9 +77,9 @@ fn fit_grid_at_112x65_is_the_picture_unchanged() {
 
 #[test]
 fn fit_grid_on_a_larger_terminal_covers_every_grid_row() {
-    // A terminal bigger than the picture (130x70): the picture scales up to
-    // fill it — every one of the 64 grid rows appears at least once (GOAL
-    // "fills the terminal").
+    // A terminal bigger than the picture (130x70): the picture scales up at
+    // a uniform aspect (letterbox, centred on the spare axis) — every one of
+    // the 64 grid rows appears at least once (GOAL "centred").
     let fitted = fit_grid(&marked_grid(), 130, 70);
     assert_eq!(fitted.len(), 69, "picture rows = terminal rows - 1");
     assert!(fitted.iter().all(|row| row.len() == 130));

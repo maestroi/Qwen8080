@@ -40,12 +40,16 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError>;
 // i8080-cli lib (src/lib.rs — the binary's testable core; M10)
 pub const GRID_COLS: usize = 112; pub const GRID_ROWS: usize = 64; // braille 2x4 cells of the 224x256 picture
 pub struct Machine { pub cpu: Cpu, pub bus: SiBus }
-impl Machine { pub fn new(rom: &[u8]) -> Machine;
+impl Machine { pub fn new(rom: &[u8]) -> Machine; /* 8080 */
+    pub fn with_kind(rom: &[u8], kind: CpuKind) -> Machine; /* `play --cpu z80` */
     pub fn run_budget(&mut self, cycles: u64); /* step until `cycles` consumed; serves IRQs when enabled */
     pub fn frame(&mut self); /* one video frame: run_budget(SI_FRAME_CYCLES) */ }
 pub fn render_grid(bus: &SiBus) -> Vec<Vec<char>>; /* 64x112 braille; VRAM row 0 = grid bottom (byte 2400 lower-left, 3FFF upper-right), bit i = braille dot i+1 (U+2800 + byte) */
-pub fn fit_grid(grid: &[Vec<char>], cols: u16, rows: u16) -> Vec<Vec<char>>; /* nearest-neighbour fit of the picture into a cols x (rows-1) area (the status line owns the last row); identity at 112x65, scales up on larger terminals, empty when there is no picture area */
-pub fn run_headless(rom: &[u8], frames: u64, screenshot: &Path, keys: Option<&Path>) -> Result<(), String>;
+pub fn fit_grid(grid: &[Vec<char>], cols: u16, rows: u16) -> Vec<Vec<char>>; /* letterbox fit of the picture into a cols x (rows-1) area (the status line owns the last row): one uniform scale for both axes, the limiting axis fills and the spare axis is centred with blank cells — identity at 112x65, empty when there is no picture area */
+pub mod graphics; /* `play --graphics` only; TERM picks the emitter (is_kitty) */
+pub fn kitty_frame(grid: &[Vec<char>], cols: u16, rows: u16) -> Vec<u8>; /* the 224x256 picture as the kitty APC protocol: f=100 PNG (png_grayscale, now pub) in <=4096-byte base64 chunks (m=1/0), a=T placed at home with C=1 (cursor stays), z=-1 (under text), c x r letterbox scaling, i=1 replacing each frame, q=2 quiet */
+pub fn sixel_frame(grid: &[Vec<char>], cols: u16, rows: u16) -> Vec<u8>; /* the same picture as a DCS sixel: integer upscale at an assumed 8x16 cell size clamped 1..=6, monochrome black/white registers, sixel bit 0 = top pixel, `!N` RLE for runs of 4+ */
+pub fn run_headless(rom: &[u8], frames: u64, screenshot: &Path, keys: Option<&Path>, kind: CpuKind) -> Result<(), String>;
 // i8080-cli lib (src/mkdisk.rs — CP/M goal phase M3; M4a adds the hard disk)
 pub const IMAGE_SIZE: usize = 256_256; // 77 tracks x 26 sectors x 128 bytes
 pub const HD_IMAGE_SIZE: usize = 4_177_920; // M4a: 255 tracks x 128 sectors x 128 bytes (z80pack-hd)

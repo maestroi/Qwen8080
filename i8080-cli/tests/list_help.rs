@@ -17,7 +17,7 @@ fn the_game_list_carries_the_game_keys_line() {
     let driver = format!("{manifest}/../checks/pty_drive.py");
     let bin = env!("CARGO_BIN_EXE_i8080");
     let capture = "/tmp/opencode/list-help-capture.bin";
-    // Bare `i8080` opens the full-screen list; let it draw, then q quits (rc 0).
+    // `i8080 games` opens the full-screen list; let it draw, then q quits (rc 0).
     let actions = "sleep 1.0\nsend q\nsleep 0.3\n";
     let mut child = Command::new("python3")
         .arg(&driver)
@@ -25,6 +25,7 @@ fn the_game_list_carries_the_game_keys_line() {
         .arg("10")
         .arg("--")
         .arg(bin)
+        .arg("games")
         .current_dir(format!("{manifest}/..")) // repo root: games/ resolves
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

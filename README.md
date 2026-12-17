@@ -63,7 +63,9 @@ overwritten without `--force`:
 ```
 
 Boot it: a one-line sign-on (`64K CP/M 2.2` + the emulator's version), then
-the `A>` prompt. A second image becomes drive B: (`i8080 boot cpm.img b.img`):
+the `A>` prompt. A second image becomes drive B: (`i8080 boot cpm.img b.img`).
+Bare `./target/release/i8080` on a terminal does the same against `cpm.img`
+in the current directory, created on first run (never overwritten):
 
 ```sh
 ./target/release/i8080 boot cpm.img
@@ -301,8 +303,11 @@ repo:
 
 ```sh
 cargo build --release -p i8080-cli
-./target/release/i8080                 # game list: ↑/↓ choose, Enter play, Esc or q quit
+./target/release/i8080 games           # game list: ↑/↓ choose, Enter play, Esc or q quit
 ./target/release/i8080 play games/invaders.bin
+./target/release/i8080 play --graphics games/invaders.bin
+                                       # real pixels at the machine's aspect: kitty's
+                                       # protocol on kitty, sixel on xterm -six/foot/tmux
 ```
 
 Key map (also shown on screen, in the list and during play):
