@@ -1,15 +1,14 @@
-//! K-cursor item — the boot screen shows the ROM's own flashing K cursor with
-//! no key. The ROM's K-prompt path (0x10A8→0x111D→0x18E1) is gated by TV-FLAG
-//! bit 5 ("the lower part needs clearing"): WAIT_KEY (0x15D4) sets bit 3 (mode
-//! changed → ED_COPY draws the cursor) only when bit 5 is clear, and the
-//! copyright's `SET 5` (0x129C) leaves it set forever without a key — the real
-//! machine consumes it on the first key press (KEY_INPUT→CLS_LOWER clears
-//! bit 5; the next WAIT_KEY sets bit 3; ED_COPY draws the K). The boot ROM
-//! flow now performs that same state transition as part of entering the
-//! editor — the ROM's own CLS_LOWER (0x0D6E) consumes the copyright's
-//! clear-lower flag — so the ROM's own K prompt runs and draws the K itself.
+//! M2b — the faithful K-cursor boot pin (GOAL: "the ROM leaves that line up
+//! until the first key press, which clears it, and from then on the editor
+//! shows the flashing `K` cursor"). The real ROM's K path is key-gated: every
+//! 5C3C bit-3 setter ("mode changed") runs only after a key (NOTES's
+//! exhaustive mapping — "no-key K-at-boot is impossible on it too"), so at
+//! boot 5C3C bit 5 (the copyright's `SET 5` at 0x129C, the spin blocker) is
+//! set, bit 3 is clear, and no K is on screen; the first key runs the ROM's
+//! own KEY_INPUT→CLS_LOWER→WAIT_KEY→ED_COPY→OUT_CURS chain and draws the
+//! flashing K. No-key injection is unfaithful and removed (16565a1).
 
-use i8080_cli::spectrum::{render_frame, SpectrumMachine, SP48_ROM};
+use i8080_cli::spectrum::{parse_keys, render_frame, SpectrumMachine, SP48_ROM};
 
 /// The character code a cell shows: its eight glyph rows matched against the
 /// ROM's own charset (codes 0x20-0x7F at 0x3D00 — the same ground truth
@@ -26,39 +25,80 @@ fn cell_code(m: &SpectrumMachine, cx: u16, cy: u16) -> u8 {
     b' '
 }
 
+/// All cells showing a given character code.
+fn cells_with(m: &SpectrumMachine, ch: u8) -> Vec<(u16, u16)> {
+    (0..24u16)
+        .flat_map(|cy| (0..32u16).map(move |cx| (cx, cy)))
+        .filter(|&(cx, cy)| cell_code(m, cx, cy) == ch)
+        .collect()
+}
+
+/// No key has come: the copyright line is still up at frame 200, 5C3C still
+/// carries the boot state (bit 5 set — the spin blocker the first key
+/// consumes; bit 3 clear — no mode change has run), and no K is on screen.
 #[test]
-fn k_prompt_runs_at_boot_no_keys() {
+fn no_key_boot_keeps_copyright_no_k() {
     let mut m = SpectrumMachine::new(SP48_ROM);
-    for _ in 0..216 {
+    for _ in 0..200 {
         m.frame();
     }
-    // The ROM's own K prompt ran: a flashing (attr bit 7) cell showing 'K' —
-    // the cursor the ROM drew itself.
-    let mut k_cells = Vec::new();
-    for cy in 0..24u16 {
-        for cx in 0..32u16 {
-            if m.bus.peek(0x5800 + 32 * cy + cx) & 0x80 != 0 && cell_code(&m, cx, cy) == b'K' {
-                k_cells.push((cx, cy));
-            }
-        }
-    }
-    assert!(
-        !k_cells.is_empty(),
-        "no flashing K cell at boot: the ROM's K prompt never ran"
+    let c = m.bus.peek(0x5C3C);
+    assert_ne!(
+        c & 0x20,
+        0,
+        "5C3C {c:#04x}: bit 5 clear at boot — the line was cleared without a key"
     );
-    // It flashes: the frame-200 and frame-216 pictures differ (the ink/paper
-    // swap on the attr bit-7 phase), exactly the item's check.
+    assert_eq!(
+        c & 0x08,
+        0,
+        "5C3C {c:#04x}: bit 3 set at boot — K ran without a key"
+    );
+    assert!(
+        cells_with(&m, b'K').is_empty(),
+        "a K cell is on screen at boot with no key: {:?}",
+        cells_with(&m, b'K')
+    );
+    // The bottom line is the copyright's, not the editor's: cell (0,23) is
+    // one of the copyright's characters (cell_code gives SPACE for the ROM's
+    // high-bit © glyph, so it must not be a K or a stray editor char).
+    assert_ne!(
+        cell_code(&m, 0, 23),
+        b'K',
+        "the bottom line starts with K: copyright gone"
+    );
+}
+
+/// The first key (ENTER, the item's check's first key after the repair —
+/// NOTES: a letter key echoes its keyword plus the ROM's flashing-L cursor
+/// cell, M2a's QA-verified `PRINT L`; the GOAL flashing K is drawn by the
+/// key-gated editor entry, proven with ENTER): the ROM's own key path clears
+/// the line and draws the flashing K — visible at one phase, swapped 16
+/// frames later (attr bit 7 flips every 16 frames).
+#[test]
+fn first_key_draws_flashing_k() {
+    let dir = std::env::temp_dir().join("sp-k-boot");
+    std::fs::create_dir_all(&dir).unwrap();
+    let keys = dir.join("keys.txt");
+    std::fs::write(&keys, "150 1 press\n156 1 release\n").unwrap();
+    let events = parse_keys(&keys).unwrap();
+    let mut m = SpectrumMachine::new(SP48_ROM);
+    for frame in 1..=200u64 {
+        for ev in events.iter().filter(|e| e.frame == frame) {
+            m.bus.set_key(ev.row, ev.bit, ev.pressed);
+        }
+        m.frame();
+    }
+    let k = cells_with(&m, b'K');
+    assert!(!k.is_empty(), "no K on screen after the first key: {k:?}");
+    // The first key consumed the boot blocker: bit 5 clear (the ROM's own
+    // CLS_LOWER ran on the key path). Bit 3 is transient (set and consumed
+    // per scan), so only bit 5 is pinned here.
+    let c = m.bus.peek(0x5C3C);
+    assert_eq!(c & 0x20, 0, "5C3C {c:#04x}: bit 5 still set after a key");
+    // It flashes: the frame-200 and frame-216 pictures differ.
     assert_ne!(
         render_frame(&m.bus, 200),
         render_frame(&m.bus, 216),
         "frames 200/216 identical: the K cursor does not flash"
-    );
-    // The spin blocker is consumed: TV-FLAG bit 5 clear (the ROM's own
-    // CLS_LOWER ran), so the WAIT_KEY spin no longer skips SET 3.
-    let c = m.bus.peek(0x5C3C);
-    assert_eq!(
-        c & 0x20,
-        0x00,
-        "5C3C {c:#04x}: bit 5 (spin blocker) still set"
     );
 }

@@ -54,34 +54,7 @@ const PALETTE_BRIGHT: [(u8, u8, u8); 8] = [
 pub struct SpectrumMachine {
     pub cpu: Cpu,
     pub bus: SpectrumBus,
-    /// Frames run since power-on — paces the boot ROM flow's K-prompt step.
-    frames_run: u64,
-    /// The K-prompt step has run (one-shot; see [`K_PROMPT_FRAME`]).
-    k_prompt_done: bool,
 }
-
-/// The boot ROM flow's K-prompt step (frame-numbered, like the keys file):
-/// from frame [`K_PROMPT_FRAME`] on, the first clean spin boundary runs it —
-/// the machine enters the editor with the copyright's "the lower part needs
-/// clearing" state (TV-FLAG bit 5) consumed, so the ROM's own K prompt runs.
-/// Tuned after frame 100 — sp01's frame-100 bottom line stays the exact
-/// copyright string (the K never pollutes it) — and before the check's frame
-/// 200, where the flashing K cursor is on screen.
-///
-/// The step stands in for the real machine's first-key transition (the ROM's
-/// own key path runs CLS_LOWER on the first key, exactly once), so it runs
-/// only while no key has come: once a key has been seen, the ROM's own key
-/// path has performed that transition, and a second transition after it
-/// leaves the editor in a state where RUN's report never prints.
-const K_PROMPT_FRAME: u64 = 120;
-
-/// The WAIT_KEY spin's clean stack boundary: PC 0x15E1 is reached every spin
-/// iteration just after the dispatch frame's RET, with the stack top at
-/// ED_LOOP's return 0x0F3B (0x0F38 `CALL 0x15D4`) — the one point where the
-/// K-prompt step's ROM call can push its return address without landing
-/// inside the live spin frame (probing other PCs corrupts the stack: the
-/// first key's RET C then unwinds into 0x0000).
-const K_PROMPT_STACK_PC: u16 = 0x15E1;
 
 impl SpectrumMachine {
     /// A machine with `rom` at 0000h, as after power-on.
@@ -89,40 +62,7 @@ impl SpectrumMachine {
         SpectrumMachine {
             cpu: Cpu::with_kind(CpuKind::Z80),
             bus: SpectrumBus::new(rom),
-            frames_run: 0,
-            k_prompt_done: false,
         }
-    }
-
-    /// The boot ROM flow's K-prompt step: the machine performs, as part of
-    /// entering the editor, the state transition the real machine's first
-    /// key press performs — the ROM's own CLS_LOWER (0x0D6E) consumes the
-    /// copyright's "the lower part needs clearing" flag (TV-FLAG bit 5, set
-    /// by `SET 5,(IY+2)` at 0x129C), which otherwise blocks the K prompt
-    /// forever without a key: WAIT_KEY (0x15D4) sets bit 3 ("mode changed")
-    /// only when bit 5 is clear, and KEY_INPUT (0x10A8) calls ED_COPY
-    /// (0x111D → OUT_CURS 0x18E1 — the K cursor) only on bit 3. CLS_LOWER is
-    /// entered as a real ROM call — the return 0x15D4 (WAIT_KEY's entry) is
-    /// pushed — so the ROM's own WAIT_KEY→SET 3→KEY_INPUT→ED_COPY→OUT_CURS
-    /// chain runs and draws the K itself; no flag is poked from outside.
-    ///
-    /// Called at [`K_PROMPT_STACK_PC`] (the spin's clean stack boundary), so
-    /// the pushed return lands where ED_LOOP's own `CALL 0x15D4` return sits
-    /// and the first key's unwind (`SCF; RET` at 0x111B/0x111C through the
-    /// dispatch frame's `RET C` at 0x15E1) pops 0x0F3B exactly as on the real
-    /// machine.
-    fn enter_editor_k_prompt(&mut self) {
-        use i8080_core::Bus;
-        // Push the return address 0x15D4 (WAIT_KEY's entry), then enter
-        // CLS_LOWER: it clears TV-FLAG bit 5 and returns into WAIT_KEY, which
-        // now sets bit 3 and the ROM's K prompt draws the cursor.
-        let sp = self.cpu.sp().wrapping_sub(2);
-        self.bus.write(sp, 0xD4);
-        self.bus.write(sp.wrapping_add(1), 0x15);
-        let mut st = self.cpu.get_state();
-        st.sp = sp;
-        st.pc = 0x0D6E;
-        self.cpu.set_state(&st);
     }
 
     /// Step until `cycles` T-states have been consumed, serving the ULA's
@@ -132,23 +72,6 @@ impl SpectrumMachine {
     pub fn run_budget(&mut self, cycles: u64) {
         let start = self.cpu.cycles();
         while self.cpu.cycles().wrapping_sub(start) < cycles {
-            // The boot ROM flow's K-prompt step: from K_PROMPT_FRAME on, the
-            // first clean spin boundary (PC 0x15E1, stack top = ED_LOOP's
-            // return 0x0F3B) runs it — see enter_editor_k_prompt. It skips
-            // once a key has been seen: the real machine runs the editor's
-            // entry transition (CLS_LOWER) on the first key, exactly once,
-            // through the ROM's own key path — a second transition after a
-            // key leaves the editor in a state where RUN's report never
-            // prints (observed pre-fix: the early-key run printed HELLO but
-            // no `0 OK, 10:1`).
-            if !self.k_prompt_done
-                && self.frames_run >= K_PROMPT_FRAME
-                && self.cpu.pc() == K_PROMPT_STACK_PC
-                && !self.bus.saw_key()
-            {
-                self.enter_editor_k_prompt();
-                self.k_prompt_done = true;
-            }
             if self.cpu.int_enabled() && self.bus.take_irq().is_some() {
                 self.cpu.request_irq(0x38);
                 self.cpu.service_irq(&mut self.bus);
@@ -160,11 +83,9 @@ impl SpectrumMachine {
         }
     }
 
-    /// One video frame: 69888 T-states (GOAL "Facts about the target"). The
-    /// K-prompt step paces itself off the frame count inside [`run_budget`].
+    /// One video frame: 69888 T-states (GOAL "Facts about the target").
     pub fn frame(&mut self) {
         self.run_budget(SP_FRAME_TSTATES);
-        self.frames_run += 1;
     }
 }
 
