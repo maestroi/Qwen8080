@@ -1,3 +1,3 @@
-check: cargo build -q -p i8080-cli --release && k=$(mktemp) && printf '200 P press\n201 P release\n' >"$k" && ./target/release/i8080 spectrum --headless --frames 600 --keys "$k" --screenshot /tmp/opencode/sp-k.png && python3 checks/text.py /tmp/opencode/sp-k.png | grep -o 'PRINT' | wc -l | grep -qx 1
-output: CHECK-RC=0 — the keys-file run types P at the BASIC prompt and the screen shows the keyword PRINT exactly once (bottom line `PRINT L`)
-state: item's check repaired by indented continuation (LAST wins) — the original 260 release is a 60-frame hold → 5 PRINTs (ROM auto-repeat); can-fail probes: wrong key Q → 0 PRINTs, 60-frame hold → 5 PRINTs; ./verify.sh → verify: OK; committed d4a8fc8
+./checks/sp02.sh -> sp02: PASS (rc 0; run 3 asserts the LIST echo `10 PRINT  "HELLO"`, run 4 the left-arrow `14`/`23`)
+can-fail probes: SP02_LIST_KEYS with `l` for `k` -> sp02: FAIL: LIST did not echo the stored line (rc 1); SP02_ARROW_KEYS with CAPS+6 -> FAIL no '14' (rc 1)
+./verify.sh -> verify: OK (rc 0); commit eec3a47
