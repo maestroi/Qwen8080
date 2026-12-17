@@ -16,9 +16,7 @@ use i8080_cli::spectrum::{render_frame, SpectrumMachine, SP48_ROM};
 /// checks/text.py reads screenshots with); the first match, else SPACE.
 fn cell_code(m: &SpectrumMachine, cx: u16, cy: u16) -> u8 {
     // GOAL's interleaved layout: three 64-row blocks, rows in 8-row groups.
-    let addr = |y: u16| {
-        0x4000u16 | ((y & 0xC0) << 5) | ((y & 0x07) << 8) | ((y & 0x38) << 2) | cx
-    };
+    let addr = |y: u16| 0x4000u16 | ((y & 0xC0) << 5) | ((y & 0x07) << 8) | ((y & 0x38) << 2) | cx;
     for code in 0x20..0x80u8 {
         let base = 0x3D00 + usize::from(code - 0x20) * 8;
         if (0..8u16).all(|y| SP48_ROM[base + usize::from(y)] == m.bus.peek(addr(cy * 8 + y))) {
@@ -39,9 +37,7 @@ fn k_prompt_runs_at_boot_no_keys() {
     let mut k_cells = Vec::new();
     for cy in 0..24u16 {
         for cx in 0..32u16 {
-            if m.bus.peek(0x5800 + 32 * cy + cx) & 0x80 != 0
-                && cell_code(&m, cx, cy) == b'K'
-            {
+            if m.bus.peek(0x5800 + 32 * cy + cx) & 0x80 != 0 && cell_code(&m, cx, cy) == b'K' {
                 k_cells.push((cx, cy));
             }
         }
@@ -60,5 +56,9 @@ fn k_prompt_runs_at_boot_no_keys() {
     // The spin blocker is consumed: TV-FLAG bit 5 clear (the ROM's own
     // CLS_LOWER ran), so the WAIT_KEY spin no longer skips SET 3.
     let c = m.bus.peek(0x5C3C);
-    assert_eq!(c & 0x20, 0x00, "5C3C {c:#04x}: bit 5 (spin blocker) still set");
+    assert_eq!(
+        c & 0x20,
+        0x00,
+        "5C3C {c:#04x}: bit 5 (spin blocker) still set"
+    );
 }
