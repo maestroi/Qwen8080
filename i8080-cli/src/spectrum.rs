@@ -100,9 +100,12 @@ fn screen_addr(x: u16, y: u16) -> u16 {
 /// layout: the display file holds one pre-rendered glyph row per pixel row /
 /// byte column — the ROM's printer writes the charset bytes it fetches
 /// straight there — so a display byte's bits are the scanline's pixels;
-/// attributes at 0x5800: paper = bits 3-5, ink = bits 0-2, bright = bit 6;
-/// the flash bit is M6a's) inside the border colour.
-pub fn render_frame(bus: &SpectrumBus) -> Vec<u8> {
+/// attributes at 0x5800: paper = bits 3-5, ink = bits 0-2, bright = bit 6,
+/// flash = bit 7) inside the border colour. A flashing cell (attr bit 7)
+/// swaps ink and paper every 16 frames — the tty redraw's semantics
+/// (`redraw` below), so the headless picture flashes the ROM's own K cursor.
+pub fn render_frame(bus: &SpectrumBus, frame: u64) -> Vec<u8> {
+    let flash = (frame / 16) % 2 == 1;
     let mut out = vec![0u8; (FRAME_W * FRAME_H * 3) as usize];
     let brd = PALETTE[bus.border() as usize];
     let brd3 = [brd.0, brd.1, brd.2];
@@ -113,8 +116,12 @@ pub fn render_frame(bus: &SpectrumBus) -> Vec<u8> {
         for cx in 0..32u16 {
             let attr = bus.peek(0x5800 + 32 * cy + cx);
             let bright = attr & 0x40 != 0;
-            let paper = if bright { PALETTE_BRIGHT } else { PALETTE }[usize::from((attr >> 3) & 7)];
-            let ink = if bright { PALETTE_BRIGHT } else { PALETTE }[usize::from(attr & 7)];
+            let mut paper =
+                if bright { PALETTE_BRIGHT } else { PALETTE }[usize::from((attr >> 3) & 7)];
+            let mut ink = if bright { PALETTE_BRIGHT } else { PALETTE }[usize::from(attr & 7)];
+            if attr & 0x80 != 0 && flash {
+                std::mem::swap(&mut ink, &mut paper);
+            }
             for row in 0..8u16 {
                 let y = cy * 8 + row;
                 // This scanline's pre-rendered glyph row: its bits are the
@@ -324,7 +331,7 @@ pub fn run_headless(
         }
         machine.frame();
     }
-    let pixels = render_frame(&machine.bus);
+    let pixels = render_frame(&machine.bus, frames);
     png_rgb(screenshot, FRAME_W, FRAME_H, &pixels)
         .map_err(|e| format!("{}: cannot write: {e}", screenshot.display()))
 }

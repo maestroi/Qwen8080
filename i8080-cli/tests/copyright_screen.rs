@@ -38,7 +38,7 @@ fn boot_shows_the_copyright_line() {
     for _ in 0..100 {
         machine.frame();
     }
-    let pixels = i8080_cli::spectrum::render_frame(&machine.bus);
+    let pixels = i8080_cli::spectrum::render_frame(&machine.bus, 100);
     let w = 352usize;
     let border = 48usize;
 
