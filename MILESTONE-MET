@@ -1,3 +1,0 @@
-done-gate regression 0b30976: the one red check (the pre-T4 play probe `wait 10s A>` after `*BYE`) contradicts GOAL outcome 2 as restored in 552d9cb and is retired in CHECKS.md superseded by the new basic-exit-play check, per the item's own remedy.
-`printf 'wait 30s >\ntype "*BYE\\n"\nwait 10s play-exit-0\ntype "echo BYEPLAY\\n"\nwait 10s BYEPLAY\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 -- ./target/release/i8080 basic` → `play: 6 steps passed`, rc 0.
-Seen failing on deliberately wrong (pre-T4) input → `play: step 3 (wait 10s play-exit-0) failed: not on screen after 10s`, rc 1; `./verify.sh` → `verify: OK`.
