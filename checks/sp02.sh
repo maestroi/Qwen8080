@@ -9,9 +9,19 @@
 # DELETE did not work the line would be stored as 100 and the report would
 # read `0 OK, 100:1`, so the same verdict pins the convention. SYMBOL SHIFT+P
 # for `"` is exercised by both runs (the symbol-as-combo convention).
-# Probe hook (lib.sh Z_FIXTURES precedent): SP02_KEYS points the main run at
-# a deliberately wrong keys file (a wrong key) to prove the gate can fail.
-# Evidence: .git/openloop-evidence/sp02.txt (+ sp02.png, sp02-conv.png).
+# Runs 3-4 (2026-12-17, QA reopen): LIST and the arrow keys. LIST is typed
+# the way this ROM takes it — the K key in K mode (the ROM's own K-mode
+# expansion: k -> LIST, l -> LET; probed out of the committed ROM) — and run
+# 3 asserts the echoed line `10 PRINT "HELLO"` appears after RUN (the edit
+# line is cleared by ENTER, so a read of the line is the echo). Run 4 types
+# `123`, moves the cursor left twice (CAPS SHIFT+5, the left arrow per GOAL)
+# and types `4`: the line reads `14K23` (the K prompt sits at the cursor),
+# so `14` and `23` both appear; the right arrow (CAPS SHIFT+6) would leave
+# `1234` and no `14`. Probe hooks (lib.sh Z_FIXTURES precedent): SP02_KEYS /
+# SP02_LIST_KEYS / SP02_ARROW_KEYS point a run at a deliberately wrong keys
+# file to prove the gate can fail.
+# Evidence: .git/openloop-evidence/sp02.txt (+ sp02.png, sp02-conv.png,
+# sp02-list.png, sp02-arrows.png).
 set -u
 . "$(dirname "$0")/lib.sh"
 MILE=sp02
@@ -19,6 +29,8 @@ log=$(evidence_file sp02.txt)
 : >"$log"
 SHOT=$EVIDENCE/sp02.png
 SHOT2=$EVIDENCE/sp02-conv.png
+SHOT3=$EVIDENCE/sp02-list.png
+SHOT4=$EVIDENCE/sp02-arrows.png
 mkdir -p "$FIXTURES/sp02"
 
 bin=$(ensure_release) || fail "release build failed (see $log)"
@@ -98,5 +110,49 @@ printf 'conv text:\n%s\n' "$text" >>"$log"
 printf '%s\n' "$text" | grep -q 'HELLO' || fail "conventions: the screen text has no HELLO"
 printf '%s\n' "$text" | grep -q '0 OK, 10:1' \
 	|| fail "conventions: no '0 OK, 10:1' (held key or DELETE broke the line)"
+
+# Run 3: LIST — the K key in K mode (this ROM's K-mode expansion: k -> LIST),
+# ENTER; the echoed program line must appear (the edit line was cleared by
+# the first ENTER, so a read of it is the echo).
+keys_list=$FIXTURES/sp02/keys-list.txt
+cp "$keys_main" "$keys_list"
+{
+	printf '470 k press\n480 k release\n'   # K in K mode -> LIST
+	printf '490 enter press\n500 enter release\n'
+} >>"$keys_list"
+keys=${SP02_LIST_KEYS:-$keys_list}   # probe hook: a wrong key for LIST
+out=$("$bin" spectrum --headless --frames 700 --keys "$keys" --screenshot "$SHOT3" 2>&1)
+rc=$?
+printf 'list run: rc=%s keys=%s %s\n' "$rc" "$keys" "$out" >>"$log"
+[ $rc -eq 0 ] || fail "list run exited $rc: $out"
+text=$(python3 "$REPO_DIR/checks/text.py" "$SHOT3" 2>>"$log") \
+	|| fail "text.py could not read the list screen"
+printf 'list text:\n%s\n' "$text" >>"$log"
+printf '%s\n' "$text" | grep -Eq '10 PRINT +"HELLO"' \
+	|| fail "LIST did not echo the stored line '10 PRINT \"HELLO\"'"
+
+# Run 4: the arrow keys — CAPS SHIFT+5/6/7/8 per GOAL. `123`, left twice
+# (CAPS SHIFT+5), `4`: the cursor sits between the 1 and the 4's neighbours,
+# so the line reads 14<cursor>23; the right arrow (CAPS SHIFT+6) would leave
+# `1234` with no `14`.
+keys_arrow=$FIXTURES/sp02/keys-arrows.txt
+{
+	printf '150 1 press\n160 1 release\n'
+	printf '170 2 press\n180 2 release\n'
+	printf '190 3 press\n200 3 release\n'
+	printf '210 caps+5 press\n220 caps+5 release\n'   # left arrow
+	printf '230 caps+5 press\n240 caps+5 release\n'   # left arrow
+	printf '250 4 press\n260 4 release\n'
+} >"$keys_arrow"
+keys=${SP02_ARROW_KEYS:-$keys_arrow}   # probe hook: the right arrow
+out=$("$bin" spectrum --headless --frames 400 --keys "$keys" --screenshot "$SHOT4" 2>&1)
+rc=$?
+printf 'arrow run: rc=%s keys=%s %s\n' "$rc" "$keys" "$out" >>"$log"
+[ $rc -eq 0 ] || fail "arrow run exited $rc: $out"
+text=$(python3 "$REPO_DIR/checks/text.py" "$SHOT4" 2>>"$log") \
+	|| fail "text.py could not read the arrows screen"
+printf 'arrow text:\n%s\n' "$text" >>"$log"
+printf '%s\n' "$text" | grep -q '14' || fail "the left arrow did not move the cursor (no '14')"
+printf '%s\n' "$text" | grep -q '23' || fail "the left arrow did not move the cursor (no '23')"
 
 pass
