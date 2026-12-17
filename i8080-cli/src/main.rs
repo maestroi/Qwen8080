@@ -99,6 +99,7 @@ fn main() -> ExitCode {
         }
         ["asm", rest @ ..] => run_asm(rest),
         ["play", rest @ ..] => run_play(rest),
+        ["spectrum", rest @ ..] => run_spectrum(rest),
         // `games`: the full-screen game list — the bare `i8080` entry point
         // before the bare path became CP/M-at-once.
         ["games"] => {
@@ -140,6 +141,9 @@ fn usage_text() -> String {
     s.push_str(
         "             run N frames with scripted key events and write the picture, no terminal\n",
     );
+    s.push_str("  spectrum [--headless --frames N --screenshot out.png] [--keys keys.txt]\n");
+    s.push_str("             switch on the ZX Spectrum 48K (the embedded ROM): headless runs N\n");
+    s.push_str("             frames and write the 352x288 picture (256x192 screen + border)\n");
     // A person who reads --help first must learn what the bare command does
     // (CP/M at once) and that the games are one command away (`games`).
     s.push_str("\nno arguments [--cpu 8080|z80]: boot CP/M at once (cpm.img in the current directory, created on first run);\n");
@@ -1014,6 +1018,85 @@ fn run_play_headless(
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("i8080: play: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `i8080 spectrum` (M1 — the machine switches on): the ZX Spectrum 48K on
+/// the embedded ROM. Headless only for now: `--headless --frames N
+/// --screenshot out.png [--keys keys.txt]` (the interactive terminal front
+/// end and tape/snapshot files are later milestones). Everything that is
+/// not "the headless run it knows" is a one-line error and exit 1.
+fn run_spectrum(args: &[&str]) -> ExitCode {
+    let mut headless = false;
+    let mut frames: Option<u64> = None;
+    let mut screenshot: Option<&str> = None;
+    let mut keys: Option<&str> = None;
+    let mut positional: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "--headless" => {
+                headless = true;
+                i += 1;
+            }
+            "--frames" | "--screenshot" | "--keys" => {
+                let flag = args[i];
+                if i + 1 >= args.len() {
+                    eprintln!("i8080: spectrum: {flag} needs a value (see i8080 --help)");
+                    return ExitCode::FAILURE;
+                }
+                match flag {
+                    "--frames" => match args[i + 1].parse::<u64>() {
+                        Ok(n) => frames = Some(n),
+                        Err(_) => {
+                            eprintln!(
+                                "i8080: spectrum: --frames needs a number, got '{}'",
+                                args[i + 1]
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                    },
+                    "--screenshot" => screenshot = Some(args[i + 1]),
+                    _ => keys = Some(args[i + 1]),
+                }
+                i += 2;
+            }
+            other => {
+                positional.push(other);
+                i += 1;
+            }
+        }
+    }
+    if !positional.is_empty() {
+        eprintln!(
+            "i8080: spectrum: {}: tape and snapshot files come later (see i8080 --help)",
+            positional[0]
+        );
+        return ExitCode::FAILURE;
+    }
+    if !headless {
+        eprintln!(
+            "i8080: spectrum: the terminal session comes later — for now --headless --frames N --screenshot out.png (see i8080 --help)"
+        );
+        return ExitCode::FAILURE;
+    }
+    let (Some(frames), Some(screenshot)) = (frames, screenshot) else {
+        eprintln!(
+            "i8080: spectrum: --headless needs --frames N and --screenshot out.png (see i8080 --help)"
+        );
+        return ExitCode::FAILURE;
+    };
+    match i8080_cli::spectrum::run_headless(
+        i8080_cli::spectrum::SP48_ROM,
+        frames,
+        std::path::Path::new(screenshot),
+        keys.map(std::path::Path::new),
+    ) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("i8080: spectrum: {why}");
             ExitCode::FAILURE
         }
     }

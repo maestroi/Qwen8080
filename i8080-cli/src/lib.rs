@@ -20,6 +20,7 @@ pub mod boot;
 pub mod disk;
 pub mod graphics;
 pub mod mkdisk;
+pub mod spectrum;
 
 /// Braille grid: 224x256 pixels in 2x4-dot cells = 112 columns x 64 rows
 /// (GOAL.md "Display in a terminal").
@@ -323,7 +324,7 @@ pub fn png_grayscale(w: u32, h: u32, pixels: &[u8]) -> Vec<u8> {
 }
 
 /// One PNG chunk: length, type, data, CRC32 over type+data.
-fn png_chunk(typ: &[u8; 4], data: &[u8]) -> Vec<u8> {
+pub(crate) fn png_chunk(typ: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(12 + data.len());
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     out.extend_from_slice(typ);
@@ -365,7 +366,7 @@ fn adler32(data: &[u8]) -> u32 {
 }
 
 /// A zlib stream carrying `raw` as stored (uncompressed) deflate blocks.
-fn zlib_stored(raw: &[u8]) -> Vec<u8> {
+pub(crate) fn zlib_stored(raw: &[u8]) -> Vec<u8> {
     let mut out = vec![0x78, 0x01]; // CMF/FLG: deflate, 32K window, check ok
     let blocks: Vec<&[u8]> = raw.chunks(0xFFFF).collect();
     if blocks.is_empty() {
