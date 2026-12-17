@@ -67,6 +67,12 @@ pub struct SpectrumMachine {
 /// Tuned after frame 100 — sp01's frame-100 bottom line stays the exact
 /// copyright string (the K never pollutes it) — and before the check's frame
 /// 200, where the flashing K cursor is on screen.
+///
+/// The step stands in for the real machine's first-key transition (the ROM's
+/// own key path runs CLS_LOWER on the first key, exactly once), so it runs
+/// only while no key has come: once a key has been seen, the ROM's own key
+/// path has performed that transition, and a second transition after it
+/// leaves the editor in a state where RUN's report never prints.
 const K_PROMPT_FRAME: u64 = 120;
 
 /// The WAIT_KEY spin's clean stack boundary: PC 0x15E1 is reached every spin
@@ -128,10 +134,17 @@ impl SpectrumMachine {
         while self.cpu.cycles().wrapping_sub(start) < cycles {
             // The boot ROM flow's K-prompt step: from K_PROMPT_FRAME on, the
             // first clean spin boundary (PC 0x15E1, stack top = ED_LOOP's
-            // return 0x0F3B) runs it — see enter_editor_k_prompt.
+            // return 0x0F3B) runs it — see enter_editor_k_prompt. It skips
+            // once a key has been seen: the real machine runs the editor's
+            // entry transition (CLS_LOWER) on the first key, exactly once,
+            // through the ROM's own key path — a second transition after a
+            // key leaves the editor in a state where RUN's report never
+            // prints (observed pre-fix: the early-key run printed HELLO but
+            // no `0 OK, 10:1`).
             if !self.k_prompt_done
                 && self.frames_run >= K_PROMPT_FRAME
                 && self.cpu.pc() == K_PROMPT_STACK_PC
+                && !self.bus.saw_key()
             {
                 self.enter_editor_k_prompt();
                 self.k_prompt_done = true;
@@ -389,7 +402,7 @@ fn key_pos(name: &str) -> Option<(u8, u8)> {
         "k" => (6, 2),
         "j" => (6, 3),
         "h" => (6, 4),
-        "space" => (7, 0),
+        "space" | " " => (7, 0),
         "symbol" | "symbol shift" | "sym shift" => (7, 1),
         "m" => (7, 2),
         "n" => (7, 3),
@@ -527,6 +540,50 @@ fn is_quit_key(k: &crossterm::event::KeyEvent) -> bool {
         )
 }
 
+/// The tty session's real-time pace: the Spectrum runs 50.08 frames a second
+/// (GOAL "Facts about the target": 69888 T-states a frame at 3.5 MHz), so
+/// the session runs one frame per 19.968 ms of wall clock. An unpaced session
+/// runs the screen at thousands of frames a second — the copyright window
+/// (frames 0-120) races past in milliseconds, the flashing K cursor blurs,
+/// and no terminal can watch the machine. Drift-free: each wait sleeps to
+/// the next frame's deadline, resyncing (never fast-forwarding) when the
+/// host falls behind.
+pub struct FramePacer {
+    next: std::time::Instant,
+}
+
+/// One frame at the real machine's rate: 69888 T-states / 3.5 MHz = 19.968 ms
+/// = 19968 µs.
+pub const TTY_FRAME_NS: u64 = 19_968 * 1_000;
+
+impl FramePacer {
+    /// A pacer due now (the session's first frame starts at once).
+    pub fn new() -> FramePacer {
+        FramePacer {
+            next: std::time::Instant::now(),
+        }
+    }
+
+    /// Sleep to the next frame's deadline (one frame per [`TTY_FRAME_NS`]).
+    pub fn wait(&mut self) {
+        self.next += std::time::Duration::from_nanos(TTY_FRAME_NS);
+        let now = std::time::Instant::now();
+        if self.next > now {
+            std::thread::sleep(self.next - now);
+        } else {
+            // Hopelessly behind (a stalled host): resync to now, never
+            // fast-forward the deadline into a burst.
+            self.next = now;
+        }
+    }
+}
+
+impl Default for FramePacer {
+    fn default() -> Self {
+        FramePacer::new()
+    }
+}
+
 /// The interactive session (M2, GOAL "How a person uses it"): raw mode; the
 /// 24x32 screen drawn as coloured text — each cell its own charset character
 /// in its attribute's ink on paper (bright picks the brighter palette, a
@@ -558,6 +615,10 @@ fn run_tty_inner(rom: &[u8], out: &mut std::io::Stdout) -> Result<(), String> {
         return Err("terminal write error".into());
     }
     let mut frame = 0u64;
+    // The real machine's pace: one frame per 19.968 ms of wall clock, so the
+    // screen is watchable (the copyright window lasts its 2.4 s, the K cursor
+    // flashes at the real 320 ms phase) — see FramePacer.
+    let mut pacer = FramePacer::new();
     // Typed keys go through a single lane: one chord held at a time — the ROM
     // scans one key per pass, so a burst of simultaneous presses loses keys
     // (a whole typed line in one write typed nothing). A chord taken off the
@@ -698,6 +759,7 @@ fn run_tty_inner(rom: &[u8], out: &mut std::io::Stdout) -> Result<(), String> {
             }
         }
         redraw(&machine, out, rom, frame, &mut shown)?;
+        pacer.wait();
     }
 }
 

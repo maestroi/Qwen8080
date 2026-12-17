@@ -2593,6 +2593,10 @@ pub struct SpectrumBus {
     /// Pressed keys per half-row, bit 0 first (row 0 = A8: SHIFT Z X C V;
     /// row 7 = A15: SPACE SYM-SHIFT M N B — GOAL's keyboard map).
     keys: [u8; 8],
+    /// A key has been pressed since power-on — the Spectrum's first-key
+    /// state (the ROM's key path runs the editor's entry transition on the
+    /// first key, exactly once).
+    saw_key: bool,
     ear: bool,
     /// CPU cycles seen so far, fed by the runner via `note_cycles`.
     seen: u64,
@@ -2609,6 +2613,7 @@ impl SpectrumBus {
             ram: [0; 0xC000],
             border: 0,
             keys: [0; 8],
+            saw_key: false,
             ear: true,
             seen: 0,
             irq_pending: None,
@@ -2624,9 +2629,16 @@ impl SpectrumBus {
         let (row, bit) = (usize::from(row & 7), usize::from(bit & 7));
         if pressed {
             self.keys[row] |= 1 << bit;
+            self.saw_key = true;
         } else {
             self.keys[row] &= !(1 << bit);
         }
+    }
+
+    /// A key has been pressed since power-on (the ROM's key path runs the
+    /// editor's entry transition on the first key, exactly once).
+    pub fn saw_key(&self) -> bool {
+        self.saw_key
     }
 
     /// The EAR tape input (bit 6 of IN 0xFE): M3a feeds it from the tape.
