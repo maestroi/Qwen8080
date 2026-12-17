@@ -4,7 +4,7 @@
 # verdict out of the pixels with the ROM's own charset (checks/text.py —
 # ground truth, never this program's output): the screen text contains
 # `HELLO` and the report `0 OK, 10:1`. Run 2 is the conventions battery:
-# one key held across 40 frames (a typed key registers once, GOAL
+# one key held across 3 frames (a typed key registers once, GOAL
 # Conventions) and CAPS SHIFT+0 = DELETE erasing the mis-typed `0` — if
 # DELETE did not work the line would be stored as 100 and the report would
 # read `0 OK, 100:1`, so the same verdict pins the convention. SYMBOL SHIFT+P
@@ -25,6 +25,9 @@ bin=$(ensure_release) || fail "release build failed (see $log)"
 
 # The keys: `10 PRINT "HELLO"` ENTER RUN ENTER, frame-numbered press/release
 # pairs (M2a's format); generous spacing, frames tuned per the standing ruling.
+# Repair 2026-12-17 (LAST wins): the ROM stores typed letters as typed, so
+# `HELLO` is typed with CAPS SHIFT chords (GOAL Conventions: shift is CAPS
+# SHIFT) — plain letters store lowercase `hello` and the verdict never holds.
 keys_main=$FIXTURES/sp02/keys-main.txt
 keys_conv=$FIXTURES/sp02/keys-conv.txt
 : >"$keys_main"
@@ -34,31 +37,36 @@ keys_conv=$FIXTURES/sp02/keys-conv.txt
 	printf '190 p press\n200 p release\n'          # P in K mode -> PRINT
 	printf '210 space press\n220 space release\n'
 	printf '230 symbol press\n240 p press\n250 p release\n260 symbol release\n'  # "
-	printf '270 h press\n280 h release\n'
-	printf '290 e press\n300 e release\n'
-	printf '310 l press\n320 l release\n'
-	printf '330 l press\n340 l release\n'
-	printf '350 o press\n360 o release\n'
+	printf '270 caps+h press\n280 caps+h release\n'
+	printf '290 caps+e press\n300 caps+e release\n'
+	printf '310 caps+l press\n320 caps+l release\n'
+	printf '330 caps+l press\n340 caps+l release\n'
+	printf '350 caps+o press\n360 caps+o release\n'
 	printf '370 symbol press\n380 p press\n390 p release\n400 symbol release\n'  # "
 	printf '410 enter press\n420 enter release\n' # store line 10
 	printf '430 r press\n440 r release\n'         # R in K mode -> RUN
 	printf '450 enter press\n460 enter release\n' # run
 } >>"$keys_main"
-# Run 2: hold `1` for 40 frames (registers once), type `0`, DELETE it
+# Run 2: hold `1` across 3 frames (registers once), type `0`, DELETE it
 # (CAPS SHIFT+0), re-type `0`, then the same program.
+# Repair 2026-12-17 (LAST wins): a 40-frame hold is wrong — the ROM's own
+# auto-repeat re-types `1` three times in 40 frames (M2a's 60-frame probe:
+# five PRINTs), so the line stored is 1110 and the report reads 110:1/100:1;
+# GOAL's wording is "held just long enough for the ROM to see it once" — a
+# 3-frame hold registers once and stays below the first auto-repeat.
 {
-	printf '150 1 press\n190 1 release\n'          # held 40 frames
+	printf '150 1 press\n153 1 release\n'          # held 3 frames
 	printf '200 0 press\n210 0 release\n'
 	printf '220 caps press\n225 0 press\n230 0 release\n235 caps release\n' # DELETE
 	printf '240 0 press\n250 0 release\n'
 	printf '260 p press\n270 p release\n'
 	printf '280 space press\n290 space release\n'
 	printf '300 symbol press\n310 p press\n320 p release\n330 symbol release\n'
-	printf '340 h press\n350 h release\n'
-	printf '360 e press\n370 e release\n'
-	printf '380 l press\n390 l release\n'
-	printf '400 l press\n410 l release\n'
-	printf '420 o press\n430 o release\n'
+	printf '340 caps+h press\n350 caps+h release\n'
+	printf '360 caps+e press\n370 caps+e release\n'
+	printf '380 caps+l press\n390 caps+l release\n'
+	printf '400 caps+l press\n410 caps+l release\n'
+	printf '420 caps+o press\n430 caps+o release\n'
 	printf '440 symbol press\n450 p press\n460 p release\n470 symbol release\n'
 	printf '480 enter press\n490 enter release\n'
 	printf '500 r press\n510 r release\n'
