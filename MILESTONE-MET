@@ -1,3 +1,3 @@
-check: ls checks/sp01.sh checks/sp02.sh checks/sp03.sh checks/sp04.sh checks/sp05.sh checks/sp06.sh checks/sp07.sh | wc -l | grep -qx 7 && ./checks/sp01.sh | grep -q ': PASS'
-output: rc 0 — all seven scripts exist; ./checks/sp01.sh prints "sp01: PASS" rc 0
-state: sp02–sp07 each print "sp02: FAIL …" … "sp07: FAIL …" rc 1 (their milestones open — the measurement); ./verify.sh -> verify: OK
+check: cargo build -q -p i8080-cli --release && k=$(mktemp) && printf '200 P press\n201 P release\n' >"$k" && ./target/release/i8080 spectrum --headless --frames 600 --keys "$k" --screenshot /tmp/opencode/sp-k.png && python3 checks/text.py /tmp/opencode/sp-k.png | grep -o 'PRINT' | wc -l | grep -qx 1
+output: CHECK-RC=0 — the keys-file run types P at the BASIC prompt and the screen shows the keyword PRINT exactly once (bottom line `PRINT L`)
+state: item's check repaired by indented continuation (LAST wins) — the original 260 release is a 60-frame hold → 5 PRINTs (ROM auto-repeat); can-fail probes: wrong key Q → 0 PRINTs, 60-frame hold → 5 PRINTs; ./verify.sh → verify: OK; committed d4a8fc8
