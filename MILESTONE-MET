@@ -1,1 +1,6 @@
-K found in sp-k1 text; diff=64 (>0, flashing); no-key frame-200 bottom line = "© 1982 Sinclair Research Ltd"; sp01: PASS; sp02: PASS; CHECK-RC=0
+M3a-1 check: cargo build -q -p i8080-cli --release && cargo test -q -p i8080-cli --test tape_tap && sh checks/sp01.sh && sh checks/sp02.sh
+real output (commit 7c20ab2):
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+sp01: PASS
+sp02: PASS
+(./verify.sh on the same tree: verify: OK)
