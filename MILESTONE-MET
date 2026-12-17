@@ -1,4 +1,4 @@
-M1b — the copyright screen appears
-Command (PLAN.md's M1b check, verbatim):
-  cargo build -q -p i8080-cli --release && ./target/release/i8080 spectrum --headless --frames 100 --screenshot /tmp/opencode/sp-boot.png && python3 checks/text.py /tmp/opencode/sp-boot.png | grep -q '© 1982 Sinclair Research Ltd'
-Real output: `CHECK rc=0` (the check's own grep exit status echoed); text.py reads the bottom line back as `© 1982 Sinclair Research Ltd` (cat -A: `M-BM-) 1982 Sinclair Research Ltd`, UTF-8 ©). ./verify.sh → `verify: OK` on the same tree.
+M1 — the machine switches on, complete
+Command: ./checks/sp01.sh
+Real output: sp01: PASS (rc 0); .git/openloop-evidence/sp01.txt: rom sha256 d55daa43…cb42 pinned, boot rc=0, png 352x288, border corners (2,2)/(349,2)/(2,285)/(349,285) = 215 215 215 (colour 7, the ROM OUT at 0x11CC), screen paper 215 215 215, bottom line © 1982 Sinclair Research Ltd via the ROM charset.
+Can-fail probe: corrupted ROM byte → sp01: FAIL: roms/48.rom hash … rc 1; restored, re-run PASS. ./verify.sh → verify: OK
