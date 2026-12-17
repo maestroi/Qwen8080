@@ -13,3 +13,4 @@
 - https://www.usebox.net/jjm/castaway/castaway.zip `castaway.zip`: Castaway, a 48K game by Juan J. Martinez, MIT (its README.txt): `castaway/castawy.tap`, controls O/P/Q/SPACE/H.
 - https://www.usebox.net/jjm/castaway/loading.png `loading.png`: Castaway's loading screen (reference picture).
 - https://www.usebox.net/jjm/castaway/screenshot.png `screenshot.png`: Castaway in play (reference picture).
+- https://skoolkid.github.io/rom/asm/11B7.html: 48K ROM start-up (RAM_SET 1219): prints the copyright line (1299) then sets TV-FLAG bit 5 (129C, lower screen to be cleared), so EDITOR's first WAIT-KEY (0F38, 15D4) draws no cursor; the first key clears the line (KEY-INPUT 10C1, https://skoolkid.github.io/rom/asm/10A8.html).
