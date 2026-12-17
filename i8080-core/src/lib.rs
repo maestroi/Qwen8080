@@ -26,6 +26,20 @@ pub trait Bus {
     fn out_port(&mut self, port: u8, v: u8) {
         let _ = (port, v);
     }
+    /// I/O port read with the full 16-bit port address (the Z80's
+    /// `IN A,(n)` / `IN r,(C)` put A (or B) on A8-A15 and n (or C) on A0-A7;
+    /// the Spectrum keyboard half-row select lives there — 48K reference:
+    /// "a zero on one of these lines selects a particular half-row"). The
+    /// default truncates to the low byte, which is all the 8080's `IN p` and
+    /// every existing bus (CP/M BIOS, Space Invaders) ever uses.
+    fn in_port16(&mut self, port: u16) -> u8 {
+        self.in_port(port as u8)
+    }
+    /// I/O port write with the full 16-bit port address (same reasoning as
+    /// [`Bus::in_port16`]; the default truncates).
+    fn out_port16(&mut self, port: u16, v: u8) {
+        self.out_port(port as u8, v);
+    }
 }
 
 /// Which CPU the core executes: the 8080 itself, or the Z80 (the Z80 plan's
@@ -929,7 +943,7 @@ impl Cpu {
                         // IN r,(C) (70 = IN 0,(C): the byte is discarded):
                         // S/Z/P from the input byte, H = 0, N = 0 (M7), C untouched.
                         self.pc = self.pc.wrapping_add(1);
-                        let v = bus.in_port(self.get_rp(0) as u8);
+                        let v = bus.in_port16(self.get_rp(0));
                         if sub != 0x70 {
                             self.set_r(bus, (sub >> 3) & 7, v);
                         }
@@ -1129,7 +1143,7 @@ impl Cpu {
                         let mut passes = 1u32;
                         loop {
                             let bc = self.get_rp(0);
-                            let tmp = bus.in_port(bc as u8);
+                            let tmp = bus.in_port16(bc);
                             bus.write(self.hl(), tmp);
                             self.set_rp(2, self.hl().wrapping_add(step));
                             let b_new = self.b.wrapping_sub(1);
@@ -1167,7 +1181,7 @@ impl Cpu {
                             self.b = b_new;
                             let tmp = bus.read(self.hl());
                             let bc = ((b_new as u16) << 8) | self.c as u16;
-                            bus.out_port(bc as u8, tmp);
+                            bus.out_port16(bc, tmp);
                             self.set_rp(2, self.hl().wrapping_add(step));
                             let tmp2 = u16::from(tmp) + u16::from(self.l);
                             self.block_io_flags(b_new, tmp2, tmp);
@@ -1582,7 +1596,11 @@ impl Cpu {
                 10
             }
             0x02 | 0x12 => {
-                // STAX rp (BC/DE): (rp) <- A
+                // STAX rp (BC/DE): (rp) <- A. The core's Z80 path falls
+                // through unknown opcodes to the 8080 decode, and the
+                // guest's own code relies on it: BBC BASIC's line editor
+                // stores the typed characters with 0x12 (LD (DE),A) at
+                // 0x0EFD (basic_m2) — a Z80-only no-op here broke it.
                 let rp = (op >> 4) & 3;
                 let addr = self.get_rp(rp);
                 bus.write(addr, self.a);
@@ -2087,18 +2105,33 @@ impl Cpu {
             }
             // ---- I/O ----
             0xDB => {
-                // IN p: A <- port p. The Space Invaders bus answers ports
-                // 1/2/3; the CP/M bus has no ports (open-bus 0xFF).
+                // IN p (8080): A <- port p. IN A,(n) (Z80): the port's high
+                // byte comes from A — "XOR A/IN A,(FE)" reads the AND of all
+                // eight keyboard half-rows (48K reference, Port 0xfe). The
+                // Space Invaders bus answers ports 1/2/3; the CP/M bus has
+                // no ports (open-bus 0xFF).
                 let port = bus.read(self.pc);
                 self.pc = self.pc.wrapping_add(1);
-                self.a = bus.in_port(port);
+                if self.kind == CpuKind::Z80 {
+                    let p16 = ((self.a as u16) << 8) | u16::from(port);
+                    self.a = bus.in_port16(p16);
+                } else {
+                    self.a = bus.in_port16(u16::from(port));
+                }
                 10
             }
             0xD3 => {
-                // OUT p: port <- A. Sounds on the SI machine; ignored by CPM.
+                // OUT p (8080): port <- A. OUT (n),A (Z80): the port's high
+                // byte comes from A (the Spectrum border lands there: any
+                // even port addresses the ULA, bits 0-2 = border colour).
                 let port = bus.read(self.pc);
                 self.pc = self.pc.wrapping_add(1);
-                bus.out_port(port, self.a);
+                if self.kind == CpuKind::Z80 {
+                    let p16 = ((self.a as u16) << 8) | u16::from(port);
+                    bus.out_port16(p16, self.a);
+                } else {
+                    bus.out_port16(u16::from(port), self.a);
+                }
                 10
             }
             // ---- machine control (Intel 8080 manual) ----
@@ -2530,5 +2563,148 @@ impl Bus for SiBus {
             4 => self.shift_reg = (u16::from(v) << 8) | (self.shift_reg >> 8),
             _ => {} // ports 3/5 sounds, port 6 watchdog: accepted, ignored
         }
+    }
+}
+
+/// ZX Spectrum 48K frame: (64+192+56) lines x 224 T-states = 69888 T
+/// (48K reference "48K ZX Spectrum"; GOAL "Facts about the target") — one
+/// maskable interrupt per frame, 50.08 Hz, IM1 (vector 0038h).
+pub const SP_FRAME_TSTATES: u64 = 69_888;
+
+/// ZX Spectrum 48K hardware (GOAL "Facts about the target", 48K reference):
+///
+/// - 16K ROM at 0000-3FFF: readable, writes ignored;
+/// - 48K RAM at 4000-FFFF; the ULA draws the screen from the lowest 6912
+///   bytes at 0x4000 (the renderer applies GOAL's interleaved layout) and
+///   the attributes at 0x5800;
+/// - OUT to any even port: bits 0-2 = border colour (bits 3/4 MIC/EAR are
+///   sound — a GOAL non-goal — and ignored);
+/// - IN from an even port: the keyboard half-row selected by the zero bits
+///   of A8-A15 (the Z80's IN A,(n) takes the high byte from A; IN r,(C)
+///   from B): bits 0-4 = that row's five keys, 0 = pressed; several rows
+///   selected reads the logical AND of them (48K reference, Port 0xfe);
+///   bit 6 = the EAR tape input (no tape: 1), bits 5 and 7 read 1;
+/// - odd ports: the open bus (0xFF);
+/// - one IM1 maskable interrupt per 69888-T-state frame.
+pub struct SpectrumBus {
+    rom: [u8; 0x4000],
+    ram: [u8; 0xC000],
+    border: u8,
+    /// Pressed keys per half-row, bit 0 first (row 0 = A8: SHIFT Z X C V;
+    /// row 7 = A15: SPACE SYM-SHIFT M N B — GOAL's keyboard map).
+    keys: [u8; 8],
+    ear: bool,
+    /// CPU cycles seen so far, fed by the runner via `note_cycles`.
+    seen: u64,
+    irq_pending: Option<u8>,
+}
+
+impl SpectrumBus {
+    /// A machine with `rom` loaded at 0000h (zero-padded up to 16K), RAM
+    /// zeroed, border black, no keys, EAR quiet (reads 1).
+    pub fn new(rom: &[u8]) -> SpectrumBus {
+        assert!(rom.len() <= 0x4000, "ROM image overflows 0000-3FFF");
+        let mut bus = SpectrumBus {
+            rom: [0; 0x4000],
+            ram: [0; 0xC000],
+            border: 0,
+            keys: [0; 8],
+            ear: true,
+            seen: 0,
+            irq_pending: None,
+        };
+        bus.rom[..rom.len()].copy_from_slice(rom);
+        bus
+    }
+
+    /// Press or release one key: `row` 0-7 = half-rows A8-A15, `bit` 0-4 =
+    /// the key's position in the row (GOAL's map). A pressed key stays
+    /// pressed until released (the terminal's auto-repeat holds it down).
+    pub fn set_key(&mut self, row: u8, bit: u8, pressed: bool) {
+        let (row, bit) = (usize::from(row & 7), usize::from(bit & 7));
+        if pressed {
+            self.keys[row] |= 1 << bit;
+        } else {
+            self.keys[row] &= !(1 << bit);
+        }
+    }
+
+    /// The EAR tape input (bit 6 of IN 0xFE): M3a feeds it from the tape.
+    pub fn set_ear(&mut self, on: bool) {
+        self.ear = on;
+    }
+
+    /// Take the pending frame interrupt (the ULA's INTA byte for IM1 —
+    /// the core's `service_irq` jumps to 0038h), if any.
+    pub fn take_irq(&mut self) -> Option<u8> {
+        self.irq_pending.take()
+    }
+
+    /// Feed the CPU's total cycle count; queues the interrupt for the frame
+    /// boundaries crossed since the previous call (one per 69888 T-states).
+    /// The most recent event wins.
+    pub fn note_cycles(&mut self, total: u64) {
+        if total <= self.seen {
+            return;
+        }
+        let frame = SP_FRAME_TSTATES;
+        let mut f = self.seen / frame;
+        while (f + 1) * frame <= total {
+            self.irq_pending = Some(0x38);
+            f += 1;
+        }
+        self.seen = total;
+    }
+
+    /// Border colour (bits 0-2 of the last even-port OUT).
+    pub fn border(&self) -> u8 {
+        self.border & 7
+    }
+
+    /// Memory byte for the renderer without borrowing mutably (0 outside
+    /// the mapped ROM/RAM).
+    pub fn peek(&self, addr: u16) -> u8 {
+        match addr {
+            0x0000..=0x3FFF => self.rom[addr as usize],
+            0x4000..=0xFFFF => self.ram[(addr - 0x4000) as usize],
+        }
+    }
+}
+
+impl Bus for SpectrumBus {
+    fn read(&mut self, addr: u16) -> u8 {
+        match addr {
+            0x0000..=0x3FFF => self.rom[addr as usize],
+            _ => self.ram[(addr - 0x4000) as usize], // 0x4000-0xFFFF
+        }
+    }
+
+    fn write(&mut self, addr: u16, v: u8) {
+        if addr >= 0x4000 {
+            self.ram[(addr - 0x4000) as usize] = v;
+        } // ROM: ignored
+    }
+
+    fn in_port16(&mut self, port: u16) -> u8 {
+        if port & 1 != 0 {
+            return 0xFF; // odd port: no device, open bus
+        }
+        let hi = (port >> 8) as u8;
+        let mut pressed_any = 0u8;
+        for (r, &pressed) in self.keys.iter().enumerate() {
+            if hi & (1u8 << r) == 0 {
+                pressed_any |= pressed;
+            }
+        }
+        // bits 0-4: 0 where any selected row has the key pressed (the AND
+        // of the rows); bit 5 and 7 always 1; bit 6 = EAR; bits 8+ unused.
+        (0x1F & !pressed_any) | 0x80 | 0x20 | (u8::from(self.ear) << 6)
+    }
+
+    fn out_port16(&mut self, port: u16, v: u8) {
+        if port & 1 == 0 {
+            self.border = v & 7; // any even port addresses the ULA
+        }
+        // bits 3/4 (MIC/EAR speaker): sound is a GOAL non-goal — ignored.
     }
 }
