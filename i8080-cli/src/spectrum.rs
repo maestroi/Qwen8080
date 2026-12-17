@@ -136,7 +136,9 @@ pub fn render_frame(bus: &SpectrumBus) -> Vec<u8> {
 
 /// One scripted key event from a keys.txt file: `<frame> <key> <press|
 /// release>` — a key stays pressed until its release (the terminal's
-/// auto-repeat holds it down, GOAL "Conventions").
+/// auto-repeat holds it down, GOAL "Conventions"). A chord key expands to
+/// one event per key, modifier first.
+#[derive(Debug)]
 pub struct KeyEvent {
     pub frame: u64,
     pub row: u8,
@@ -147,8 +149,7 @@ pub struct KeyEvent {
 /// The Spectrum key map (GOAL "Facts about the target"): half-row (0 = A8
 /// ... 7 = A15) and bit (0 first). Letters and digits are the keys of the
 /// same name; CAPS SHIFT and SYMBOL SHIFT are the shift keys; ENTER and
-/// SPACE the same-named keys. (M2a adds the terminal-name conventions:
-/// arrows as CAPS SHIFT+5/6/7/8, symbols as their key combos.)
+/// SPACE the same-named keys.
 fn key_pos(name: &str) -> Option<(u8, u8)> {
     let n = name.to_ascii_lowercase();
     let pos = match n.as_str() {
@@ -197,9 +198,31 @@ fn key_pos(name: &str) -> Option<(u8, u8)> {
     Some(pos)
 }
 
+/// A terminal key name (GOAL "Conventions"): one Spectrum key of the same
+/// name ("p"), a '+'-joined chord pressing its keys in order — the modifier
+/// first ("caps+7", "symbol+p", "caps+0" = DELETE) — or an arrow name, which
+/// GOAL names as the CAPS SHIFT+5/6/7/8 chords (the BASIC manual's keyboard:
+/// left 5, right 6, up 7, down 8).
+fn key_positions(name: &str) -> Option<Vec<(u8, u8)>> {
+    let n = name.to_ascii_lowercase();
+    let parts: Vec<&str> = match n.as_str() {
+        "left" => vec!["caps", "5"],
+        "right" => vec!["caps", "6"],
+        "up" => vec!["caps", "7"],
+        "down" => vec!["caps", "8"],
+        _ => n.split('+').collect(),
+    };
+    let mut pos = Vec::with_capacity(parts.len());
+    for part in parts {
+        pos.push(key_pos(part)?);
+    }
+    Some(pos)
+}
+
 /// Parse a keys.txt file: one `<frame> <key> <press|release>` event per
 /// line, blank lines ignored; errors name the file, the line and the
-/// problem (the CLI's one-line report).
+/// problem (the CLI's one-line report). A chord key (GOAL's conventions)
+/// expands to one event per key, modifier first.
 pub fn parse_keys(path: &Path) -> Result<Vec<KeyEvent>, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("{}: cannot read: {e}", path.display()))?;
@@ -218,19 +241,21 @@ pub fn parse_keys(path: &Path) -> Result<Vec<KeyEvent>, String> {
         let frame: u64 = fields[0]
             .parse()
             .map_err(|_| bad(format!("bad frame number '{}'", fields[0])))?;
-        let (row, bit) =
-            key_pos(fields[1]).ok_or_else(|| bad(format!("unknown key '{}'", fields[1])))?;
+        let positions =
+            key_positions(fields[1]).ok_or_else(|| bad(format!("unknown key '{}'", fields[1])))?;
         let pressed = match fields[2].to_ascii_lowercase().as_str() {
             "press" => true,
             "release" => false,
             other => return Err(bad(format!("expected 'press' or 'release', got '{other}'"))),
         };
-        events.push(KeyEvent {
-            frame,
-            row,
-            bit,
-            pressed,
-        });
+        for (row, bit) in positions {
+            events.push(KeyEvent {
+                frame,
+                row,
+                bit,
+                pressed,
+            });
+        }
     }
     Ok(events)
 }
