@@ -94,26 +94,12 @@ fn screen_addr(x: u16, y: u16) -> u16 {
     0x4000 | ((y & 0xC0) << 5) | ((y & 0x07) << 8) | ((y & 0x38) << 2) | x
 }
 
-/// The 8x8 glyph of character `code` as 8 bytes: the ROM's own character
-/// set (codes 0x20-0x7F live at 0x3D00 + (code - 0x20) * 8 in the 48K ROM;
-/// code 0x7F is the copyright symbol, per the BASIC manual's charset).
-/// Codes outside that range render blank — M1 draws the boot screen and
-/// BASIC text; the graphics charset is a later milestone's ground truth.
-fn glyph(code: u8) -> Option<[u8; 8]> {
-    if !(0x20..=0x7F).contains(&code) {
-        return None;
-    }
-    let base = 0x3D00 + usize::from(code - 0x20) * 8;
-    let mut g = [0u8; 8];
-    for (i, slot) in g.iter_mut().enumerate() {
-        *slot = SP48_ROM[base + i];
-    }
-    Some(g)
-}
-
 /// The machine's picture: 352x288 RGB, row-major — the 256x192 screen (GOAL
-/// layout, ROM charset, attributes at 0x5800: paper = bits 3-5, ink = bits
-/// 0-2, bright = bit 6; the flash bit is M6a's) inside the border colour.
+/// layout: the display file holds one pre-rendered glyph row per pixel row /
+/// byte column — the ROM's printer writes the charset bytes it fetches
+/// straight there — so a display byte's bits are the scanline's pixels;
+/// attributes at 0x5800: paper = bits 3-5, ink = bits 0-2, bright = bit 6;
+/// the flash bit is M6a's) inside the border colour.
 pub fn render_frame(bus: &SpectrumBus) -> Vec<u8> {
     let mut out = vec![0u8; (FRAME_W * FRAME_H * 3) as usize];
     let brd = PALETTE[bus.border() as usize];
@@ -129,11 +115,11 @@ pub fn render_frame(bus: &SpectrumBus) -> Vec<u8> {
             let ink = if bright { PALETTE_BRIGHT } else { PALETTE }[usize::from(attr & 7)];
             for row in 0..8u16 {
                 let y = cy * 8 + row;
-                let code = bus.peek(screen_addr(cx, y));
-                let g = glyph(code);
+                // This scanline's pre-rendered glyph row: its bits are the
+                // pixels (bit 7 = leftmost).
+                let g = bus.peek(screen_addr(cx, y));
                 for dx in 0..8u16 {
-                    let on =
-                        g.is_some_and(|g| (g[usize::from(row)] >> (7 - u32::from(dx)) & 1) != 0);
+                    let on = (g >> (7 - u32::from(dx))) & 1 != 0;
                     let (r, gg, b) = if on { ink } else { paper };
                     let idx = ((BORDER + u32::from(y)) * FRAME_W
                         + BORDER

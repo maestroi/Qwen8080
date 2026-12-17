@@ -1,4 +1,4 @@
-M1a — the machine switches on (boot half)
-Command (PLAN.md's M1a check, verbatim):
-  cargo build -q -p i8080-cli --release && sha256sum roms/48.rom | grep -q d55daa439b673b0e3f5897f99ac37ecb45f974d1862b4dadb85dec34af99cb42 && ./target/release/i8080 spectrum --headless --frames 100 --screenshot /tmp/opencode/sp-boot.png && w=$(python3 checks/png.py info /tmp/opencode/sp-boot.png | cut -dx -f1) && h=$(python3 checks/png.py info /tmp/opencode/sp-boot.png | cut -dx -f2) && [ "$w" -gt 256 ] && [ "$h" -gt 192 ] && python3 checks/text.py /tmp/opencode/sp-boot.png >/dev/null
-Real output: `M1a CHECK PASS rc=0` (echoed on the check's own success; png.py info prints 352x288, the screen-plus-border picture; text.py reads it back, exit 0). ./verify.sh → `verify: OK` on the same tree.
+M1b — the copyright screen appears
+Command (PLAN.md's M1b check, verbatim):
+  cargo build -q -p i8080-cli --release && ./target/release/i8080 spectrum --headless --frames 100 --screenshot /tmp/opencode/sp-boot.png && python3 checks/text.py /tmp/opencode/sp-boot.png | grep -q '© 1982 Sinclair Research Ltd'
+Real output: `CHECK rc=0` (the check's own grep exit status echoed); text.py reads the bottom line back as `© 1982 Sinclair Research Ltd` (cat -A: `M-BM-) 1982 Sinclair Research Ltd`, UTF-8 ©). ./verify.sh → `verify: OK` on the same tree.

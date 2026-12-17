@@ -74,6 +74,13 @@ def decode_cell(cell, glyphs):
     return ord("?")
 
 
+def shown_char(code):
+    """The character a decoded code shows: the ROM charset's 0x7F slot holds
+    the copyright symbol (the glyph at 0x3FF8 — the boot string's first
+    printed character), not DEL, so a faithful readback reports ©."""
+    return chr(0xA9) if code == 0x7F else chr(code)
+
+
 def main():
     if len(sys.argv) != 2:
         print(__doc__)
@@ -101,7 +108,8 @@ def main():
     glyphs = load_charset()
     for cy in range(ROWS):
         line = "".join(
-            chr(decode_cell(read_cell(grid, cx, cy), glyphs)) for cx in range(COLS)
+            shown_char(decode_cell(read_cell(grid, cx, cy), glyphs))
+            for cx in range(COLS)
         )
         print(line.rstrip())
 
