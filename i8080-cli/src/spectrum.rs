@@ -79,7 +79,10 @@ impl SpectrumMachine {
     }
 
     /// Step until `cycles` T-states have been consumed, serving the ULA's
-    /// frame interrupt (IM1, vector 0038h) when IFF1 is on: the bus queues
+    /// frame interrupt (IM1, the floating-bus vector 0FFh — ZEsarUX ula.c:60:
+    /// during INTA the ULA floats the data bus, so the CPU reads 0xFF; the
+    /// vector only rides IM 0/IM 2, IM 1 still jumps to 0038h) when IFF1 is
+    /// on: the bus queues
     /// the request, `request_irq` raises the CPU's line and `service_irq`
     /// accepts it (clearing IFF1, as the hardware does). With a tape attached
     /// (`ear_feed`), EAR is set to the waveform's level at each step's
@@ -92,7 +95,7 @@ impl SpectrumMachine {
                 self.bus.set_ear(level);
             }
             if self.cpu.int_enabled() && self.bus.take_irq().is_some() {
-                self.cpu.request_irq(0x38);
+                self.cpu.request_irq(0xff);
                 self.cpu.service_irq(&mut self.bus);
                 self.bus.note_cycles(self.cpu.cycles());
                 continue;

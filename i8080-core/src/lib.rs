@@ -1239,8 +1239,8 @@ impl Cpu {
                 // <0ddh,026h>). A repeated DD/FD prefix replaces the
                 // first (hardware: the last prefix wins). An unknown
                 // sub-opcode returns None with pc on it, so the 8080
-                // decode runs it (DD 44 = LD B,B, DD 31 = LD SP,nn,
-                // DD 76 = HALT). T-cycles are placeholders.
+                // decode runs it (DD 44 = LD B,B, DD 31 = LD SP,nn).
+                // T-cycles are placeholders.
                 let iy = op == 0xFD;
                 let mut sub = bus.read(self.pc);
                 while sub == 0xDD || sub == 0xFD {
@@ -1400,6 +1400,16 @@ impl Cpu {
                         self.pc = self.pc.wrapping_add(1);
                         bus.write(addr, n);
                         Some(19)
+                    }
+                    0x76 => {
+                        // DD/FD 76: a TWO-BYTE NO-OP on real hardware —
+                        // pc advances by two, no register/memory side
+                        // effect (NOT the 8080 HALT: sst `dd 76`/`fd 76`
+                        // 0/1000 on the fallthrough, which left pc on the
+                        // sub-op byte and stopped the CPU; the goldens'
+                        // case 0000 pins pc+2, everything else untouched).
+                        self.pc = self.pc.wrapping_add(1);
+                        Some(8)
                     }
                     0x40..=0x7F if sub != 0x76 => {
                         // mod=01 LD group. rm in bits 2-0 selects the
