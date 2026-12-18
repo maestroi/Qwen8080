@@ -1,5 +1,19 @@
 # Z80doc stall — the post-089 freeze on the z80doc tape run
 
+## Status (M3a-2i, e0207b4) — the 65536-copy stall is FIXED; 089 still lacks a verdict
+
+The BC=0 -> 65536 branch in the block-move arm is gone (`let count = if
+sub >= 0xB0 { u32::from(self.get_rp(0)) } else { 1 };`, lib.rs ~1063;
+tests/z80_blockmove.rs: ldi_bc0_moves_one_byte green before and after,
+ldir/lddr_bc0_transfers_nothing red before). 60000-frame tape run at
+e0207b4: 085 LDI / 086 LDD / 087 LDIR / 088 LDDR all OK, screen ends
+`089 LDIR->NOP'` with NO verdict and no 090+/Result line — the
+self-destruct stall below is gone but 089 does not complete even at
+60000 frames (20000-frame run showed the same screen, so it is a
+stall, not slowness). The residual is the next rung's cause: the r2h
+item's sim-diff method, the data[0..1] push-group capture suspect
+(NOTES 2026-12-18). verify OK, sp01/sp02 PASS at e0207b4.
+
 The 20000-frame headless run of `fixtures/z80test/z80test-1.2a/z80doc.tap`
 (Patrik Rak's z80doc suite) garbles from frame ~17975 and never shows
 `Result: all tests passed.` — the visible blocker behind M3a-2c and the
