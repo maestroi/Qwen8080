@@ -604,6 +604,69 @@ fn tape_specs(tune: &TapeTuning) -> [BlockSpec; 2] {
     ]
 }
 
+/// The tape's second and later block pairs: each pair waits idle-high until
+/// the ROM's loader is entered — the LD_WAIT loop head at 056B/056C, the same
+/// entry every `LOAD` takes — then the pair's leader starts at that moment. A
+/// static anchor cannot work: the program's `LOAD "" CODE` and the code
+/// loader's own LOADs come long after RUN, at data-dependent moments (the
+/// Castaway run's program LOAD is ~36 frames after RUN, its code loader's
+/// LOADs much later still).
+struct PairFeed {
+    /// The tape's blocks past the first pair, in pairs of two.
+    pairs: Vec<Vec<u8>>,
+    next: usize,
+    specs: [BlockSpec; 2],
+    hold: u64,
+    armed: bool,
+    /// Machine T-state at which the active segment's timeline ends; u64::MAX
+    /// when idle.
+    active_end: u64,
+}
+
+impl PairFeed {
+    fn new(rest: &[u8], specs: [BlockSpec; 2], hold: u64) -> Result<PairFeed, String> {
+        let mut pairs: Vec<Vec<u8>> = Vec::new();
+        let mut off = 0usize;
+        while off < rest.len() {
+            let (pair, tail) =
+                crate::tape_feed::split_tap(&rest[off..], 2).map_err(|e| e.to_string())?;
+            pairs.push(pair);
+            off = rest.len() - tail.len();
+        }
+        Ok(PairFeed {
+            pairs,
+            next: 0,
+            specs,
+            hold,
+            armed: false,
+            active_end: u64::MAX,
+        })
+    }
+
+    /// One step of the machine: retire an ended segment, and on the first
+    /// loader entry after arming start the next pair's leader at the entry.
+    fn tick(&mut self, machine: &mut SpectrumMachine, t: u64, pc: u16) {
+        if self.active_end != u64::MAX {
+            if t < self.active_end {
+                return; // the active segment is still on the wire
+            }
+            self.active_end = u64::MAX;
+        }
+        if !self.armed || self.next >= self.pairs.len() {
+            return;
+        }
+        if matches!(pc, 0x056B | 0x056C) {
+            if let Ok(feed) =
+                TapeFeed::new_blocks(&self.pairs[self.next], t, &self.specs, self.hold)
+            {
+                self.active_end = t + feed.end_time();
+                self.next += 1;
+                machine.set_ear_feed(feed);
+            }
+        }
+    }
+}
+
 /// Run the tape pipeline (boot, `LOAD ""`, `RUN`, the code block) and return
 /// the machine, for the detector and the picture writer alike.
 fn run_tape_machine(
@@ -616,6 +679,7 @@ fn run_tape_machine(
     let (first_pair, rest) =
         crate::tape_feed::split_tap(&tap, 2).map_err(|e| format!("{}: {e}", tape.display()))?;
     let specs = tape_specs(tune);
+    let mut pairs = PairFeed::new(&rest, specs, tune.block_hold)?;
     let mut machine = SpectrumMachine::new(rom);
     let start1 = tune.feed_start_frame * SP_FRAME_TSTATES;
     let feed1 = TapeFeed::new_blocks(&first_pair, start1, &specs, tune.block_hold)
@@ -624,25 +688,20 @@ fn run_tape_machine(
     machine.set_ear_feed(feed1);
     let run_frame = feed1_end / SP_FRAME_TSTATES + tune.run_margin;
     let events = autostart_events(tune.load_frame, run_frame);
-    let mut feed2 = Some(
-        TapeFeed::new_blocks(
-            &rest,
-            (run_frame + tune.feed2_lead) * SP_FRAME_TSTATES,
-            &specs,
-            tune.block_hold,
-        )
-        .map_err(|e| format!("{}: {e}", tape.display()))?,
-    );
     for frame in 1..=frames {
         for ev in events.iter().filter(|e| e.frame == frame) {
             machine.bus.set_key(ev.row, ev.bit, ev.pressed);
         }
         if frame == run_frame {
-            if let Some(f) = feed2.take() {
-                machine.set_ear_feed(f);
-            }
+            pairs.armed = true;
         }
-        machine.frame();
+        let frame_start = machine.cpu.cycles();
+        while machine.cpu.cycles().wrapping_sub(frame_start) < SP_FRAME_TSTATES {
+            machine.run_budget(4);
+            let t = machine.cpu.cycles();
+            let pc = machine.cpu.pc();
+            pairs.tick(&mut machine, t, pc);
+        }
     }
     Ok(machine)
 }
