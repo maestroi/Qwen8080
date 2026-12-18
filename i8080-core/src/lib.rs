@@ -1609,10 +1609,10 @@ impl Cpu {
                         // so the 8080 decode ran the PREFIX byte as a
                         // one-byte no-op and left SUB for the NEXT step:
                         // one hardware instruction split in two, and the
-                        // stream desyncs (the Castaway frame-8936 death).
-                        // (DD 27's golden is a dataset quirk — ix and the
-                        // flags move inconsistently, like the ed 4c one;
-                        // accepted-red, NOTES.) pc stays ON the sub-op:
+                        // stream desyncs (a Castaway loader-death suspect;
+                        // the death itself is unfixed, wiki/Castaway Loader
+                        // Death). DD 27 is DAA under the prefix and passes
+                        // (sst 1000/1000). pc stays ON the sub-op:
                         // execute() fetches it as the opcode and advances
                         // past it, so the pair is one pc+2 instruction.
                         Some(self.execute(bus))

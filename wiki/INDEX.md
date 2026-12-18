@@ -1,3 +1,4 @@
 # Wiki index
 
+- [Castaway Loader Death](Castaway%20Loader%20Death.md) — M4c: the DD/FD fallthrough fixes that landed (0x76 no-op, 0xFF IRQ vector, prefix-ignored sub-ops re-executed as plain Z80 opcodes) and did NOT save the game; the death window (9000, 9050] under the fixed build, the stale/inverted fd 62 handoff claim, and what is ruled out.
 - [Z80doc Stall](Z80doc%20Stall.md) — the post-089 freeze on the z80doc tape run: the 65536-iteration self-corrupting LDIR copy, why the corrupted `.continue` cannot continue for either flag value (verified), the counter/shifter schedule divergence (theory, next step recorded), and what is ruled out.
