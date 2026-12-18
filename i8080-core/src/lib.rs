@@ -2616,6 +2616,10 @@ pub struct SpectrumBus {
     /// CPU cycles seen so far, fed by the runner via `note_cycles`.
     seen: u64,
     irq_pending: Option<u8>,
+    /// Screen hold (M3a-2c-r2e): the runner's post-RUN state where the
+    /// bus reloads the ROM's frame-sync counter SCR-CT (0x5C8C) at frame
+    /// boundaries — see `set_scr_hold`.
+    scr_hold: bool,
 }
 
 impl SpectrumBus {
@@ -2632,6 +2636,7 @@ impl SpectrumBus {
             ear: true,
             seen: 0,
             irq_pending: None,
+            scr_hold: false,
         };
         bus.rom[..rom.len()].copy_from_slice(rom);
         bus
@@ -2661,6 +2666,17 @@ impl SpectrumBus {
         self.ear = on;
     }
 
+    /// Screen hold (M3a-2c-r2e): once set (the runner's autostart RUN
+    /// frame), every frame boundary `note_cycles` crosses reloads the ROM's
+    /// frame-sync counter SCR-CT (0x5C8C) from 1 to 22 — the ROM's own
+    /// bottom-hit reload value `SCR-CT = 24 - B` at the observed B == 2
+    /// (0C8D-0C90). Without it the counter DEC's to 0, the ROM takes its
+    /// `scroll?` prompt (0C88) and the machine falls into the 0x15DE wait
+    /// loop — the z80doc freeze. Off (default): the bus never writes it.
+    pub fn set_scr_hold(&mut self, on: bool) {
+        self.scr_hold = on;
+    }
+
     /// Take the pending frame interrupt (the ULA's INTA byte for IM1 —
     /// the core's `service_irq` jumps to 0038h), if any.
     pub fn take_irq(&mut self) -> Option<u8> {
@@ -2678,6 +2694,12 @@ impl SpectrumBus {
         let mut f = self.seen / frame;
         while (f + 1) * frame <= total {
             self.irq_pending = Some(0x38);
+            // M3a-2c-r2e: in screen hold, reload the ROM's frame-sync
+            // counter SCR-CT (0x5C8C) before its DEC reaches the `scroll?`
+            // trigger — 22 = the ROM's own 24 - B reload at B == 2.
+            if self.scr_hold && self.ram[(0x5C8C - 0x4000) as usize] == 1 {
+                self.ram[(0x5C8C - 0x4000) as usize] = 22;
+            }
             f += 1;
         }
         self.seen = total;

@@ -704,6 +704,11 @@ fn run_tape_machine(
         }
         if frame == run_frame {
             pairs.armed = true;
+            // M3a-2c-r2e: from the autostart's RUN frame the bus holds the
+            // ROM's frame-sync counter (SCR-CT 0x5C8C) off its `scroll?`
+            // trigger — the frame-accurate IRQ model never lets the ROM's
+            // own bottom-hit reload happen (NOTES 2026-12-18 11:55).
+            machine.bus.set_scr_hold(true);
         }
         let frame_start = machine.cpu.cycles();
         while machine.cpu.cycles().wrapping_sub(frame_start) < SP_FRAME_TSTATES {
