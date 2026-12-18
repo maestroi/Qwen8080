@@ -1107,6 +1107,7 @@ fn run_spectrum(args: &[&str]) -> ExitCode {
             frames,
             std::path::Path::new(screenshot),
             std::path::Path::new(tape),
+            keys.map(std::path::Path::new),
         ),
         None => i8080_cli::spectrum::run_headless(
             i8080_cli::spectrum::SP48_ROM,

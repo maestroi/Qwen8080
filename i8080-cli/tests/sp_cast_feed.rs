@@ -24,7 +24,7 @@ fn loader_decodes_castaway_past_the_first_pair() {
         return;
     };
     let shot = std::env::temp_dir().join("sp-cast-feed-test.png");
-    run_headless_tape(SP48_ROM, 700, &shot, &path).expect("run");
+    run_headless_tape(SP48_ROM, 700, &shot, &path, None).expect("run");
     let out = Command::new("python3")
         .arg(env!("CARGO_MANIFEST_DIR").to_string() + "/../checks/text.py")
         .arg(&shot)

@@ -570,19 +570,23 @@ pub fn run_headless_tape(
     frames: u64,
     screenshot: &Path,
     tape: &Path,
+    keys: Option<&Path>,
 ) -> Result<(), String> {
-    run_headless_tape_tuned(rom, frames, screenshot, tape, &TapeTuning::default())
+    run_headless_tape_tuned(rom, frames, screenshot, tape, &TapeTuning::default(), keys)
 }
 
-/// [`run_headless_tape`] with explicit tuning (the sweep hooks).
+/// [`run_headless_tape`] with explicit tuning (the sweep hooks) and the
+/// scripted key events (M4b: the game's own keys, frame-numbered, applied
+/// before each frame like [`run_headless`]'s).
 pub fn run_headless_tape_tuned(
     rom: &[u8],
     frames: u64,
     screenshot: &Path,
     tape: &Path,
     tune: &TapeTuning,
+    keys: Option<&Path>,
 ) -> Result<(), String> {
-    let machine = run_tape_machine(rom, frames, tape, tune)?;
+    let machine = run_tape_machine(rom, frames, tape, tune, keys)?;
     let pixels = render_frame(&machine.bus, frames);
     png_rgb(screenshot, FRAME_W, FRAME_H, &pixels)
         .map_err(|e| format!("{}: cannot write: {e}", screenshot.display()))
@@ -674,6 +678,7 @@ fn run_tape_machine(
     frames: u64,
     tape: &Path,
     tune: &TapeTuning,
+    keys: Option<&Path>,
 ) -> Result<SpectrumMachine, String> {
     let tap = std::fs::read(tape).map_err(|e| format!("{}: cannot read: {e}", tape.display()))?;
     let (first_pair, rest) =
@@ -687,7 +692,12 @@ fn run_tape_machine(
     let feed1_end = start1 + feed1.end_time();
     machine.set_ear_feed(feed1);
     let run_frame = feed1_end / SP_FRAME_TSTATES + tune.run_margin;
-    let events = autostart_events(tune.load_frame, run_frame);
+    let mut events = autostart_events(tune.load_frame, run_frame);
+    // M4b: the scripted keys file's events join the autostart's, frame-numbered
+    // and applied before each frame like run_headless's.
+    if let Some(p) = keys {
+        events.extend(parse_keys(p)?);
+    }
     for frame in 1..=frames {
         for ev in events.iter().filter(|e| e.frame == frame) {
             machine.bus.set_key(ev.row, ev.bit, ev.pressed);
@@ -715,7 +725,7 @@ pub fn tape_code_loaded(
     tape: &Path,
     tune: &TapeTuning,
 ) -> Result<bool, String> {
-    let machine = run_tape_machine(rom, frames, tape, tune)?;
+    let machine = run_tape_machine(rom, frames, tape, tune, None)?;
     let first = machine.bus.peek(32768);
     Ok(first != 0)
 }
