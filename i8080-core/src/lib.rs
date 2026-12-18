@@ -781,12 +781,15 @@ impl Cpu {
         // instruction has executed (Intel manual), and `execute` re-reads it.
         self.fetch_r(); // the opcode fetch refreshes R (UM0080)
         let op = bus.read(self.pc);
+        let ei_before = self.ei_pending;
         let cyc = self.execute(bus);
         self.instrs += 1;
         self.cycles += u64::from(cyc);
-        if self.ei_pending && op != 0xFB {
-            // The enable lands (CPCWiki: EI sets "iff1 := 1, iff2 := 1
-            // after the next instruction").
+        // The enable lands (CPCWiki: EI sets "iff1 := 1, iff2 := 1
+        // after the next instruction") — `ei_before` excludes the EI
+        // (or a DD/FD-prefixed EI, whose `op` is the prefix byte) that
+        // just ran, so a prefixed EI defers exactly like a plain one.
+        if self.ei_pending && ei_before && op != 0xFB {
             self.int_on = true;
             self.iff2 = true;
             self.ei_pending = false;
@@ -1237,10 +1240,10 @@ impl Cpu {
                 // <0ddh,0cbh,1,046h>, <0ddh,023h>, <0ddh,024h>,
                 // <0ddh,02ch>, <0ddh,034h,1>, <0ddh,036h,1>,
                 // <0ddh,026h>). A repeated DD/FD prefix replaces the
-                // first (hardware: the last prefix wins). An unknown
-                // sub-opcode returns None with pc on it, so the 8080
-                // decode runs it (DD 44 = LD B,B, DD 31 = LD SP,nn).
-                // T-cycles are placeholders.
+                // first (hardware: the last prefix wins). A sub-op with
+                // no index meaning runs SUB itself as a plain Z80 opcode
+                // (the prefix ignored — the `_` arm re-enters the decode
+                // with it; sst pins the family). T-cycles are placeholders.
                 let iy = op == 0xFD;
                 let mut sub = bus.read(self.pc);
                 while sub == 0xDD || sub == 0xFD {
@@ -1595,7 +1598,25 @@ impl Cpu {
                         self.sp = base;
                         Some(10)
                     }
-                    _ => None, // unknown sub: 8080 path, pc on it
+                    _ => {
+                        // Unknown sub-op: real hardware IGNORES the prefix
+                        // and runs SUB as a plain Z80 opcode (sst goldens:
+                        // DD C9 = RET, DD D9 = EXX, DD 01 = LD BC,nn,
+                        // DD 80 = ADD A,B with Z80 flags, DD FB = EI,
+                        // DD C7 = RST 0, DD 3D = DEC A). Consume the sub
+                        // byte and re-enter the decode with it — the old
+                        // fallthrough returned None with pc on the sub,
+                        // so the 8080 decode ran the PREFIX byte as a
+                        // one-byte no-op and left SUB for the NEXT step:
+                        // one hardware instruction split in two, and the
+                        // stream desyncs (the Castaway frame-8936 death).
+                        // (DD 27's golden is a dataset quirk — ix and the
+                        // flags move inconsistently, like the ed 4c one;
+                        // accepted-red, NOTES.) pc stays ON the sub-op:
+                        // execute() fetches it as the opcode and advances
+                        // past it, so the pair is one pc+2 instruction.
+                        Some(self.execute(bus))
+                    }
                 }
             }
             _ => None,

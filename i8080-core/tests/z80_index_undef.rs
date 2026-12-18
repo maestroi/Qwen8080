@@ -209,3 +209,209 @@ fn dd_62_is_ld_ixh_d() {
     assert_eq!(st.ix, 33997, "the golden's ix: ixh <- D (84), ixl kept");
     assert_eq!(st.iy, 57506, "IY untouched");
 }
+
+// ---- The wider fallthrough category: DD/FD + a documented NON-index
+// sub-op. Real hardware ignores the prefix and runs SUB as a plain Z80
+// opcode (sst goldens: DD C9 = RET, DD D9 = EXX, DD 01 = LD BC,nn,
+// DD 80 = ADD A,B with Z80 flags, DD FB = EI, DD C7 = RST 0, DD 3D =
+// DEC A). On HEAD the prefix fell through to the 8080 decode as a
+// one-byte no-op, leaving SUB for the NEXT step — two instructions
+// where the hardware has one, and the stream desyncs (the game's
+// frame-8936 death). Every case is sst case 0000 verbatim.
+
+/// sst "DD C9 0000": RET under the prefix — pop 0xD3AE from F3E7,
+/// pc 0xD3AE, sp+2. Red on HEAD (pc stuck on the C9 byte). The stack
+/// words are poked in (the golden's ram).
+#[test]
+fn dd_c9_is_ret() {
+    let mut ram = Ram(vec![0; 65536]);
+    ram.0[22863] = 0xDD;
+    ram.0[22864] = 0xC9;
+    ram.0[62439] = 0xAE;
+    ram.0[62440] = 0xD3;
+    let mut cpu = Cpu::with_kind(CpuKind::Z80);
+    cpu.set_state(&RegState {
+        pc: 22863,
+        sp: 62439,
+        a: 100,
+        f: 131,
+        b: 107,
+        c: 43,
+        d: 20,
+        e: 6,
+        h: 49,
+        l: 206,
+        ix: 41547,
+        iy: 17121,
+    });
+    cpu.step(&mut ram);
+    let st = cpu.get_state();
+    assert_eq!(st.pc, 54190, "DD C9 = RET: pops the golden's 0xD3AE");
+    assert_eq!(st.sp, 62441, "SP popped by two");
+}
+
+/// sst "DD D9 0000": EXX under the prefix — BC/DE/HL swap with the
+/// alternate set. RegState cannot preset the alternate set, so the
+/// golden's swapped values (1,20,188,145,255,0) are not reachable;
+/// the observable half is asserted: the main set takes the (zero)
+/// alternate — red on HEAD, where the prefix no-ops and the set stays.
+#[test]
+fn dd_d9_is_exx() {
+    let (cpu, _ram) = step_case(
+        RegState {
+            pc: 6653,
+            sp: 52180,
+            a: 231,
+            f: 67,
+            b: 107,
+            c: 179,
+            d: 218,
+            e: 44,
+            h: 153,
+            l: 180,
+            ix: 6164,
+            iy: 53057,
+        },
+        &[0xDD, 0xD9],
+    );
+    let st = cpu.get_state();
+    assert_eq!(st.pc, 6655, "DD D9 is two bytes");
+    assert_eq!(
+        (st.b, st.c, st.d, st.e, st.h, st.l),
+        (0, 0, 0, 0, 0, 0),
+        "the main set took the zero alternate (EXX ran)"
+    );
+}
+
+/// sst "DD 01 0000": LD BC,nn under the prefix — BC <- 597Dh (the
+/// golden's bytes at 1092-1093), pc+3.
+#[test]
+fn dd_01_is_ld_bc_nn() {
+    let (cpu, mut ram) = step_case(
+        RegState {
+            pc: 4240,
+            sp: 15408,
+            a: 136,
+            f: 48,
+            b: 214,
+            c: 106,
+            d: 82,
+            e: 208,
+            h: 82,
+            l: 211,
+            ix: 19300,
+            iy: 26820,
+        },
+        &[0xDD, 0x01, 0x59, 0x7D],
+    );
+    let st = cpu.get_state();
+    assert_eq!(st.pc, 4244, "DD 01 is three bytes");
+    assert_eq!((st.b, st.c), (125, 89), "the golden's BC <- 597Dh");
+    assert_eq!(ram.read(4242), 0x59, "the operand bytes stay put");
+}
+
+/// sst "DD 80 0000": ADD A,B under the prefix — Z80 ADD semantics
+/// (a <- CF+B... the golden's A=F9+D6=CF, F=89), not the 8080's.
+#[test]
+fn dd_80_is_add_a_b_z80_flags() {
+    let (cpu, _ram) = step_case(
+        RegState {
+            pc: 42204,
+            sp: 23671,
+            a: 249,
+            f: 222,
+            b: 214,
+            c: 121,
+            d: 97,
+            e: 1,
+            h: 188,
+            l: 27,
+            ix: 9247,
+            iy: 46410,
+        },
+        &[0xDD, 0x80],
+    );
+    let st = cpu.get_state();
+    assert_eq!(st.pc, 42206, "DD 80 is two bytes");
+    assert_eq!(st.a, 207, "A <- A+B");
+    assert_eq!(st.f, 137, "the golden's Z80 flag byte");
+}
+
+/// sst "DD FB 0000": EI under the prefix — pc+2 (the enable itself
+/// rides the core's deferred EI; the golden pins only pc).
+#[test]
+fn dd_fb_is_ei() {
+    let (cpu, _ram) = step_case(
+        RegState {
+            pc: 37826,
+            sp: 23477,
+            a: 36,
+            f: 29,
+            b: 128,
+            c: 86,
+            d: 173,
+            e: 67,
+            h: 20,
+            l: 100,
+            ix: 24089,
+            iy: 33927,
+        },
+        &[0xDD, 0xFB],
+    );
+    assert_eq!(cpu.get_state().pc, 37828, "DD FB is two bytes, pc+2");
+}
+
+/// sst "DD C7 0000": RST 0 under the prefix — push pc+2, jump to 0.
+#[test]
+fn dd_c7_is_rst_0() {
+    let (cpu, mut ram) = step_case(
+        RegState {
+            pc: 6566,
+            sp: 40210,
+            a: 157,
+            f: 194,
+            b: 189,
+            c: 163,
+            d: 57,
+            e: 3,
+            h: 27,
+            l: 124,
+            ix: 10447,
+            iy: 50404,
+        },
+        &[0xDD, 0xC7],
+    );
+    let st = cpu.get_state();
+    assert_eq!(st.pc, 0, "RST 0 vectors to 0000h");
+    assert_eq!(st.sp, 40208, "SP pushed by two");
+    assert_eq!(ram.read(40208), 0xA8, "return address pushed (low: 19A8h)");
+    assert_eq!(ram.read(40209), 0x19, "return address pushed (high)");
+}
+
+/// sst "DD 3D 0000": DEC A under the prefix (mod=00 — the prefix does
+/// NOT reach it; IX untouched) — the golden's A 3F->3E, F CA->2A.
+#[test]
+fn dd_3d_is_dec_a() {
+    let (cpu, _ram) = step_case(
+        RegState {
+            pc: 47225,
+            sp: 1393,
+            a: 63,
+            f: 202,
+            b: 34,
+            c: 3,
+            d: 49,
+            e: 10,
+            h: 4,
+            l: 226,
+            ix: 1887,
+            iy: 11052,
+        },
+        &[0xDD, 0x3D],
+    );
+    let st = cpu.get_state();
+    assert_eq!(st.pc, 47227, "DD 3D is two bytes");
+    assert_eq!(st.a, 62, "A decremented");
+    assert_eq!(st.f, 42, "the golden's flag byte");
+    assert_eq!(st.ix, 1887, "IX untouched — not DEC IXL");
+}
