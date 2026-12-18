@@ -86,3 +86,42 @@ regression [ci] line. This article records what is established about it.
 - Screen-burst sources: f17000 burst = 087 LDIR vec3 (de≈0x4100, from ROM
   bytes); f17976 burst = 089's full copy (n=4422 from 0x4002) — expected
   garble, not the blocker.
+## The residual, pinned down (M3a-2i sim-diff session, 2026-12-18)
+
+The r2h/r2e sim-diff method was run to completion with a *real* harness model
+(tools/z80harness.py, `.selftest` CRC 0x48e530ef verified, 087 LDIR fold
+ec3d8ab1 verified against the stored CRC), not a scratch re-derivation:
+
+- **Schedule is 960 passes, and the fatal pass is interior.** Running the
+  harness with every test opcode replaced by a jump to `.continue` (the
+  counter/shifter schedule is opcode-independent — countloop/shifter reload
+  their own hl/de/b each pass) runs 960 D-line passes and ends cleanly at
+  `.exit` (`ld sp,0; ret` → 0x9900). The emulator hangs at pass **544**, so
+  544 < 960: the stall is NOT an exhaustion off-by-one and NOT the final pass —
+  it is an interior pass whose LDIR self-destructs.
+- **Sim vs emulator agree on every captured byte.** Per-pass diff of the model
+  against the emulator's sweep D-lines from 089's first pass: all 544 pass-data
+  lines AND all 544 opcode-slot fetches are byte-identical; both reach the same
+  fatal state. The divergence is not in any captured register/opcode.
+- **Every schedule-loop opcode is sst-verified.** `openloop sst --set z80` for
+  a6/b7/3d/87/86/a9/b0/a7/af/b8/be/ed 44/10/ae/8d/95 → 1000/1000 each. The
+  countloop/shifter/combine flag semantics (dec/and/or/add/neg/xor/cp/djnz) are
+  not the cause.
+- **The corruption is systemic, not one pass.** The fatal state (LDIR BC=9,
+  DE=0x8330, HL=0x880c, F=0xff → `.continue` ← `c0 03 c3 33 83` from the
+  `.jump` stub's `jp test.continue`; Z=1 → RET-NZ falls through → INC BC / JP
+  0x8333 loop) recurs (≥4 passes share it). Skipping that one state still
+  stalls at pass 548 on a *different* corrupting LDIR — many 089 passes land DE
+  in the code region (vec1 `de=self+1=0x8330`), so the test self-destructs
+  repeatedly, exactly as the escape analysis above says hardware cannot survive.
+- **Conclusion for the next rung.** Hardware completes all 960 passes (stored
+  doc CRC ef3c3c61), so on hardware no 089 LDIR pass corrupts `.continue`
+  fatally — yet the schedule is confirmed deterministic and opcode-independent,
+  every instruction is sst-clean, and the emulator/model agree on all captured
+  state. The divergence is therefore in an unmodelled interaction (the LDIR
+  self-copy geometry vs the harness `.continue`), not in any per-instruction
+  semantic or per-pass captured byte. Per-instruction sst and emulator-vs-sim
+  per-pass diff are both exhausted; the next rung needs hardware observation or
+  the hardware's per-pass data to drive a CRC-anchored final-state solve.
+  Residual recorded per the item's own fallback; no MILESTONE-MET (the 090+
+  gate fails honestly at 60000 frames). verify OK, sp01/sp02 PASS at HEAD.
