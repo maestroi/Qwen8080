@@ -1,5 +1,56 @@
 # Z80doc stall — the post-089 freeze on the z80doc tape run
 
+## M3a-2j — the IRQ/ROM-handler hypothesis is RULED OUT (2026-12-18)
+
+- **verified** (ROM disassembly, roms/48.rom): the IM1 handler at 0x0038 is
+  net-zero on every register, the stack and test memory: `push af; push hl;
+  inc (5c78); jr nz -> push bc; push de; call 0x02bf (keyboard scan, clobbers
+  A/BC/DE/HL); pop de; pop bc; pop hl; pop af; ei; ret` — balanced; its only
+  writes are the frame counter (5c78) and, on a 65536-frame wrap, (iy+64).
+  Test 089 reads neither. Modeling it into the harness cannot change any
+  capture or the fold — the M3a-2j premise's "one recorded unmodelled
+  interaction" does not exist.
+- **verified** (fixture source): tests run with interrupts DISABLED —
+  main.asm's first instruction is `di`, and no test before 089 re-enables
+  (the EI+DI / IM N tests come later in the table). On hardware the handler
+  never runs during the tape run at all. Our emulator matches:
+  `service_irq` requires `int_on` (lib.rs:752), so the M3a-2j item's
+  "the emulator runs the ROM's IM1 handler every frame of the tape run" is
+  false for our build too.
+- **verified** (harness runs, tools/anchors.py, tools/crc960.py,
+  tools/real089.py): the capture+fold pipeline is anchored against three
+  hardware doc CRCs — SELF TEST 48e530ef, LDIR ec3d8ab1, LDDR 63308b9d, all
+  MATCH (real opcodes, run to .exit). The numbers nobody had computed:
+  pure-schedule (opcodes skipped) 960-pass fold = **694c89f4** ≠ ef3c3c61;
+  real-opcode run (Cpu extended with RET NZ/Z/NC/C) stalls at pass 544 in the
+  same fatal state as the emulator, 544-pass fold = **9f0e3ff5**. No variant
+  (excl first/last pass, final-only, 544..959) matches ef3c3c61.
+- **verified** (fixture source + byte-level): the pure-schedule fold is not a
+  valid anchor — the captured state includes the opcode's REGISTER effects
+  (pass 0: pure `d7 a3 01 00 30 83 0c` vs real `c1 a3 00 00 31 83 0d`; the
+  LDIR moves DE/HL/BC and sets F before the push). "The schedule is
+  opcode-independent" holds for the counter/shifter schedule, NOT for the
+  captures. The M3a-2i emulator==model comparison used the real-opcode model
+  (sim089.txt) — that was the correct comparison.
+- **verified** (fixture source, idea.asm/testmacros.asm + ROM disasm): the
+  pass-544 LDIR self-copy is deterministic and fatal on ANY faithful machine:
+  src 0x880c..0x8814 = mem/sp fields + the `.jump` stub bytes `03 c3 33 83`
+  (idea.asm:270-276 — the stub lives at 0x8810, immediately after data.sp) +
+  vector[0]; dest 0x8330..0x8338 makes `.continue` = `c0 03 c3 33 83`.
+  Z=1: RET-NZ falls through -> INC BC (no flags) -> JP 0x8333 loop; Z=0:
+  RET pops [0xc000]=0 -> PC=0 -> ROM reset -> JP 0x11cb (mid-instruction
+  border/tape path) -> suite dies. changes.txt 1.1 ("Added tests for LDxR
+  and INxR block instructions which overwrite themselves") shows the
+  self-overwrite is intentional, so the author's run that produced ef3c3c61
+  must have diverged from the fixture's deterministic schedule somewhere —
+  an unaccounted divergence INSIDE the fixture's expected values, not a
+  CPU-side defect: every schedule opcode is sst-1000/1000, the block-move
+  semantics are pinned by 085-088's passing doc CRCs, and the emulator and
+  the faithful model agree on every captured byte. **ruled out**: a CPU-side
+  cause for the 089 residual — the emulator faithfully executes the
+  fixture's self-destruct; making 089 pass would require being unfaithful
+  (the zero-pass/65536-copy routes are both ruled out by 085-088's CRCs).
+
 ## Status (M3a-2i, e0207b4) — the 65536-copy stall is FIXED; 089 still lacks a verdict
 
 The BC=0 -> 65536 branch in the block-move arm is gone (`let count = if
