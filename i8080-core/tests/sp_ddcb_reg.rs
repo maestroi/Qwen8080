@@ -75,8 +75,8 @@ fn dd_cb_bit0_rm0_resets_s_and_n() {
 }
 
 /// sst "DD CB __ C0 0000": ix=0E8A d=95 (SIGNED: addr 0E1F) — mem
-/// 46->47, b=FA stays, f_in=a9 stays (SET never touches flags; the
-/// golden's b_out=47 is the dataset quirk — hardware leaves B).
+/// 46->47 AND b FA->47 (the result also lands in the op's register:
+/// the golden's b_out=47), f_in=a9 stays (SET never touches flags).
 #[test]
 fn dd_cb_set0_rm0_writes_memory_b_untouched() {
     let setup = vec![0xDD, 0x21, 0x8A, 0x0E] // LD IX,0E8Ah
@@ -87,12 +87,13 @@ fn dd_cb_set0_rm0_writes_memory_b_untouched() {
     let (cpu, mut bus) = run(&setup, 0xA9, &[0xF1, 0xDD, 0xCB, 0x95, 0xC0]);
     let st = cpu.get_state();
     assert_eq!(bus.read(0x0E1F), 0x47, "SET 0 writes (ix+d)");
-    assert_eq!(st.b, 0xFA, "B untouched");
+    assert_eq!(st.b, 0x47, "the result also lands in B (op's rm)");
     assert_eq!(st.f, 0xA9, "flags untouched");
 }
 
 /// sst "DD CB __ 80 0000" on the FD prefix: iy=EA03 d=3A -> addr EA3D,
-/// mem 1B->1A, b=E2 stays, f_in=54 stays.
+/// mem 1B->1A AND b E2->1A (rm!=6 writes the op's register too),
+/// f_in=54 stays.
 #[test]
 fn fd_cb_res0_rm0_writes_memory_b_untouched() {
     let setup = vec![0xFD, 0x21, 0x03, 0xEA] // LD IY,EA03h
@@ -103,14 +104,14 @@ fn fd_cb_res0_rm0_writes_memory_b_untouched() {
     let (cpu, mut bus) = run(&setup, 0x54, &[0xF1, 0xFD, 0xCB, 0x3A, 0x80]);
     let st = cpu.get_state();
     assert_eq!(bus.read(0xEA3D), 0x1A, "RES 0 writes (iy+d)");
-    assert_eq!(st.b, 0xE2, "B untouched");
+    assert_eq!(st.b, 0x1A, "the result also lands in B (op's rm)");
     assert_eq!(st.f, 0x54, "flags untouched");
 }
 
 /// sst "DD CB __ 00 0000": ix=0CF9 d=F2 (SIGNED: addr 0CEB) — mem
-/// FB->F7 (RLC of the memory byte), f_in=4F -> f_out=A1 (S,PV,C of the
-/// result; X/Y from the result: F7 bit5=1 -> Y), b=FB stays (the
-/// golden's b_out=F7 is the dataset quirk).
+/// FB->F7 (RLC of the memory byte) AND b FB->F7 (rm!=6 writes the op's
+/// register too), f_in=4F -> f_out=A1 (S,PV,C of the result; X/Y from
+/// the result: F7 bit5=1 -> Y).
 #[test]
 fn dd_cb_rlc_rm0_signed_disp_writes_memory() {
     let setup = vec![0xDD, 0x21, 0xF9, 0x0C] // LD IX,0CF9h
@@ -122,7 +123,7 @@ fn dd_cb_rlc_rm0_signed_disp_writes_memory() {
     let st = cpu.get_state();
     assert_eq!(bus.read(0x0CEB), 0xF7, "RLC writes (ix-14)");
     assert_eq!(st.f, 0xA1, "the golden's full F");
-    assert_eq!(st.b, 0xFB, "B untouched");
+    assert_eq!(st.b, 0xF7, "the result also lands in B (op's rm)");
 }
 
 /// rm=6 keeps the (ix+d) form (z80_ed.rs pins its X/Y-from-addrhi):

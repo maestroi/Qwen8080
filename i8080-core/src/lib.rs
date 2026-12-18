@@ -1507,23 +1507,27 @@ impl Cpu {
                         // DD CB d op: the displacement is consumed and the
                         // operand is ALWAYS the memory at (ix+d), whatever
                         // the op byte's rm field (SingleStepTests `dd cb`:
-                        // mem RMW in 1000/1000 cases of every op file; the
-                        // goldens' `b` field is the known dataset quirk —
-                        // b = the op's result on memory, the register
-                        // itself untouched). BIT's X/Y come from the
-                        // effective address's high byte for EVERY rm
-                        // (sst `dd cb __ 40`: addrhi 1000/1000, the
-                        // operand only 236; case 0001 discriminates).
+                        // mem RMW in 1000/1000 cases of every op file),
+                        // AND for rm!=6 the result ALSO lands in the
+                        // register the op names (the goldens' `b` field:
+                        // b = op(mem) in 1000/1000 of c0/80/00, untouched
+                        // in the rm=6 files; the tape's 079/084 CRCs —
+                        // registers+flags only — need it). BIT never
+                        // writes. BIT's X/Y come from the effective
+                        // address's high byte for EVERY rm (sst `dd cb
+                        // __ 40`: addrhi 1000/1000, the operand 236).
                         self.pc = self.pc.wrapping_add(1);
                         let d = self.disp(bus);
                         let sub2 = bus.read(self.pc);
                         self.pc = self.pc.wrapping_add(1);
                         let addr = base.wrapping_add(d as i16 as u16);
                         let v = bus.read(addr);
-                        let (res, mem_cyc) =
-                            self.cb_calc(sub2, v, Some((addr >> 8) as u8));
+                        let (res, mem_cyc) = self.cb_calc(sub2, v, Some((addr >> 8) as u8));
                         if let Some(res) = res {
                             bus.write(addr, res);
+                            if (sub2 & 7) != 6 {
+                                self.set_r(bus, sub2 & 7, res);
+                            }
                         }
                         Some(mem_cyc + 8)
                     }
