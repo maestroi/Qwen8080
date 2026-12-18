@@ -1055,18 +1055,16 @@ impl Cpu {
                     0xA0 | 0xA8 | 0xB0 | 0xB8 => {
                         // LDI/LDD (+ LDIR/LDDR): (DE) <- (HL), HL/DE step,
                         // BC--; H = 0, N = 0 (hardwired), P/V = BC != 0
-                        // after the decrement, S/Z/C untouched. The
-                        // repeats run while BC != 0 (BC = 0 copies 65536
-                        // bytes, as on hardware).
+                        // after the decrement, S/Z/C untouched. LDI/LDD
+                        // always move one byte (BC = 0 wraps to 0xFFFF);
+                        // the repeats iterate BC times, so BC = 0 iterates
+                        // zero times (the old BC=0 -> 65536 branch swept
+                        // memory and froze the z80doc tape at 089 —
+                        // M3a-2i, tests/z80_blockmove.rs).
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
                         let count = if sub >= 0xB0 {
-                            let bc = self.get_rp(0);
-                            if bc == 0 {
-                                65_536u32
-                            } else {
-                                u32::from(bc)
-                            }
+                            u32::from(self.get_rp(0))
                         } else {
                             1
                         };
