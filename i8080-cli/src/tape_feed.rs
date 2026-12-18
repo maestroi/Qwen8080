@@ -8,9 +8,11 @@
 //! and data bits as two pulses of 855 (reset) or 1710 (set) T-states with no
 //! gaps between sync and the first flag bit nor between bytes — and its LOAD
 //! (skoolkid 0556/05E3, LD_BYTES/LD_EDGE_1/LD_EDGE_2) decodes exactly that:
-//! LD_EDGE counts passes of 58 T-states into B (timeout when B wraps), the
-//! leader pair must land with B > $C6, the sync's first edge with B > $D4
-//! (≈996–3548 T after the last leader edge), and a bit reads 1 when B > $CB.
+//! LD_EDGE counts passes of 58 T-states into B without resetting it (the
+//! caller's constant is the base; timeout when B wraps to 0), the leader pair
+//! must land with B > $C6, LD_SYNC accepts the first edge with B < $D4
+//! (<≈1045 T after the count end; retries while B ≥ $D4, up to ≈3548 T), and
+//! a bit reads 1 when B > $CB.
 //!
 //! The leader is the ROM's 256 counted edge pairs after its confirm edge
 //! (NOTES's M3a-2 handoff: pair-256's 2nd edge lands at confirm + 256×4336,
@@ -58,10 +60,11 @@ fn block_bytes(flag: u8, data: &[u8]) -> Vec<u8> {
 pub struct BlockSpec {
     /// Leader edges from this block's first edge to its sync.
     pub leader_edges: u64,
-    /// Quiet gap from the last leader edge to the sync's first edge (the
-    /// LD_SYNC window is ≈(956, 2214] T: the edge must land B ≥ $D4 passes
-    /// after the confirm, and the sync's second edge must still be found
-    /// before B wraps).
+    /// Quiet gap from the last leader edge to the sync's first edge: it must
+    /// land inside LD_SYNC's close-edge window (B < $D4, <≈1045 T after the
+    /// 256-pair count end) — or up to ≈3548 T out, where LD_SYNC retries once
+    /// and the retry accepts it (measured: blk1 at 2728 T out, retry accepts
+    /// at 535 T — tests/sp_tape_decode.rs).
     pub sync_gap: u64,
 }
 
@@ -136,6 +139,7 @@ impl TapeFeed {
         let mut edges = Vec::new();
         let mut t = 0u64;
         let mut level = true; // the quiet tape idles high
+        let nblocks = TapReader::new(tap).count();
         for (i, block) in TapReader::new(tap).enumerate() {
             let block = block?;
             let spec = specs[i.min(specs.len() - 1)];
@@ -152,18 +156,26 @@ impl TapeFeed {
                 t += LEADER_PULSE;
             }
             // The sync: `spec.sync_gap` of quiet after the last leader edge,
-            // then the 'on' pulse (735 T); the ROM's LD_SYNC accepts the first
-            // edge in ≈(956, 2214] T as the sync marker, then the 'on' pulse's
-            // finishing edge (here the first data bit's start) as the next.
+            // then the 'on' pulse (735 T); LD_SYNC accepts the sync's first
+            // edge (B < $D4) as the marker, then 059B consumes the pulse's
+            // finishing edge — here the first data bit's first pulse's start.
             // The loop left t one pulse past the last edge; step back to it.
             t = t - LEADER_PULSE + spec.sync_gap;
             level = !level;
             edges.push((t, level));
             t += SYNC_ON;
             // The bytes: flag, data, parity — MSB first, each bit two pulses
-            // (the 'off' then the 'on') of 855 (0) or 1710 (1) T-states, no
-            // gaps (SA_BIT: "no gaps either between the sync pulse and the
-            // first bit of the flag, or between bytes").
+            // of 855 (0) or 1710 (1) T-states, no gaps (SA_BIT: "no gaps
+            // either between the sync pulse and the first bit of the flag, or
+            // between bytes"). The pulses ALTERNATE from the sync edge's level
+            // — every pushed edge must be a real transition: an even leader
+            // count leaves the wire high, the sync edge low, and a forced-low
+            // first pulse would be a phantom edge the ROM never sees, so its
+            // 059B 'on-pulse finishing edge' lands a whole pulse late and the
+            // flag byte misreads (measured: tests/sp_tape_decode.rs — blk1's
+            // FF flag decoded FE → LD_FLAG mismatch → tape error). Odd leader
+            // counts (the swept 1513) end low, so this is the classic
+            // off-then-on bit shape for them, unchanged.
             for &byte in &block_bytes(block.flag.byte(), block.data) {
                 for bit in (0..8).rev() {
                     let width = if byte & (1 << bit) != 0 {
@@ -171,13 +183,26 @@ impl TapeFeed {
                     } else {
                         BIT_RESET_PULSE
                     };
-                    level = false;
+                    level = !level;
                     edges.push((t, level));
                     t += width;
-                    level = true;
-                    edges.push((t, true));
+                    level = !level;
+                    edges.push((t, level));
                     t += width;
                 }
+            }
+            // The tape's end: the ROM measures the parity byte's last bit as
+            // (its pulse's start, the NEXT edge) — for every block but the
+            // last, that edge is the next block's first leader edge (the
+            // hold's 700 T lands inside the bit's window); for the last block
+            // the tape would simply end and the measurement times out (measured:
+            // tests/sp_tape_decode.rs — blk1's parity byte never decoded). One
+            // more real edge, one pulse-width past the last one (t already
+            // carries the last bit's width), so the bit reads from its own
+            // width: 0→189, 1→223, clean around the $CB threshold.
+            if i == nblocks - 1 {
+                level = !level;
+                edges.push((t, level));
             }
         }
         Ok(TapeFeed {

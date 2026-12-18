@@ -485,9 +485,26 @@ impl Default for TapeTuning {
             // LD_START locks ~25 frames later (measured: cyan at 301–305).
             feed_start_frame: 305,
             leader_edges: 1513,
-            sync_gap: 1400,
-            leader_edges2: 1513,
-            sync_gap2: 1400,
+            // LD_SYNC (058F) retries while B ≥ $D4 and accepts the first edge
+            // with B < $D4 — the sync's first edge must land <≈938T (358+10×58)
+            // after the count end, so the count's last edge is the retry anchor
+            // and 059B then consumes the sync's finishing edge (the first bit's
+            // off-start): every bit measures its OWN two pulses (0→194, 1→224,
+            // clean around $CB). At 1400/1700 the first edge was ≥$D4 away →
+            // retry locked the finishing edge → one-edge alignment shift →
+            // adjacent-pair 01/10 sums sat on the $CB threshold (FA-vs-00).
+            // Measured: tests/sp_tape_decode.rs.
+            sync_gap: 700,
+            // blk1's count end (256 pairs × 4336 T after its LD_WAIT+confirm)
+            // lands 2728 T before its sync edge at L2=1532: LD_SYNC retries
+            // once (B ≥ $D4) and the retry accepts the edge at 535 T (B <
+            // $D4) — measured: tests/sp_tape_decode.rs (count end 28236844,
+            // sync 28237379). The old 1514/1515 guesses came from the
+            // reversed-window misdiagnosis (one-edge alignment shift).
+            leader_edges2: 1532,
+            // Same close-edge window as the first block's (LD_SYNC accepts
+            // B < $D4, <≈938T after the count end).
+            sync_gap2: 700,
             block_hold: 700,
             run_margin: 20,
             feed2_lead: 5,
