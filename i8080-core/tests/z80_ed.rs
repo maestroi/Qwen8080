@@ -406,14 +406,15 @@ fn dd_cb_bit_s_reset_and_xy_from_addr() {
             bus.read(F1)
         );
     }
-    // Plain CB BIT 0,B (0x40) keeps S (p2's S=1) — the reset is DD/FD-only.
+    // Plain CB BIT 0,B (0x40) resets S too (b<7, the tape's 070-072 and
+    // the sst cb 40 golden) — p2's S=1 becomes 0.
     let mut setup = p2();
     setup.extend_from_slice(&mvi(0, 0x01));
     let (_, mut bus) = run_cpu(&setup, &[0xCB, 0x40], &push_psw());
     assert_eq!(
         bus.read(F1) & F_MASK,
-        0x91,
-        "CB 40 keeps S (got {:02X})",
+        0x11,
+        "CB 40 resets S (got {:02X})",
         bus.read(F1)
     );
 }

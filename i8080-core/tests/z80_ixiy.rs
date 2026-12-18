@@ -583,7 +583,7 @@ fn dd_cb_ixd_ops() {
     let mut setup = poke(DATA, 0x81);
     setup.extend_from_slice(&p3());
     setup.extend_from_slice(&[0xDD, 0x21, 0x00, 0x20]);
-    setup.extend_from_slice(&[0xDD, 0xCB, 0x00, 0x00]); // RLC (IX+0)
+    setup.extend_from_slice(&[0xDD, 0xCB, 0x00, 0x06]); // RLC (IX+0)
     setup.extend_from_slice(&push_psw());
     let (_cpu, mut bus) = run_cpu(&setup, &[]);
     assert_eq!(bus.read(DATA), 0x03, "RLC (IX+0)");
@@ -594,8 +594,8 @@ fn dd_cb_ixd_ops() {
     );
 
     // BIT 0,(IX+0) of 81h: Z=P/V=0, H=1, C kept (P2: C=1), and S RESET
-    // to 0 — the DD/FD CB BIT quirk (SingleStepTests dd/fd cb 46..7e,
-    // 10000 cases; plain CB keeps S, this form does not).
+    // to 0 — every BIT b<7 form resets S (the tape's 070-072 and the sst
+    // cb 40/46 + dd/fd cb 46..7e goldens).
     let mut setup = p2();
     setup.extend_from_slice(&poke(DATA, 0x81));
     setup.extend_from_slice(&[0xDD, 0x21, 0x00, 0x20, 0xDD, 0xCB, 0x00, 0x46]);
@@ -630,7 +630,7 @@ fn dd_cb_ixd_ops() {
     // BIT 7,(IX-8): IX = DATA+8, operand at DATA = 00h -> Z=P/V=1, H=1.
     let mut setup = p3();
     setup.extend_from_slice(&poke(DATA, 0x00));
-    setup.extend_from_slice(&[0xDD, 0x21, 0x08, 0x20, 0xDD, 0xCB, 0xF8, 0x47]);
+    setup.extend_from_slice(&[0xDD, 0x21, 0x08, 0x20, 0xDD, 0xCB, 0xF8, 0x7E]);
     setup.extend_from_slice(&push_psw());
     let (_cpu, mut bus) = run_cpu(&setup, &[]);
     assert_eq!(bus.read(DATA), 0x00, "BIT 7 (IX-8) never writes");

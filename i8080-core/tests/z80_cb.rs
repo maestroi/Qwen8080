@@ -172,7 +172,7 @@ fn set_res_all_registers_flags_untouched() {
 
 /// BIT on all eight registers and all eight bit positions, two presets:
 /// P3 (all clear: C=0, AC=0, S=0) and P2 (S=1, C=1). BIT rewrites Z/P-V
-/// (=!bit) and H (=1), never C; S only changes on bit 7.
+/// (=!bit) and H (=1), never C; S=0 for b<7 (every form), = bit 7 for b=7.
 #[test]
 fn bit_all_registers_all_bits() {
     for r in 0..8u8 {
@@ -188,13 +188,12 @@ fn bit_all_registers_all_bits() {
             assert_eq!(f & F_MASK, want, "BIT {b} of 80h, reg {r}");
 
             // v=00h, preset P2 (S=1, C=1): all bits zero -> Z=1,PV=1,H=1;
-            // bit 7 clears S, bits 0-6 keep S=1; C stays 1 everywhere.
+            // S=0 everywhere (b<7 resets it, b=7 takes bit 7 = 0); C stays 1.
             let mut setup = p2();
             setup.extend_from_slice(&setup_reg(r, 0x00));
             let (a, f) = run_body(&setup, 0x40 | (b << 3) | r, 0x78 + r);
             assert_eq!(a, 0x00, "BIT {b} of 00h, reg {r}");
-            let want = 0xD5 // S(kept for b<7), H, Z, P/V, C kept
-                - u8::from(b == 7) * 0x80; // S = the tested bit (0 here)
+            let want = 0x55; // S=0 for every bit, H, Z, P/V, C kept
             assert_eq!(f & F_MASK, want, "BIT {b} of 00h, reg {r}");
         }
     }

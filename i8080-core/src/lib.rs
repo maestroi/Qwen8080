@@ -411,15 +411,13 @@ impl Cpu {
                 self.p = bit == 0;
                 self.ac = true;
                 self.n = false;
-                // S: the operand's bit 7 on b=7; on b<7 plain CB keeps S
-                // while the DD/FD CB form resets it to 0 (SingleStepTests
-                // dd/fd cb 46..76: every b<7 case wants S=0 — ZEXALL's
-                // "bit n,(<ix,iy>+1)" group was the last red at 66/67).
-                if (sub >> 3) & 7 == 7 {
-                    self.s = bit != 0;
-                } else if addr_hi.is_some() {
-                    self.s = false;
-                }
+                // S: the operand's bit 7 on b=7; every b<7 form resets
+                // S to 0, plain CB included (the tape's 070-072 BIT CRCs
+                // and the SingleStepTests cb 40/46 goldens: every b<7
+                // case wants S=0 whatever the operand's bit 7 or the
+                // entering S — the old "plain CB keeps S, DD/FD CB
+                // resets" split was wrong).
+                self.s = (sub >> 3) & 7 == 7 && bit != 0;
                 // X/Y = the operand's bits 3/5 for register operands; the
                 // (rr) memory forms reflect the ADDRESS register's high
                 // byte instead: plain CB BIT b,(HL) uses H (z80_m10's
@@ -1506,21 +1504,35 @@ impl Cpu {
                         Some(cyc)
                     }
                     0xCB => {
-                        // DD CB d op: the CB computation on the (ix+d)
-                        // byte (the displacement's operand, then the op).
+                        // DD CB d op: the displacement is always consumed,
+                        // but the operand is (ix+d) only for rm=6 — a
+                        // register operand just rides the prefix (hardware:
+                        // DD CB 00 C0 = SET 0,B; the tape's 079/084 CRCs
+                        // failed while every rm routed to (ix+d)).
                         self.pc = self.pc.wrapping_add(1);
                         let d = self.disp(bus);
                         let sub2 = bus.read(self.pc);
                         self.pc = self.pc.wrapping_add(1);
-                        let addr = base.wrapping_add(d as i16 as u16);
-                        let v = bus.read(addr);
-                        // BIT's X/Y come from the effective address's high
-                        // byte (the addr_hi ruling), not the operand.
-                        let (res, mem_cyc) = self.cb_calc(sub2, v, Some((addr >> 8) as u8));
-                        if let Some(res) = res {
-                            bus.write(addr, res);
+                        if (sub2 & 7) == 6 {
+                            let addr = base.wrapping_add(d as i16 as u16);
+                            let v = bus.read(addr);
+                            // BIT's X/Y come from the effective address's
+                            // high byte (the addr_hi ruling), not the
+                            // operand.
+                            let (res, mem_cyc) = self.cb_calc(sub2, v, Some((addr >> 8) as u8));
+                            if let Some(res) = res {
+                                bus.write(addr, res);
+                            }
+                            Some(mem_cyc + 8)
+                        } else {
+                            let r = sub2 & 7;
+                            let v = self.get_r(bus, r);
+                            let (res, cyc) = self.cb_calc(sub2, v, None);
+                            if let Some(res) = res {
+                                self.set_r(bus, r, res);
+                            }
+                            Some(cyc + 8)
                         }
-                        Some(mem_cyc + 8)
                     }
                     0xE1 | 0xE3 | 0xE5 => {
                         // POP ix / EX (SP),ix / PUSH ix: the high byte
