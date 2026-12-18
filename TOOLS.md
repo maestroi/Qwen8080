@@ -33,6 +33,10 @@ cargo run -p i8080-cli -- asm game.asm -o game.bin    # assemble (once implement
 
 The shipped binary name is `i8080` (GOAL.md usage: `i8080 cpm ...`, `i8080 asm ...`, bare `i8080` for the TUI). Install path per GOAL.md: `cargo install --path i8080-cli`.
 
+Scratch tools (kept under `tools/`, one line each):
+
+- `tools/crcmodel.py LOG` — folds z80doc SWEEP_LOG traces (V/D dumps; hook documented in its docstring) into the harness's raw reflected CRC-32 and prints the 011/012 doc-CRC comparison. Used to pin z80doc test 012's divergence (M3a-2c-r3).
+
 ## verify.sh
 
 `./verify.sh` is the gate every increment must pass. It is adaptive:

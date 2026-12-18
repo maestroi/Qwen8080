@@ -965,29 +965,19 @@ impl Cpu {
                         Some(12)
                     }
                     // ---- 8-bit CPU ----
-                    0x44 => {
-                        // NEG: A <- -A; S/Z from the result, P/V = overflow
-                        // (only A = 80h overflows a negation), H = M3's
-                        // rule (the low nibble of A borrows), C = A != 0.
+                    0x44 | 0x4C | 0x54 | 0x5C | 0x64 | 0x6C | 0x74 | 0x7C => {
+                        // NEG (and the whole 44h..7Ch step-8 family, which
+                        // the real Z80 decodes identically — sst's 8000
+                        // cases admit no other rule; the manual's A' claim
+                        // for 4Ch is not what hardware does). A <- -A;
+                        // S/Z from the result, P/V = overflow (only A = 80h
+                        // overflows a negation), H = M3's rule (the low
+                        // nibble of A borrows), C = A != 0. z80doc's test
+                        // 012 "NEG'" walks all eight (CRC 6B734A21).
                         self.pc = self.pc.wrapping_add(1);
                         let a = self.a;
                         let r = 0u8.wrapping_sub(a);
                         self.a = r;
-                        self.ac = a & 0x0F != 0;
-                        self.cy = a != 0;
-                        self.flags_szp(r);
-                        self.p = a == 0x80;
-                        self.n = true;
-                        Some(8)
-                    }
-                    0x4C => {
-                        // NEG': A' <- -A' with NEG's flag rules computed
-                        // from A' (the main A/F are untouched) — z80doc's
-                        // test 012 ("NEG'") and sst `ed 4c` pin it.
-                        self.pc = self.pc.wrapping_add(1);
-                        let a = self.a2;
-                        let r = 0u8.wrapping_sub(a);
-                        self.a2 = r;
                         self.ac = a & 0x0F != 0;
                         self.cy = a != 0;
                         self.flags_szp(r);
@@ -1208,10 +1198,11 @@ impl Cpu {
                         Some(if passes > 1 { 21 } else { 16 })
                     }
                     _ => {
-                        // Undefined ED sub-opcode: a no-op on the real Z80
-                        // (8 T-states, one byte) — it must NOT fall through
-                        // to the 8080 decode, where 0x7C/0x5C/0x54 are
-                        // LD A,E,D,H (z80doc's 012 NEG' sweep walks them).
+                        // Remaining undefined ED sub-opcodes (the 44h..7Ch
+                        // step-8 NEG family is handled above): a no-op on
+                        // the real Z80 (8 T-states, one byte) — it must NOT
+                        // fall through to the 8080 decode, where 0x7C/0x5C/
+                        // 0x54 are LD A,E,D,H.
                         self.pc = self.pc.wrapping_add(1);
                         Some(8)
                     }

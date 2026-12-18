@@ -172,30 +172,28 @@ fn neg_rewrites_every_flag() {
     }
 }
 
-/// NEG' (ED 4C): A' <- 0-A' with NEG's flag rules (S/Z from the result,
-/// P/V = overflow only at A'=80h, H = the low nibble of A' non-zero,
-/// C = A' non-zero); the main A is untouched. Probed without a shadow
-/// register accessor: `EX AF,AF'` parks the value in A' (A' takes the old
-/// A regardless of its prior state), NEG' runs, `PUSH PSW` saves the flags
-/// it set and a second `EX AF,AF'` brings A' back into A for the compare.
-/// Same inputs/flags as `neg_rewrites_every_flag` — NEG' mirrors NEG.
+/// NEG' (ED 4C) on real hardware negates the MAIN A — not A' (the manual's
+/// claim is not what hardware does; sst's 1000 `ed 4c` cases admit no other
+/// rule). Seed A' with a known value, run NEG', `PUSH PSW` for the flags it
+/// set, then a second `EX AF,AF'` brings A' back into A: it must still be
+/// the untouched seed. Flags mirror `neg_rewrites_every_flag`.
 #[test]
-fn neg_prime_rewrites_shadow_and_flags() {
-    for (a2, res, want) in [
-        (0x00, 0x00, 0x40), // Z only
-        (0x7A, 0x86, 0x91), // S,H,C; PV=0 (S from a non-80h result)
-        (0x80, 0x80, 0x85), // S,PV,C; H=0 (low nibble zero)
-    ] {
-        let mut setup = mvi(7, a2); // MVI A,a2 — no flag effect
-        setup.push(0x08); // EX AF,AF': A' <- a2
+fn neg_prime_negates_main_a_not_shadow() {
+    for seed in [0x00u8, 0x7A, 0x80] {
+        let mut setup = mvi(7, seed); // MVI A,seed — no flag effect
+        setup.push(0x08); // EX AF,AF': A' <- seed, A <- old A (0)
+        setup.extend_from_slice(&mvi(7, 0x7A)); // A <- 7Ah (A' stays seed)
         let (cpu, mut bus) = run_cpu(&setup, &[0xED, 0x4C], &[0xF5, 0x08]);
-        assert_eq!(cpu.a(), res, "NEG' of {a2:02X}: A' result");
+        // The flags come from the MAIN A (7Ah -> 86h: S,H,C), not from A'
+        // or from a no-op visit; the EX after the PUSH brings the untouched
+        // seed back into A.
         assert_eq!(
             bus.read(F1) & F_MASK,
-            want,
-            "NEG' of {a2:02X}: flags (got {:02X})",
+            0x91,
+            "NEG' flags from main A=7Ah (got {:02X})",
             bus.read(F1)
         );
+        assert_eq!(cpu.a(), seed, "A' untouched (EX brought it back)");
     }
 }
 
