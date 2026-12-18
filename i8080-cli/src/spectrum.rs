@@ -11,6 +11,8 @@ use std::io::Write;
 
 use i8080_core::{Cpu, CpuKind, SpectrumBus, SP_FRAME_TSTATES};
 
+use crate::tape_feed::{BlockSpec, TapeFeed};
+
 /// The 48K ROM (Fuse's `roms/48.rom`, committed; SHA-256
 /// d55daa439b673b0e3f5897f99ac37ecb45f974d1862b4dadb85dec34af99cb42,
 /// GOAL "Facts about the target").
@@ -54,6 +56,10 @@ const PALETTE_BRIGHT: [(u8, u8, u8); 8] = [
 pub struct SpectrumMachine {
     pub cpu: Cpu,
     pub bus: SpectrumBus,
+    /// M3a-2: the tape waveform fed to EAR (IN 0xFE bit 6) during the run, if
+    /// a tape was given. Driven a step at a time by `run_budget` (the level at
+    /// each step's T-state), so the ROM's own loader decodes it.
+    pub ear_feed: Option<TapeFeed>,
 }
 
 impl SpectrumMachine {
@@ -62,16 +68,29 @@ impl SpectrumMachine {
         SpectrumMachine {
             cpu: Cpu::with_kind(CpuKind::Z80),
             bus: SpectrumBus::new(rom),
+            ear_feed: None,
         }
+    }
+
+    /// Attach a tape waveform anchored at machine T-state `start` (the EAR is
+    /// fed from it during `run_budget`).
+    pub fn set_ear_feed(&mut self, feed: TapeFeed) {
+        self.ear_feed = Some(feed);
     }
 
     /// Step until `cycles` T-states have been consumed, serving the ULA's
     /// frame interrupt (IM1, vector 0038h) when IFF1 is on: the bus queues
     /// the request, `request_irq` raises the CPU's line and `service_irq`
-    /// accepts it (clearing IFF1, as the hardware does).
+    /// accepts it (clearing IFF1, as the hardware does). With a tape attached
+    /// (`ear_feed`), EAR is set to the waveform's level at each step's
+    /// T-state before the step, so the ROM's loader reads it.
     pub fn run_budget(&mut self, cycles: u64) {
         let start = self.cpu.cycles();
         while self.cpu.cycles().wrapping_sub(start) < cycles {
+            if let Some(feed) = self.ear_feed.as_mut() {
+                let level = feed.ear_at(self.cpu.cycles());
+                self.bus.set_ear(level);
+            }
             if self.cpu.int_enabled() && self.bus.take_irq().is_some() {
                 self.cpu.request_irq(0x38);
                 self.cpu.service_irq(&mut self.bus);
@@ -420,6 +439,252 @@ pub fn run_headless(
     let pixels = render_frame(&machine.bus, frames);
     png_rgb(screenshot, FRAME_W, FRAME_H, &pixels)
         .map_err(|e| format!("{}: cannot write: {e}", screenshot.display()))
+}
+
+/// M3a-2 autostart/feed tuning, swept against the real loader (NOTES's M3a-2
+/// handoff: the loader's sync starts (956, 3493] T after its confirm edge +
+/// 256×4336; the leader is the ROM's 256 counted edge pairs). See
+/// [`run_headless_tape_tuned`].
+#[derive(Debug, Clone, Copy)]
+pub struct TapeTuning {
+    /// Frame `LOAD ""` ENTER is typed.
+    pub load_frame: u64,
+    /// Frame the tape's first leader edge is anchored at — the ROM's LD_START
+    /// (so the loader phase-locks onto edge 0; ~11 frames after the keys).
+    pub feed_start_frame: u64,
+    /// Leader edges of the FIRST block of a pair (the ROM's 256 counted pairs
+    /// + the LD_WAIT leader it burns before confirming).
+    pub leader_edges: u64,
+    /// Quiet gap from the last leader edge to the sync (the LD_SYNC window is
+    /// ≈(956, 2214] T: the edge must land ≥ $D4 passes after the confirm and
+    /// the sync's second edge must still be found before B wraps).
+    pub sync_gap: u64,
+    /// Leader edges of the SECOND block of a pair: its LD_BYTES re-enters with
+    /// the previous block's decode leftover in B, so its LD_WAIT burns a
+    /// different number of edges (swept).
+    pub leader_edges2: u64,
+    /// Sync gap of the second block (same window as the first's).
+    pub sync_gap2: u64,
+    /// Idle-high T-states held after each block's last bit, before the next
+    /// block's first leader edge: the ROM re-reads EAR at each block's LD_BYTES
+    /// entry (0562), and the hold gives it a clean idle-high to lock onto, so
+    /// every block's LD_START sees the same first-edge timing (swept).
+    pub block_hold: u64,
+    /// Frames after the first block pair's tape runs out before `RUN` ENTER.
+    pub run_margin: u64,
+    /// Frames after `RUN` before the second block pair's feed is anchored
+    /// (the program's `LOAD "" CODE` LD_START).
+    pub feed2_lead: u64,
+}
+
+impl Default for TapeTuning {
+    fn default() -> Self {
+        TapeTuning {
+            load_frame: 200,
+            // The 10-frame key cadence puts `LOAD ""` ENTER at load_frame+80;
+            // LD_START locks ~25 frames later (measured: cyan at 301–305).
+            feed_start_frame: 305,
+            leader_edges: 1513,
+            sync_gap: 1400,
+            leader_edges2: 1513,
+            sync_gap2: 1400,
+            block_hold: 700,
+            run_margin: 20,
+            feed2_lead: 5,
+        }
+    }
+}
+
+/// The autostart key events: `LOAD ""` ENTER at `load_frame` (the first key
+/// enters the editor in K mode, 'j' is the LOAD keyword, `"` is SYMBOL SHIFT +
+/// P, ENTER ends the line), then `RUN` ENTER at `run_frame` (the program's
+/// first line does the `LOAD "" CODE` and runs the code block). The cadence is
+/// the proven one (sp02's keys file, GOAL "Conventions"): every press and
+/// release 10 frames apart, the modifier pressed before and released after the
+/// key it modifies, so the ROM's keyboard scan reads each chord cleanly.
+pub fn autostart_events(load_frame: u64, run_frame: u64) -> Vec<KeyEvent> {
+    const STEP: u64 = 10;
+    // (row, bit) of each key: j = LOAD, symbol shift, p, enter, r = RUN.
+    let j = (6u8, 3u8);
+    let sym = (7u8, 1u8);
+    let p = (5u8, 0u8);
+    let enter = (6u8, 0u8);
+    let r = (2u8, 3u8);
+    let mut ev = Vec::new();
+    let mut x = load_frame;
+    let key = |ev: &mut Vec<KeyEvent>, x: &mut u64, k: (u8, u8), pressed: bool| {
+        ev.push(KeyEvent {
+            frame: *x,
+            row: k.0,
+            bit: k.1,
+            pressed,
+        });
+        *x += STEP;
+    };
+    // LOAD "" ENTER: j, then two SYMBOL SHIFT+P quotes, then ENTER.
+    key(&mut ev, &mut x, j, true);
+    key(&mut ev, &mut x, j, false);
+    for _ in 0..2 {
+        key(&mut ev, &mut x, sym, true);
+        key(&mut ev, &mut x, p, true);
+        key(&mut ev, &mut x, p, false);
+        key(&mut ev, &mut x, sym, false);
+    }
+    key(&mut ev, &mut x, enter, true);
+    key(&mut ev, &mut x, enter, false);
+    // RUN ENTER at run_frame.
+    let mut y = run_frame;
+    key(&mut ev, &mut y, r, true);
+    key(&mut ev, &mut y, r, false);
+    key(&mut ev, &mut y, enter, true);
+    key(&mut ev, &mut y, enter, false);
+    ev
+}
+
+/// Headless tape run (M3a-2): boot `rom`, type `LOAD ""` ENTER at boot so the
+/// ROM's own loader reads the tape fed through EAR, type `RUN` once the first
+/// block pair (the BASIC program) is in, and let the program's `LOAD "" CODE`
+/// read the code block — so `i8080 spectrum z80doc.tap` runs the test. The
+/// tape is fed as the ROM's SAVE-shaped waveform (see [`TapeFeed`]); each block
+/// pair is its own feed anchored so the loader phase-locks onto its first
+/// leader edge. Writes the final picture as a 352x288 RGB PNG.
+pub fn run_headless_tape(
+    rom: &[u8],
+    frames: u64,
+    screenshot: &Path,
+    tape: &Path,
+) -> Result<(), String> {
+    run_headless_tape_tuned(rom, frames, screenshot, tape, &TapeTuning::default())
+}
+
+/// [`run_headless_tape`] with explicit tuning (the sweep hooks).
+pub fn run_headless_tape_tuned(
+    rom: &[u8],
+    frames: u64,
+    screenshot: &Path,
+    tape: &Path,
+    tune: &TapeTuning,
+) -> Result<(), String> {
+    let machine = run_tape_machine(rom, frames, tape, tune)?;
+    let pixels = render_frame(&machine.bus, frames);
+    png_rgb(screenshot, FRAME_W, FRAME_H, &pixels)
+        .map_err(|e| format!("{}: cannot write: {e}", screenshot.display()))
+}
+
+/// The per-block specs both feeds share: the first block of a pair locks with
+/// `(leader_edges, sync_gap)`, the second with `(leader_edges2, sync_gap2)`
+/// (its LD_WAIT burns a different number of edges — see [`TapeTuning`]).
+fn tape_specs(tune: &TapeTuning) -> [BlockSpec; 2] {
+    [
+        BlockSpec {
+            leader_edges: tune.leader_edges,
+            sync_gap: tune.sync_gap,
+        },
+        BlockSpec {
+            leader_edges: tune.leader_edges2,
+            sync_gap: tune.sync_gap2,
+        },
+    ]
+}
+
+/// Run the tape pipeline (boot, `LOAD ""`, `RUN`, the code block) and return
+/// the machine, for the detector and the picture writer alike.
+fn run_tape_machine(
+    rom: &[u8],
+    frames: u64,
+    tape: &Path,
+    tune: &TapeTuning,
+) -> Result<SpectrumMachine, String> {
+    let tap = std::fs::read(tape).map_err(|e| format!("{}: cannot read: {e}", tape.display()))?;
+    let (first_pair, rest) =
+        crate::tape_feed::split_tap(&tap, 2).map_err(|e| format!("{}: {e}", tape.display()))?;
+    let specs = tape_specs(tune);
+    let mut machine = SpectrumMachine::new(rom);
+    let start1 = tune.feed_start_frame * SP_FRAME_TSTATES;
+    let feed1 = TapeFeed::new_blocks(&first_pair, start1, &specs, tune.block_hold)
+        .map_err(|e| format!("{}: {e}", tape.display()))?;
+    let feed1_end = start1 + feed1.end_time();
+    machine.set_ear_feed(feed1);
+    let run_frame = feed1_end / SP_FRAME_TSTATES + tune.run_margin;
+    let events = autostart_events(tune.load_frame, run_frame);
+    let mut feed2 = Some(
+        TapeFeed::new_blocks(
+            &rest,
+            (run_frame + tune.feed2_lead) * SP_FRAME_TSTATES,
+            &specs,
+            tune.block_hold,
+        )
+        .map_err(|e| format!("{}: {e}", tape.display()))?,
+    );
+    for frame in 1..=frames {
+        for ev in events.iter().filter(|e| e.frame == frame) {
+            machine.bus.set_key(ev.row, ev.bit, ev.pressed);
+        }
+        if frame == run_frame {
+            if let Some(f) = feed2.take() {
+                machine.set_ear_feed(f);
+            }
+        }
+        machine.frame();
+    }
+    Ok(machine)
+}
+
+/// The sweep hook: run the pipeline and report whether the code block landed
+/// at 32768 (the loader decoded both block pairs and the program's `LOAD ""
+/// CODE` wrote the code there).
+pub fn tape_code_loaded(
+    rom: &[u8],
+    frames: u64,
+    tape: &Path,
+    tune: &TapeTuning,
+) -> Result<bool, String> {
+    let machine = run_tape_machine(rom, frames, tape, tune)?;
+    let first = machine.bus.peek(32768);
+    Ok(first != 0)
+}
+
+/// The screen as 24 rows of text — each cell's eight glyph rows matched
+/// against the ROM's own charset (the same ground truth checks/text.py reads
+/// screenshots with), for detectors that read the ROM's reports.
+pub fn screen_text(bus: &SpectrumBus, rom: &[u8]) -> Vec<String> {
+    (0..24u16)
+        .map(|cy| {
+            (0..32u16)
+                .map(|cx| cell_code(bus, rom, cx, cy) as char)
+                .collect::<String>()
+        })
+        .collect()
+}
+
+/// The sweep hook for the first block pair only: boot, type `LOAD ""` ENTER,
+/// feed the first pair, and report whether the loader decoded it (the ROM's
+/// `0 OK` report on screen). This isolates the feed1 tuning (anchor, leader
+/// edges, sync gap) from the second pair's `RUN`/feed2 phase.
+pub fn tape_first_load_ok(
+    rom: &[u8],
+    frames: u64,
+    tape: &Path,
+    tune: &TapeTuning,
+) -> Result<bool, String> {
+    let tap = std::fs::read(tape).map_err(|e| format!("{}: cannot read: {e}", tape.display()))?;
+    let (first_pair, _rest) =
+        crate::tape_feed::split_tap(&tap, 2).map_err(|e| format!("{}: {e}", tape.display()))?;
+    let mut machine = SpectrumMachine::new(rom);
+    let start1 = tune.feed_start_frame * SP_FRAME_TSTATES;
+    let feed1 = TapeFeed::new_blocks(&first_pair, start1, &tape_specs(tune), tune.block_hold)
+        .map_err(|e| format!("{}: {e}", tape.display()))?;
+    machine.set_ear_feed(feed1);
+    let events = autostart_events(tune.load_frame, frames.saturating_add(1000)); // no RUN
+    for frame in 1..=frames {
+        for ev in events.iter().filter(|e| e.frame == frame) {
+            machine.bus.set_key(ev.row, ev.bit, ev.pressed);
+        }
+        machine.frame();
+    }
+    Ok(screen_text(&machine.bus, rom)
+        .iter()
+        .any(|row| row.contains("0 OK")))
 }
 
 /// Write `rgb` (w*h*3 bytes) as a non-interlaced 8-bit RGB PNG: IHDR +

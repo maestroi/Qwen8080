@@ -1,0 +1,229 @@
+//! M3a-2 — the EAR feed: a `.tap`'s blocks as the Sinclair tape waveform the
+//! ROM's own loader reads through EAR (IN 0xFE bit 6), fed as fast as the host
+//! can (GOAL's non-goals: no real tape speed, no border stripes).
+//!
+//! The pulse lengths are the committed ROM's own, not ours: its SAVE routine
+//! (skoolkid 04C2, SA_LEADER/SA_SYNC_1/SA_SYNC_2/SA_BIT_1/SA_BIT_2) writes
+//! leader pulses of 2168 T-states, a sync of a 667-T 'off' then a 735-T 'on',
+//! and data bits as two pulses of 855 (reset) or 1710 (set) T-states with no
+//! gaps between sync and the first flag bit nor between bytes — and its LOAD
+//! (skoolkid 0556/05E3, LD_BYTES/LD_EDGE_1/LD_EDGE_2) decodes exactly that:
+//! LD_EDGE counts passes of 58 T-states into B (timeout when B wraps), the
+//! leader pair must land with B > $C6, the sync's first edge with B > $D4
+//! (≈996–3548 T after the last leader edge), and a bit reads 1 when B > $CB.
+//!
+//! The leader is the ROM's 256 counted edge pairs after its confirm edge
+//! (NOTES's M3a-2 handoff: pair-256's 2nd edge lands at confirm + 256×4336,
+//! so the sync starts 956–3493 T after it — `SYNC_GAP`, swept against the real
+//! loader until z80doc decodes). `LEADER_EDGES` is the leader's edge count
+//! from the feed anchor to the sync; the anchor and the gap are the two swept
+//! constants.
+
+use crate::tape_tap::{TapError, TapReader};
+
+/// One leader pulse (the ROM's SA_LEADER: 2168 T-states per MIC edge).
+pub const LEADER_PULSE: u64 = 2168;
+/// Leader edges from the feed anchor to the sync (anchor + confirm + 256
+/// counted pairs); swept against the real loader (NOTES's handoff).
+pub const LEADER_EDGES: u64 = 1513;
+/// Quiet gap from the last leader edge to the sync's first edge; the ROM's
+/// LD_SYNC window is ≈(956, 3493] T (handoff), swept ±few hundred T.
+pub const SYNC_GAP: u64 = 1400;
+/// The sync's 'on' pulse (SA_SYNC_2: 735 T-states from OUT to OUT).
+pub const SYNC_ON: u64 = 735;
+/// A reset bit's pulses (SA_BIT: two of 855 T-states).
+pub const BIT_RESET_PULSE: u64 = 855;
+/// A set bit's pulses (SA_BIT: two of 1710 T-states).
+pub const BIT_SET_PULSE: u64 = 1710;
+
+/// One block's bytes to put on the tape: its flag byte and its data, with the
+/// XOR parity byte the loader recomputes (LD_BYTES builds parity with XOR and
+/// checks it is zero at the end).
+fn block_bytes(flag: u8, data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len() + 2);
+    out.push(flag);
+    out.extend_from_slice(data);
+    let chk = out.iter().fold(0u8, |a, &b| a ^ b);
+    out.push(chk);
+    out
+}
+
+/// One block's leader length and sync gap. The ROM's LD_WAIT burns a B-register
+/// dependent number of leader edges before its 256 counted pairs, and the
+/// leftover B differs per block (each LD_BYTES re-enter with the previous
+/// block's decode leftover), so every block's sync needs its own (leader, gap):
+/// swept against the real loader. Blocks past the end of a specs slice reuse
+/// its last spec.
+#[derive(Debug, Clone, Copy)]
+pub struct BlockSpec {
+    /// Leader edges from this block's first edge to its sync.
+    pub leader_edges: u64,
+    /// Quiet gap from the last leader edge to the sync's first edge (the
+    /// LD_SYNC window is ≈(956, 2214] T: the edge must land B ≥ $D4 passes
+    /// after the confirm, and the sync's second edge must still be found
+    /// before B wraps).
+    pub sync_gap: u64,
+}
+
+/// Split a tap's bytes after its first `n` blocks, for the per-LOAD feeds: the
+/// boot `LOAD ""` reads the first block pair (the BASIC program), the program's
+/// `LOAD "" CODE` the next pair (the code block), each fed as its own waveform
+/// so the ROM's loader phase-locks onto each block's first leader edge.
+pub fn split_tap(tap: &[u8], n: usize) -> Result<(Vec<u8>, Vec<u8>), TapError> {
+    let mut off = 0usize;
+    for _ in 0..n {
+        if tap.len() - off < 2 {
+            return Err(TapError::Truncated {
+                offset: off,
+                need: 2,
+            });
+        }
+        let ln = u16::from_le_bytes([tap[off], tap[off + 1]]) as usize;
+        let start = off;
+        off += 2 + ln;
+        if off > tap.len() {
+            return Err(TapError::Truncated {
+                offset: start,
+                need: ln + 2,
+            });
+        }
+    }
+    Ok((tap[..off].to_vec(), tap[off..].to_vec()))
+}
+
+/// The tape waveform: an edge timeline (T-state, EAR level after the edge) over
+/// the tap's blocks, anchored at a machine T-state (`start`). The ROM's loader
+/// sees it through `SpectrumBus::set_ear` (IN 0xFE bit 6).
+pub struct TapeFeed {
+    /// (timeline T-state, EAR level after the edge), ascending.
+    edges: Vec<(u64, bool)>,
+    /// Machine T-state at which timeline 0 begins.
+    start: u64,
+    /// Monotonic sampling cursor (the machine samples with rising t).
+    cursor: usize,
+    /// Level in effect before the first edge (the quiet tape's idle-high EAR).
+    idle: bool,
+}
+
+impl TapeFeed {
+    /// The waveform of `tap`'s blocks with every block given the same leader
+    /// length and sync gap, blocks back-to-back (no hold).
+    pub fn new(
+        tap: &[u8],
+        start: u64,
+        leader_edges: u64,
+        sync_gap: u64,
+    ) -> Result<TapeFeed, TapError> {
+        let spec = BlockSpec {
+            leader_edges,
+            sync_gap,
+        };
+        TapeFeed::new_blocks(tap, start, std::slice::from_ref(&spec), 0)
+    }
+
+    /// The waveform with one [`BlockSpec`] per block (extra blocks reuse the
+    /// last) and `block_hold` T-states of idle-high quiet held after each
+    /// block's last bit, before the next block's first leader edge. The hold
+    /// gives the ROM's per-block LD_BYTES re-entry (its `IN A,($FE)` at 0562
+    /// re-reads EAR) a clean idle-high to lock onto, so every block's loader
+    /// sees the same first-edge timing.
+    pub fn new_blocks(
+        tap: &[u8],
+        start: u64,
+        specs: &[BlockSpec],
+        block_hold: u64,
+    ) -> Result<TapeFeed, TapError> {
+        let mut edges = Vec::new();
+        let mut t = 0u64;
+        let mut level = true; // the quiet tape idles high
+        for (i, block) in TapReader::new(tap).enumerate() {
+            let block = block?;
+            let spec = specs[i.min(specs.len() - 1)];
+            // The leader: `spec.leader_edges` pulses of 2168 T-states,
+            // alternating levels; pulse 0 is the low one (the first edge after
+            // the quiet falls the level — the ROM's LD_START anchors on it).
+            if i > 0 {
+                // The hold: idle-high quiet since the block's last 'on' pulse.
+                t += block_hold;
+            }
+            for k in 0..spec.leader_edges {
+                level = if k == 0 { false } else { !level };
+                edges.push((t, level));
+                t += LEADER_PULSE;
+            }
+            // The sync: `spec.sync_gap` of quiet after the last leader edge,
+            // then the 'on' pulse (735 T); the ROM's LD_SYNC accepts the first
+            // edge in ≈(956, 2214] T as the sync marker, then the 'on' pulse's
+            // finishing edge (here the first data bit's start) as the next.
+            // The loop left t one pulse past the last edge; step back to it.
+            t = t - LEADER_PULSE + spec.sync_gap;
+            level = !level;
+            edges.push((t, level));
+            t += SYNC_ON;
+            // The bytes: flag, data, parity — MSB first, each bit two pulses
+            // (the 'off' then the 'on') of 855 (0) or 1710 (1) T-states, no
+            // gaps (SA_BIT: "no gaps either between the sync pulse and the
+            // first bit of the flag, or between bytes").
+            for &byte in &block_bytes(block.flag.byte(), block.data) {
+                for bit in (0..8).rev() {
+                    let width = if byte & (1 << bit) != 0 {
+                        BIT_SET_PULSE
+                    } else {
+                        BIT_RESET_PULSE
+                    };
+                    level = false;
+                    edges.push((t, level));
+                    t += width;
+                    level = true;
+                    edges.push((t, true));
+                    t += width;
+                }
+            }
+        }
+        Ok(TapeFeed {
+            edges,
+            start,
+            cursor: 0,
+            idle: true,
+        })
+    }
+
+    /// The edge timeline (timeline T-states), for tests.
+    pub fn edges(&self) -> &[(u64, bool)] {
+        &self.edges
+    }
+
+    /// The timeline T-state of the last edge (the waveform's end); the machine
+    /// T-state `start + end_time` is when the tape runs out.
+    pub fn end_time(&self) -> u64 {
+        self.edges.last().map_or(0, |&(t, _)| t)
+    }
+
+    /// The EAR level at machine T-state `t` (binary search — the machine
+    /// drives `ear_at`, which advances the cursor instead).
+    pub fn sample(&self, t: u64) -> bool {
+        if t < self.start {
+            return self.idle;
+        }
+        let t = t - self.start;
+        match self.edges.binary_search_by(|&(et, _)| et.cmp(&t)) {
+            Ok(i) => self.edges[i].1,
+            Err(0) => self.idle,
+            Err(i) => self.edges[i - 1].1,
+        }
+    }
+
+    /// The EAR level at machine T-state `t`, advancing the cursor (the
+    /// machine samples once per step with rising t — O(1) amortised).
+    pub fn ear_at(&mut self, t: u64) -> bool {
+        if t < self.start {
+            return true;
+        }
+        let t = t - self.start;
+        while self.cursor < self.edges.len() && self.edges[self.cursor].0 <= t {
+            self.idle = self.edges[self.cursor].1;
+            self.cursor += 1;
+        }
+        self.idle
+    }
+}

@@ -1071,9 +1071,9 @@ fn run_spectrum(args: &[&str]) -> ExitCode {
             }
         }
     }
-    if !positional.is_empty() {
+    if !positional.is_empty() && !headless {
         eprintln!(
-            "i8080: spectrum: {}: tape and snapshot files come later (see i8080 --help)",
+            "i8080: spectrum: {}: a tape needs --headless (see i8080 --help)",
             positional[0]
         );
         return ExitCode::FAILURE;
@@ -1099,12 +1099,23 @@ fn run_spectrum(args: &[&str]) -> ExitCode {
         );
         return ExitCode::FAILURE;
     };
-    match i8080_cli::spectrum::run_headless(
-        i8080_cli::spectrum::SP48_ROM,
-        frames,
-        std::path::Path::new(screenshot),
-        keys.map(std::path::Path::new),
-    ) {
+    // A positional argument is the tape: fed through EAR to the ROM's own
+    // loader with boot autostart (M3a-2). Without one, the scripted-keys run.
+    let result = match positional.first().copied() {
+        Some(tape) => i8080_cli::spectrum::run_headless_tape(
+            i8080_cli::spectrum::SP48_ROM,
+            frames,
+            std::path::Path::new(screenshot),
+            std::path::Path::new(tape),
+        ),
+        None => i8080_cli::spectrum::run_headless(
+            i8080_cli::spectrum::SP48_ROM,
+            frames,
+            std::path::Path::new(screenshot),
+            keys.map(std::path::Path::new),
+        ),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("i8080: spectrum: {why}");
