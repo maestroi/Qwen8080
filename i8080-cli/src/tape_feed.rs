@@ -38,18 +38,6 @@ pub const BIT_RESET_PULSE: u64 = 855;
 /// A set bit's pulses (SA_BIT: two of 1710 T-states).
 pub const BIT_SET_PULSE: u64 = 1710;
 
-/// One block's bytes to put on the tape: its flag byte and its data, with the
-/// XOR parity byte the loader recomputes (LD_BYTES builds parity with XOR and
-/// checks it is zero at the end).
-fn block_bytes(flag: u8, data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(data.len() + 2);
-    out.push(flag);
-    out.extend_from_slice(data);
-    let chk = out.iter().fold(0u8, |a, &b| a ^ b);
-    out.push(chk);
-    out
-}
-
 /// One block's leader length and sync gap. The ROM's LD_WAIT burns a B-register
 /// dependent number of leader edges before its 256 counted pairs, and the
 /// leftover B differs per block (each LD_BYTES re-enter with the previous
@@ -139,9 +127,18 @@ impl TapeFeed {
         let mut edges = Vec::new();
         let mut t = 0u64;
         let mut level = true; // the quiet tape idles high
-        let nblocks = TapReader::new(tap).count();
-        for (i, block) in TapReader::new(tap).enumerate() {
-            let block = block?;
+                              // Frame the blocks raw (no checksum/flag validation): the feed puts the
+                              // tape's bytes on the wire verbatim — flag, data and the file's own XOR
+                              // parity byte — so a corrupted block is decoded by the ROM's loader,
+                              // which reports its own `R Tape loading error`, instead of being
+                              // rejected here before the machine runs (tests/sp_tape_corrupt.rs).
+        let mut reader = TapReader::new(tap);
+        let mut bodies: Vec<&[u8]> = Vec::new();
+        while let Some(raw) = reader.next_raw() {
+            bodies.push(raw?);
+        }
+        let nblocks = bodies.len();
+        for (i, &body) in bodies.iter().enumerate() {
             let spec = specs[i.min(specs.len() - 1)];
             // The leader: `spec.leader_edges` pulses of 2168 T-states,
             // alternating levels; pulse 0 is the low one (the first edge after
@@ -176,7 +173,7 @@ impl TapeFeed {
             // FF flag decoded FE → LD_FLAG mismatch → tape error). Odd leader
             // counts (the swept 1513) end low, so this is the classic
             // off-then-on bit shape for them, unchanged.
-            for &byte in &block_bytes(block.flag.byte(), block.data) {
+            for &byte in body {
                 for bit in (0..8).rev() {
                     let width = if byte & (1 << bit) != 0 {
                         BIT_SET_PULSE

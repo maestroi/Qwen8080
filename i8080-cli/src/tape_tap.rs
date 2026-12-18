@@ -193,3 +193,46 @@ impl<'a> Iterator for TapReader<'a> {
         Some(Ok(TapBlock { flag, data }))
     }
 }
+
+impl<'a> TapReader<'a> {
+    /// The next block's body bytes exactly as they lie on the tape — flag, data
+    /// and the XOR parity byte — framed by the 2-byte length, with NO checksum
+    /// or flag validation. The EAR feed wants the tape's bytes verbatim so a
+    /// corrupted block reaches the ROM's loader (which reports its own tape
+    /// error) instead of being rejected here; header parsing keeps using the
+    /// validating [`Iterator`](TapReader) above. `None` at a clean end; a
+    /// truncated tail yields one `Truncated` error (framing needs the length).
+    pub fn next_raw(&mut self) -> Option<Result<&'a [u8], TapError>> {
+        let off = self.pos;
+        if self.bytes.len() - off < 2 {
+            if self.bytes.len() == off {
+                return None; // clean end
+            }
+            self.pos = self.bytes.len(); // one error, then stop (never loop)
+            return Some(Err(TapError::Truncated {
+                offset: off,
+                need: 2 - (self.bytes.len() - off),
+            }));
+        }
+        let len = u16::from_le_bytes([self.bytes[off], self.bytes[off + 1]]) as usize;
+        if len < 2 {
+            // A block holds flag + data + checksum, so at least 2 bytes after
+            // the length; 0/1 would frame nothing.
+            self.pos = self.bytes.len();
+            return Some(Err(TapError::Truncated {
+                offset: off + 2,
+                need: 0,
+            }));
+        }
+        let body_off = off + 2;
+        if self.bytes.len() - body_off < len {
+            self.pos = self.bytes.len();
+            return Some(Err(TapError::Truncated {
+                offset: body_off,
+                need: len - (self.bytes.len() - body_off),
+            }));
+        }
+        self.pos = body_off + len;
+        Some(Ok(&self.bytes[body_off..body_off + len]))
+    }
+}
