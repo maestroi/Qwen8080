@@ -980,6 +980,21 @@ impl Cpu {
                         self.n = true;
                         Some(8)
                     }
+                    0x4C => {
+                        // NEG': A' <- -A' with NEG's flag rules computed
+                        // from A' (the main A/F are untouched) — z80doc's
+                        // test 012 ("NEG'") and sst `ed 4c` pin it.
+                        self.pc = self.pc.wrapping_add(1);
+                        let a = self.a2;
+                        let r = 0u8.wrapping_sub(a);
+                        self.a2 = r;
+                        self.ac = a & 0x0F != 0;
+                        self.cy = a != 0;
+                        self.flags_szp(r);
+                        self.p = a == 0x80;
+                        self.n = true;
+                        Some(8)
+                    }
                     0x45 | 0x4D => {
                         // RETN/RETI: pop PC, IFF1 <- IFF2 (no flag effect).
                         self.pc = self.pc.wrapping_add(1);

@@ -172,6 +172,33 @@ fn neg_rewrites_every_flag() {
     }
 }
 
+/// NEG' (ED 4C): A' <- 0-A' with NEG's flag rules (S/Z from the result,
+/// P/V = overflow only at A'=80h, H = the low nibble of A' non-zero,
+/// C = A' non-zero); the main A is untouched. Probed without a shadow
+/// register accessor: `EX AF,AF'` parks the value in A' (A' takes the old
+/// A regardless of its prior state), NEG' runs, `PUSH PSW` saves the flags
+/// it set and a second `EX AF,AF'` brings A' back into A for the compare.
+/// Same inputs/flags as `neg_rewrites_every_flag` — NEG' mirrors NEG.
+#[test]
+fn neg_prime_rewrites_shadow_and_flags() {
+    for (a2, res, want) in [
+        (0x00, 0x00, 0x40), // Z only
+        (0x7A, 0x86, 0x91), // S,H,C; PV=0 (S from a non-80h result)
+        (0x80, 0x80, 0x85), // S,PV,C; H=0 (low nibble zero)
+    ] {
+        let mut setup = mvi(7, a2); // MVI A,a2 — no flag effect
+        setup.push(0x08); // EX AF,AF': A' <- a2
+        let (cpu, mut bus) = run_cpu(&setup, &[0xED, 0x4C], &[0xF5, 0x08]);
+        assert_eq!(cpu.a(), res, "NEG' of {a2:02X}: A' result");
+        assert_eq!(
+            bus.read(F1) & F_MASK,
+            want,
+            "NEG' of {a2:02X}: flags (got {:02X})",
+            bus.read(F1)
+        );
+    }
+}
+
 /// RLD/RRD: the fixture ZEXDOC's hardware swaps the two data ops — ED 67
 /// performs the RRD rotation ((HL) <- (HL>>4) | A&0x0F<<4, A <- A&0xF0 |
 /// HL&0x0F) and ED 6F the RLD one ((HL) <- HL&0x0F<<4 | A&0x0F,
