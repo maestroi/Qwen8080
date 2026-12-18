@@ -56,15 +56,24 @@ fn loader_decodes_first_pair_and_sync_lands_in_the_count_window() {
     let tune = TapeTuning::default();
     let start1 = tune.feed_start_frame * TFRAME;
     let specs = [
-        BlockSpec { leader_edges: tune.leader_edges, sync_gap: tune.sync_gap },
-        BlockSpec { leader_edges: tune.leader_edges2, sync_gap: tune.sync_gap2 },
+        BlockSpec {
+            leader_edges: tune.leader_edges,
+            sync_gap: tune.sync_gap,
+        },
+        BlockSpec {
+            leader_edges: tune.leader_edges2,
+            sync_gap: tune.sync_gap2,
+        },
     ];
     // blk1's landmarks on the machine T-state axis (the feed's own layout):
     // blk0's on-tape body is the 19 bytes after its 2-byte length (flag,
     // header, XOR parity — exactly what the feed puts on the wire).
     let ln0 = u16::from_le_bytes([first_pair[0], first_pair[1]]) as usize;
-    let blk0_len =
-        block_len(specs[0].leader_edges, specs[0].sync_gap, &first_pair[2..2 + ln0]);
+    let blk0_len = block_len(
+        specs[0].leader_edges,
+        specs[0].sync_gap,
+        &first_pair[2..2 + ln0],
+    );
     let blk1_start = start1 + blk0_len + tune.block_hold;
     let blk1_sync_edge =
         blk1_start + (specs[1].leader_edges - 1) * LEADER_PULSE + specs[1].sync_gap;
@@ -74,8 +83,8 @@ fn loader_decodes_first_pair_and_sync_lands_in_the_count_window() {
     // record every pass through the post-count state `ld b,$C9` at 0x058F —
     // the ROM's leader-pair-count end, one per block.
     let mut machine = SpectrumMachine::new(SP48_ROM);
-    let feed = TapeFeed::new_blocks(&first_pair, start1, &specs, tune.block_hold)
-        .expect("build feed");
+    let feed =
+        TapeFeed::new_blocks(&first_pair, start1, &specs, tune.block_hold).expect("build feed");
     let wire_edges: Vec<(u64, bool)> = feed.edges().to_vec();
     machine.set_ear_feed(feed);
     let frames = 600u64;
@@ -108,24 +117,28 @@ fn loader_decodes_first_pair_and_sync_lands_in_the_count_window() {
                 // 05FA = edge found (with B).
                 // Landmarks (LD_START/LD_WAIT/leader/sync/collect) for the
                 // count-placement measurement; byte forensics over the feed.
-                if matches!(pc, 0x055C | 0x056C | 0x0574 | 0x0580 | 0x058F | 0x0591 | 0x059B)
-                    || (matches!(pc, 0x05B3 | 0x05B5 | 0x05B6 | 0x05D1 | 0x05D8 | 0x05AE | 0x05E0 | 0x0556 | 0x05CA | 0x05FA)
-                        && t > 24_000_000)
+                if matches!(
+                    pc,
+                    0x055C | 0x056C | 0x0574 | 0x0580 | 0x058F | 0x0591 | 0x059B
+                ) || (matches!(
+                    pc,
+                    0x05B3
+                        | 0x05B5
+                        | 0x05B6
+                        | 0x05D1
+                        | 0x05D8
+                        | 0x05AE
+                        | 0x05E0
+                        | 0x0556
+                        | 0x05CA
+                        | 0x05FA
+                ) && t > 24_000_000)
                 {
                     let st = machine.cpu.get_state();
                     if pc == 0x05AE && store_ix.is_none() && t > 28_000_000 {
                         store_ix = Some(st.ix);
                     }
-                    loader_trace.push((
-                        t,
-                        pc,
-                        st.a,
-                        st.b,
-                        st.c,
-                        st.h,
-                        st.l,
-                        st.f,
-                    ));
+                    loader_trace.push((t, pc, st.a, st.b, st.c, st.h, st.l, st.f));
                 }
             }
             if pc == 0x058F {
@@ -160,7 +173,9 @@ fn loader_decodes_first_pair_and_sync_lands_in_the_count_window() {
     let newppc = machine.bus.peek(0x5C42) as u16 | (machine.bus.peek(0x5C43) as u16) << 8;
     let prog = machine.bus.peek(0x5C53) as u16 | (machine.bus.peek(0x5C54) as u16) << 8;
     for &(name, addr) in &[("NEWPPC", newppc), ("PROG", prog)] {
-        let bytes: Vec<u8> = (0..32).map(|i| machine.bus.peek(addr.wrapping_add(i))).collect();
+        let bytes: Vec<u8> = (0..32)
+            .map(|i| machine.bus.peek(addr.wrapping_add(i)))
+            .collect();
         eprintln!("  {name} @{addr:04X}: {:02X?}", bytes);
     }
     // The post-load path: unique PCs with first/last seen + counts.
@@ -204,11 +219,7 @@ fn loader_decodes_first_pair_and_sync_lands_in_the_count_window() {
         .filter(|&&(t, pc, ..)| pc == 0x05AE && (24_500_000..=25_000_000).contains(&t))
         .map(|&(_, _, _, _, _, _, l, _)| l)
         .collect();
-    eprintln!(
-        "blk0 stored bytes ({}): {:02X?}",
-        decoded0.len(),
-        decoded0
-    );
+    eprintln!("blk0 stored bytes ({}): {:02X?}", decoded0.len(), decoded0);
     eprintln!("blk0 fixture body  ({}): {:02X?}", want0.len(), want0);
     // The same read for blk1 (the data block): its stores over its decode
     // window vs the fixture body (flag FF + data + parity).
@@ -222,11 +233,7 @@ fn loader_decodes_first_pair_and_sync_lands_in_the_count_window() {
         .filter(|&&(t, pc, ..)| pc == 0x05AE && (28_200_000..=30_500_000).contains(&t))
         .map(|&(_, _, _, _, _, _, l, _)| l)
         .collect();
-    eprintln!(
-        "blk1 stored bytes ({}): {:02X?}",
-        decoded1.len(),
-        decoded1
-    );
+    eprintln!("blk1 stored bytes ({}): {:02X?}", decoded1.len(), decoded1);
     eprintln!("blk1 fixture body  ({}): {:02X?}", ln1.len(), ln1);
     for i in 0..decoded1.len().min(ln1.len()) {
         if decoded1[i] != ln1[i] {
@@ -264,7 +271,10 @@ fn loader_decodes_first_pair_and_sync_lands_in_the_count_window() {
     let w0 = 24_595_000u64..=24_720_000;
     let mut events: Vec<(u64, &str, String)> = Vec::new();
     for &(t, pc, _a, b, _c, _h, l, _f) in loader_trace.iter() {
-        if matches!(pc, 0x055C | 0x056C | 0x0574 | 0x0580 | 0x058F | 0x0591 | 0x059B) {
+        if matches!(
+            pc,
+            0x055C | 0x056C | 0x0574 | 0x0580 | 0x058F | 0x0591 | 0x059B
+        ) {
             events.push((t, "LAND", format!("pc={pc:04X} B={b:02X} l={l:02X}")));
         } else if w0.contains(&t) && pc == 0x05D1 {
             let bit = if b > 0xCB { 1 } else { 0 };
@@ -294,7 +304,11 @@ fn loader_decodes_first_pair_and_sync_lands_in_the_count_window() {
 
     // The measurement: blk1's true count end = the last 0x058F pass before
     // blk1's sync edge; the sync must land in the ROM's window after it.
-    let blk1_end = count_ends.iter().rev().find(|&&t| t < blk1_sync_edge).copied();
+    let blk1_end = count_ends
+        .iter()
+        .rev()
+        .find(|&&t| t < blk1_sync_edge)
+        .copied();
     match blk1_end {
         Some(end) => {
             let delta = blk1_sync_edge - end;
@@ -316,5 +330,8 @@ fn loader_decodes_first_pair_and_sync_lands_in_the_count_window() {
     // The item's visible: `LOAD ""` completed — BASIC printed `0 OK, 0:1`.
     let rows = screen_text(&machine.bus, SP48_ROM);
     let ok = rows.iter().any(|r| r.contains("0 OK"));
-    assert!(ok, "screen lacks `0 OK` — the loader did not decode; screen:\n{rows:?}");
+    assert!(
+        ok,
+        "screen lacks `0 OK` — the loader did not decode; screen:\n{rows:?}"
+    );
 }

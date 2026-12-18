@@ -107,10 +107,14 @@ fn data_bits_are_two_pulses_msb_first_with_parity_last() {
             idx += 2;
         }
     }
-    // Nothing follows: the tape ends quiet, and the last bit's 'on' pulse
-    // (high) holds until it ends, with its 'off' pulse (low) before it.
-    assert_eq!(idx, e.len(), "no edges after the parity byte");
-    assert!(feed.sample(t), "quiet tape reads EAR idle-high");
+    // The last block ends with ONE more real edge, one pulse width past the
+    // last one (measured: the ROM measures the parity byte's last bit as its
+    // pulse's start — the NEXT edge — and with no edge there the measurement
+    // timed out). It flips the wire low, so the parity bit reads from its own
+    // width.
+    assert_eq!(idx + 1, e.len(), "one end edge after the parity byte");
+    assert_eq!(e[idx].0, t, "end edge one pulse past the last one");
+    assert!(!e[idx].1, "the end edge flips low");
     assert!(
         feed.sample(t - 1),
         "the last 'on' pulse is high before it ends"
@@ -145,8 +149,9 @@ fn blocks_follow_each_other_back_to_back() {
     let e = feed.edges();
     // Block 1: 5 leader + 1 sync + 19 bytes x 16 bit edges = 310 edges.
     let block1_edges = 1 + LEADER_EDGES as usize + 19 * 16;
-    // Block 2: 5 leader + 1 sync + 3 bytes x 16 bit edges = 54 edges.
-    assert_eq!(e.len(), block1_edges + 54, "both blocks in the timeline");
+    // Block 2: 5 leader + 1 sync + 3 bytes x 16 bit edges + 1 end edge (the
+    // last block's measured parity-bit end edge) = 55 edges.
+    assert_eq!(e.len(), block1_edges + 55, "both blocks in the timeline");
     let restart = e[block1_edges];
     assert!(!restart.1, "the second block's first leader pulse is low");
     assert_eq!(e[block1_edges + 1].0 - restart.0, LEADER_PULSE);
