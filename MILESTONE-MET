@@ -1,6 +1,4 @@
-M3a-1 check: cargo build -q -p i8080-cli --release && cargo test -q -p i8080-cli --test tape_tap && sh checks/sp01.sh && sh checks/sp02.sh
-real output (commit 7c20ab2):
-test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
-sp01: PASS
-sp02: PASS
-(./verify.sh on the same tree: verify: OK)
+M3a-2a EAR wiring and tape feed — check run 2026-12-18 (HEAD 30d803a):
+$ cargo build -q -p i8080-cli --release && cargo test -q -p i8080-cli && timeout 300 ./target/release/i8080 spectrum fixtures/z80test/z80test-1.2a/z80doc.tap --headless --frames 300 --screenshot /tmp/opencode/sp-tape-feed.png && sh checks/sp01.sh && sh checks/sp02.sh
+rc 0; 85 test binaries ok (tape_feed 5 passed); sp01: PASS; sp02: PASS; ./verify.sh → "verify: OK"
+Screen (checks/text.py): LOAD ""L — the ROM editor holds the autostart-typed LOAD "", loader reached, clean exit. Evidence .git/openloop-evidence/m3a-2a.txt + m3a-2a.png.
