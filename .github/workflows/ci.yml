@@ -92,6 +92,23 @@ jobs:
           python3 checks/text.py /tmp/sp-tape-feed.png | grep -q 'LOAD'
           echo "tape-feed run line: OK (the ROM editor holds LOAD \"\", loader reached)"
 
+      - name: "tape decoded — `i8080 spectrum z80doc.tap --headless --frames 6000` shows the loaded program's own screen (M3a-2b)"
+        run: |
+          set -e
+          d=fixtures/z80test
+          mkdir -p "$d"
+          [ -d "$d/z80test-1.2a" ] || {
+            curl -fsSL --retry 2 --max-time 300 -o "$d/z80test-1.2a.zip" \
+              https://github.com/raxoft/z80test/releases/download/v1.2a/z80test-1.2a.zip
+            unzip -q -o "$d/z80test-1.2a.zip" -d "$d"
+          }
+          f=$(find "$d" -name 'z80doc.tap' | head -1)
+          [ -n "$f" ] || { echo "no z80doc.tap in the fetched zip" >&2; exit 1; }
+          timeout 1800 ./target/release/i8080 spectrum "$f" --headless \
+            --frames 6000 --screenshot /tmp/sp-load-run.png
+          python3 checks/text.py /tmp/sp-load-run.png | grep -q 'SELF TEST OK\|Z80 doc'
+          echo "tape-decode run line: OK (the loaded z80doc's own screen is up)"
+
       - name: "z80doc run line — `i8080 spectrum z80doc.tap` ends `Result: all tests passed.` (strict from M3a-2c; skips until then)"
         run: |
           set -e
