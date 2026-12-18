@@ -1,4 +1,2 @@
-M3a-2a EAR wiring and tape feed — check run 2026-12-18 (HEAD 30d803a):
-$ cargo build -q -p i8080-cli --release && cargo test -q -p i8080-cli && timeout 300 ./target/release/i8080 spectrum fixtures/z80test/z80test-1.2a/z80doc.tap --headless --frames 300 --screenshot /tmp/opencode/sp-tape-feed.png && sh checks/sp01.sh && sh checks/sp02.sh
-rc 0; 85 test binaries ok (tape_feed 5 passed); sp01: PASS; sp02: PASS; ./verify.sh → "verify: OK"
-Screen (checks/text.py): LOAD ""L — the ROM editor holds the autostart-typed LOAD "", loader reached, clean exit. Evidence .git/openloop-evidence/m3a-2a.txt + m3a-2a.png.
+M3a-2b check (head e9f36b8+): cargo build -q -p i8080-cli --release && i8080 spectrum z80doc.tap --headless --frames 6000 --screenshot /tmp/opencode/sp-load-run.png && python3 checks/text.py ... | grep -q 'SELF TEST OK\|Z80 doc' && sh checks/sp01.sh && sh checks/sp02.sh
+Real output: screen reads "Z80 doc test       © 2012 RAXOFT" / "000 SELF TEST                 OK" (evidence .git/openloop-evidence/sp-load-run.txt); "sp01: PASS"; "sp02: PASS"; ITEM-CHECK-RC=0; ./verify.sh -> "verify: OK" rc 0.
