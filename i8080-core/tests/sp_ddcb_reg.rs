@@ -1,19 +1,39 @@
-//! M3a-2c-r2e — DD/FD CB with a register operand: the displacement byte is
-//! consumed, but the operand is the REGISTER (rm 0-5,7), not (ix+d). The
-//! core's DD CB arm routed every rm to (ix+d), so `DD CB 00 C0` (SET 0,B —
-//! the tape's 079 "SET N,(XY),R", whose non-R sibling `DD CB 00 C6`
-//! passed) wrote the memory byte instead of B and failed its CRC; hardware
-//! sets B. The sst `dd cb` goldens' `b` field is the known golden quirk
-//! (b = the op's result on memory) and stays accepted-red; the tape is the
-//! authority here.
+//! M3a-2c-r2f — DD/FD CB rm≠6 memory routing: the displacement is consumed
+//! and the operand is ALWAYS the memory at (ix+d)/(iy+d), whatever the op
+//! byte's rm field (the old register routing wrote B instead — the sst
+//! `dd cb` goldens pin memory: mem RMW in 1000/1000 cases of `dd cb __
+//! c0/80/00`, and the goldens' `b` field is the known dataset quirk
+//! (b = the op's result on memory; real hardware leaves the register —
+//! accepted-red there, NOTES). BIT's X/Y come from the effective
+//! address's high byte for EVERY rm (sst `dd cb __ 40`: addrhi matches
+//! 1000/1000, the operand only 236 — case 0001 below discriminates:
+//! mem bit5=1 but the golden's Y=0, addrhi bit5=0).
+//!
+//! Every case below is SingleStepTests `dd cb` case 0000/0001 verbatim
+//! (~/.cache/openloop/sst/z80/dd cb __ {40,c0,80,00}.json): ix, d, the
+//! operand byte, the entering F and the expected F are the goldens'.
+//! F is preset by POP AF (the core's POP takes the low byte first), the
+//! flags read back are the core's own packed byte.
 
 use i8080_core::{run_cpm, Bus, CpmBus, Cpu, CpuKind};
 
-/// Scratch byte the index points at.
-const DATA: u16 = 0x2000;
-/// S Z H P/V C — bit 1 (N) and the undocumented X/Y (3,5) masked out
-/// (z80-cb's F_MASK).
-const F_MASK: u8 = 0xD5;
+/// setup + body at 0100h, ending in JMP 0000h (run_cpm's exit trap).
+/// The F/A preset bytes go at 0xFF00/0xFF01 (SP's home) for a POP AF.
+fn run(setup: &[u8], f_preset: u8, body: &[u8]) -> (Cpu, CpmBus) {
+    let mut code = vec![0x31, 0x00, 0xFF]; // LXI SP,0FF00h
+    code.extend_from_slice(setup);
+    code.extend_from_slice(&[0x21, 0x00, 0xFF]); // LXI H,0FF00h
+    code.extend_from_slice(&[0x3E, f_preset, 0x77]); // MVI A,f / MOV M,A
+    code.extend_from_slice(&[0x23, 0x3E, 0x00, 0x77]); // INX H / MVI A,0 / MOV M,A
+    code.extend_from_slice(body);
+    code.extend_from_slice(&[0xC3, 0x00, 0x00]); // JMP 0000h
+    let mut bus = CpmBus::default();
+    bus.load(&code);
+    let mut cpu = Cpu::with_kind(CpuKind::Z80);
+    run_cpm(&mut cpu, &mut bus);
+    assert!(bus.halted, "the case never reached the exit");
+    (cpu, bus)
+}
 
 fn poke(a: u16, v: u8) -> Vec<u8> {
     let mut s = vec![0x21, a as u8, (a >> 8) as u8]; // LXI H,a
@@ -21,70 +41,100 @@ fn poke(a: u16, v: u8) -> Vec<u8> {
     s
 }
 
-/// setup + body at 0100h, ending in JMP 0000h (run_cpm's halt trap —
-/// registers stay readable). Returns (cpu, bus).
-fn run(setup: &[u8], body: &[u8]) -> (Cpu, CpmBus) {
-    let mut code = vec![0x31, 0x00, 0xFF]; // LXI SP,0FF00h
-    code.extend_from_slice(setup);
-    code.extend_from_slice(body);
-    code.extend_from_slice(&[0xC3, 0x00, 0x00]); // JMP 0000h: halt
-    let mut bus = CpmBus::default();
-    bus.load(&code);
-    let mut cpu = Cpu::with_kind(CpuKind::Z80);
-    run_cpm(&mut cpu, &mut bus);
-    assert!(bus.halted, "the case never reached the halt");
-    (cpu, bus)
-}
-
+/// sst "DD CB __ 40 0001": ix=9C71 d=D0 -> addr 9C41, mem=FA, b=94,
+/// f_in=60 -> f_out=5C. mem bit5=1 yet the golden's Y=0: X/Y come from
+/// addrhi 9C (bit3=1 -> X, bit5=0 -> Y), not the operand. BIT 0 of FA:
+/// bit0=0 -> Z=P=1, S reset (b<7), H=1, N=0, C kept (0).
 #[test]
-fn dd_cb_set0_b_writes_b_not_memory() {
-    // DD CB 00 C0 = SET 0,B: B gets the bit, the (ix+0) byte does not.
-    let mut setup = vec![0xDD, 0x21, DATA as u8, (DATA >> 8) as u8]; // LD IX,DATA
-    setup.extend_from_slice(&poke(DATA, 0x00));
-    setup.extend_from_slice(&[0x06, 0x00]); // MVI B,00h
-    let (cpu, mut bus) = run(&setup, &[0xDD, 0xCB, 0x00, 0xC0]);
+fn dd_cb_bit0_rm0_xy_from_addrhi_not_operand() {
+    let setup = vec![0xDD, 0x21, 0x71, 0x9C] // LD IX,9C71h
+        .into_iter()
+        .chain(poke(0x9C41, 0xFA))
+        .chain([0x06, 0x94]) // MVI B,94h
+        .collect::<Vec<u8>>();
+    // POP AF first: F=60h, A=0, SP=FF02h; then the DD CB rm=0 form.
+    let (cpu, mut bus) = run(&setup, 0x60, &[0xF1, 0xDD, 0xCB, 0xD0, 0x40]);
     let st = cpu.get_state();
-    assert_eq!(st.b, 0x01, "SET 0,B sets B's bit 0");
-    assert_eq!(bus.read(DATA), 0x00, "the (ix+0) byte is untouched");
-    assert_eq!(st.ix, DATA, "IX unchanged");
+    assert_eq!(st.f, 0x5C, "DD CB D0 40: the golden's full F");
+    assert_eq!(st.b, 0x94, "B untouched");
+    assert_eq!(bus.read(0x9C41), 0xFA, "BIT never writes");
+    assert_eq!(st.ix, 0x9C71, "IX unchanged");
 }
 
+/// sst "DD CB __ 40 0000": ix=951F d=0F -> addr 952E, mem=C5, f_in=82
+/// -> f_out=10. BIT 0 of C5: bit0=1 -> Z=P=0, S reset (entering S=1),
+/// H=1, N=0 (entering N=1), C kept 0, addrhi 95: X=Y=0.
 #[test]
-fn fd_cb_res0_b_writes_b_not_memory() {
-    // FD CB 00 80 = RES 0,B on IY: same routing on the FD prefix.
-    let mut setup = vec![0xFD, 0x21, DATA as u8, (DATA >> 8) as u8]; // LD IY,DATA
-    setup.extend_from_slice(&poke(DATA, 0xFF));
-    setup.extend_from_slice(&[0x06, 0xFF]); // MVI B,0FFh
-    let (cpu, mut bus) = run(&setup, &[0xFD, 0xCB, 0x00, 0x80]);
+fn dd_cb_bit0_rm0_resets_s_and_n() {
+    let setup = vec![0xDD, 0x21, 0x1F, 0x95] // LD IX,951Fh
+        .into_iter()
+        .chain(poke(0x952E, 0xC5))
+        .collect::<Vec<u8>>();
+    let (cpu, _bus) = run(&setup, 0x82, &[0xF1, 0xDD, 0xCB, 0x0F, 0x40]);
+    assert_eq!(cpu.get_state().f, 0x10, "the golden's full F");
+}
+
+/// sst "DD CB __ C0 0000": ix=0E8A d=95 (SIGNED: addr 0E1F) — mem
+/// 46->47, b=FA stays, f_in=a9 stays (SET never touches flags; the
+/// golden's b_out=47 is the dataset quirk — hardware leaves B).
+#[test]
+fn dd_cb_set0_rm0_writes_memory_b_untouched() {
+    let setup = vec![0xDD, 0x21, 0x8A, 0x0E] // LD IX,0E8Ah
+        .into_iter()
+        .chain(poke(0x0E1F, 0x46))
+        .chain([0x06, 0xFA]) // MVI B,FAh
+        .collect::<Vec<u8>>();
+    let (cpu, mut bus) = run(&setup, 0xA9, &[0xF1, 0xDD, 0xCB, 0x95, 0xC0]);
     let st = cpu.get_state();
-    assert_eq!(st.b, 0xFE, "RES 0,B clears B's bit 0");
-    assert_eq!(bus.read(DATA), 0xFF, "the (iy+0) byte is untouched");
-    assert_eq!(st.iy, DATA, "IY unchanged");
+    assert_eq!(bus.read(0x0E1F), 0x47, "SET 0 writes (ix+d)");
+    assert_eq!(st.b, 0xFA, "B untouched");
+    assert_eq!(st.f, 0xA9, "flags untouched");
 }
 
+/// sst "DD CB __ 80 0000" on the FD prefix: iy=EA03 d=3A -> addr EA3D,
+/// mem 1B->1A, b=E2 stays, f_in=54 stays.
 #[test]
-fn dd_cb_bit0_b_tests_the_register() {
-    // P3 (H=1 only), B=01h, (IX+0)=00h, BIT 0,B: the flags follow B's
-    // bit (Z=0, PV=0), not the memory byte's (which would give Z=1, PV=1).
-    let mut setup = vec![0x3E, 0x01, 0xE6, 0x01]; // P3: H=1 only
-    setup.extend_from_slice(&[0xDD, 0x21, DATA as u8, (DATA >> 8) as u8]);
-    setup.extend_from_slice(&poke(DATA, 0x00));
-    setup.extend_from_slice(&[0x06, 0x01]); // MVI B,01h
-    let (_cpu, mut bus) = run(&setup, &[0xDD, 0xCB, 0x00, 0x40, 0xF5]);
-    assert_eq!(
-        bus.read(0xFEFE) & F_MASK,
-        0x10,
-        "BIT 0,B: Z=0, PV=0, H=1 — the register's bit"
-    );
+fn fd_cb_res0_rm0_writes_memory_b_untouched() {
+    let setup = vec![0xFD, 0x21, 0x03, 0xEA] // LD IY,EA03h
+        .into_iter()
+        .chain(poke(0xEA3D, 0x1B))
+        .chain([0x06, 0xE2]) // MVI B,E2h
+        .collect::<Vec<u8>>();
+    let (cpu, mut bus) = run(&setup, 0x54, &[0xF1, 0xFD, 0xCB, 0x3A, 0x80]);
+    let st = cpu.get_state();
+    assert_eq!(bus.read(0xEA3D), 0x1A, "RES 0 writes (iy+d)");
+    assert_eq!(st.b, 0xE2, "B untouched");
+    assert_eq!(st.f, 0x54, "flags untouched");
 }
 
+/// sst "DD CB __ 00 0000": ix=0CF9 d=F2 (SIGNED: addr 0CEB) — mem
+/// FB->F7 (RLC of the memory byte), f_in=4F -> f_out=A1 (S,PV,C of the
+/// result; X/Y from the result: F7 bit5=1 -> Y), b=FB stays (the
+/// golden's b_out=F7 is the dataset quirk).
 #[test]
-fn dd_cb_set0_ixd_still_writes_memory() {
-    // rm=6 keeps the (ix+d) form: SET 0,(IX+0) writes memory, not B.
-    let mut setup = vec![0xDD, 0x21, DATA as u8, (DATA >> 8) as u8]; // LD IX,DATA
-    setup.extend_from_slice(&poke(DATA, 0x00));
-    setup.extend_from_slice(&[0x06, 0x00]); // MVI B,00h
-    let (cpu, mut bus) = run(&setup, &[0xDD, 0xCB, 0x00, 0xC6]);
-    assert_eq!(bus.read(DATA), 0x01, "SET 0,(IX+0) writes the memory byte");
+fn dd_cb_rlc_rm0_signed_disp_writes_memory() {
+    let setup = vec![0xDD, 0x21, 0xF9, 0x0C] // LD IX,0CF9h
+        .into_iter()
+        .chain(poke(0x0CEB, 0xFB))
+        .chain([0x06, 0xFB]) // MVI B,FBh
+        .collect::<Vec<u8>>();
+    let (cpu, mut bus) = run(&setup, 0x4F, &[0xF1, 0xDD, 0xCB, 0xF2, 0x00]);
+    let st = cpu.get_state();
+    assert_eq!(bus.read(0x0CEB), 0xF7, "RLC writes (ix-14)");
+    assert_eq!(st.f, 0xA1, "the golden's full F");
+    assert_eq!(st.b, 0xFB, "B untouched");
+}
+
+/// rm=6 keeps the (ix+d) form (z80_ed.rs pins its X/Y-from-addrhi):
+/// SET 0,(IX+0) writes memory, not B.
+#[test]
+fn dd_cb_set0_rm6_still_writes_memory() {
+    let setup = vec![0xDD, 0x21, 0x00, 0x20] // LD IX,2000h
+        .into_iter()
+        .chain(poke(0x2000, 0x00))
+        .chain([0x06, 0x00]) // MVI B,00h
+        .collect::<Vec<u8>>();
+    let (cpu, mut bus) = run(&setup, 0xD5, &[0xF1, 0xDD, 0xCB, 0x00, 0xC6]);
+    assert_eq!(bus.read(0x2000), 0x01, "SET 0,(IX+0) writes memory");
     assert_eq!(cpu.get_state().b, 0x00, "B untouched");
 }

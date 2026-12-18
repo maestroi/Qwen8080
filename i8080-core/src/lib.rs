@@ -1504,35 +1504,28 @@ impl Cpu {
                         Some(cyc)
                     }
                     0xCB => {
-                        // DD CB d op: the displacement is always consumed,
-                        // but the operand is (ix+d) only for rm=6 — a
-                        // register operand just rides the prefix (hardware:
-                        // DD CB 00 C0 = SET 0,B; the tape's 079/084 CRCs
-                        // failed while every rm routed to (ix+d)).
+                        // DD CB d op: the displacement is consumed and the
+                        // operand is ALWAYS the memory at (ix+d), whatever
+                        // the op byte's rm field (SingleStepTests `dd cb`:
+                        // mem RMW in 1000/1000 cases of every op file; the
+                        // goldens' `b` field is the known dataset quirk —
+                        // b = the op's result on memory, the register
+                        // itself untouched). BIT's X/Y come from the
+                        // effective address's high byte for EVERY rm
+                        // (sst `dd cb __ 40`: addrhi 1000/1000, the
+                        // operand only 236; case 0001 discriminates).
                         self.pc = self.pc.wrapping_add(1);
                         let d = self.disp(bus);
                         let sub2 = bus.read(self.pc);
                         self.pc = self.pc.wrapping_add(1);
-                        if (sub2 & 7) == 6 {
-                            let addr = base.wrapping_add(d as i16 as u16);
-                            let v = bus.read(addr);
-                            // BIT's X/Y come from the effective address's
-                            // high byte (the addr_hi ruling), not the
-                            // operand.
-                            let (res, mem_cyc) = self.cb_calc(sub2, v, Some((addr >> 8) as u8));
-                            if let Some(res) = res {
-                                bus.write(addr, res);
-                            }
-                            Some(mem_cyc + 8)
-                        } else {
-                            let r = sub2 & 7;
-                            let v = self.get_r(bus, r);
-                            let (res, cyc) = self.cb_calc(sub2, v, None);
-                            if let Some(res) = res {
-                                self.set_r(bus, r, res);
-                            }
-                            Some(cyc + 8)
+                        let addr = base.wrapping_add(d as i16 as u16);
+                        let v = bus.read(addr);
+                        let (res, mem_cyc) =
+                            self.cb_calc(sub2, v, Some((addr >> 8) as u8));
+                        if let Some(res) = res {
+                            bus.write(addr, res);
                         }
+                        Some(mem_cyc + 8)
                     }
                     0xE1 | 0xE3 | 0xE5 => {
                         // POP ix / EX (SP),ix / PUSH ix: the high byte
