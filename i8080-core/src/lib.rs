@@ -798,10 +798,11 @@ impl Cpu {
 
     /// The Z80 opcodes the 8080 decode gets wrong or misses (M3–M5): the
     /// two register swaps, the relative-jump family, the whole ED prefix
-    /// group and the whole CB prefix group. `None` = not handled here; the 8080 decode runs
-    /// (pc untouched, so an unknown `ED` still consumes its opcode first,
-    /// as the 8080 illegal-opcode path does). T-cycle values are
-    /// placeholders from the common Z80 timing tables — nothing asserts
+    /// group and the whole CB prefix group. `None` = not handled here; the
+    /// 8080 decode runs (pc untouched, so an unknown `CB` still consumes
+    /// its opcode first, as the 8080 illegal-opcode path does; unknown ED
+    /// sub-opcodes are no-ops here and never return `None`). T-cycle values
+    /// are placeholders from the common Z80 timing tables — nothing asserts
     /// Z80 cycles until M6 pins them against a reference.
     fn z80_step<B: Bus>(&mut self, bus: &mut B, op: u8) -> Option<u8> {
         match op {
@@ -858,10 +859,9 @@ impl Cpu {
             0xED => {
                 // ED prefix group (M5), per the CPCWiki Z80 table's flag
                 // columns and Effect formulas (sources and the block-I-O
-                // flag model in tests/z80_ed.rs). An unknown sub-opcode
-                // returns None with pc still on it, so the 8080 decode
-                // runs the sub-opcode as before. T-cycles are
-                // placeholders until M6.
+                // flag model in tests/z80_ed.rs). An unknown sub-opcode is
+                // a no-op (8 T-states); it never reaches the 8080 decode.
+                // T-cycles are placeholders until M6.
                 let sub = bus.read(self.pc);
                 match sub {
                     // ---- 16-bit arithmetic ----
@@ -1207,7 +1207,14 @@ impl Cpu {
                         }
                         Some(if passes > 1 { 21 } else { 16 })
                     }
-                    _ => None, // unknown ED sub-opcode: 8080 path, pc on it
+                    _ => {
+                        // Undefined ED sub-opcode: a no-op on the real Z80
+                        // (8 T-states, one byte) — it must NOT fall through
+                        // to the 8080 decode, where 0x7C/0x5C/0x54 are
+                        // LD A,E,D,H (z80doc's 012 NEG' sweep walks them).
+                        self.pc = self.pc.wrapping_add(1);
+                        Some(8)
+                    }
                 }
             }
             0xCB => {
@@ -1594,8 +1601,10 @@ impl Cpu {
         // (`EX AF,AF'`, `EXX`, `DJNZ`, the JR family, the ED and CB prefix
         // groups) intercept before the 8080 decode; pc
         // already points past the opcode, as in the 8080 match below.
-        // Everything else — including unknown ED/CB sub-opcodes —
-        // falls through to the 8080 instruction set unchanged.
+        // Everything else — including unknown CB sub-opcodes — falls
+        // through to the 8080 instruction set unchanged; unknown ED
+        // sub-opcodes are no-ops inside the Z80 layer (they must not run
+        // as their 8080 meanings — z80doc's 012 NEG' sweep).
         if self.kind == CpuKind::Z80 {
             if let Some(cyc) = self.z80_step(bus, op) {
                 return cyc;
