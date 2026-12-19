@@ -1029,7 +1029,7 @@ impl Cpu {
                         self.n = true;
                         Some(8)
                     }
-                    0x45 | 0x4D | 0x55 | 0x5D | 0x65 | 0x6D => {
+                    0x45 | 0x4D | 0x55 | 0x5D | 0x65 | 0x6D | 0x75 => {
                         // RETN/RETI (and ED 55/5D/65/6D, the reference
                         // suite's hardware-corpus returns — sst ed 55, ed
                         // 5d, ed 65 and ed 6d's 1000 cases each all pop PC,
