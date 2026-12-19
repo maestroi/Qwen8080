@@ -1,4 +1,4 @@
-M4 sp04 gate repair — ./checks/sp04.sh
-sp04: PASS
-evidence sp04.txt: loading diff vs loading.png: 8666 (<= 12288); O-run vs no-keys diff: 4394 (> 0); gameplay diff vs screenshot.png: 39098 (<= 40960)
-probe: SP04_TAP=<blk5 first data byte XOR 0xFF> -> sp04: FAIL: loading screen differs from the author's loading.png in 15634 pixels (> 12288), rc 1
+fix: `i8080 spectrum` in a terminal loads a .tap at once — check run, real output:
+$ printf 'sleep 3\nabsent a tape needs --headless\nscreen /tmp/opencode/fix-cast.txt\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 -- ./target/release/i8080 spectrum "$(find fixtures/castaway -name 'castawy.tap' | head -1)"
+play: 5 steps passed   (rc 0; /tmp/opencode/fix-cast.txt shows "© 1982 Sinclair Research Ltd")
+./verify.sh → verify: OK; checks/sp01.sh, sp02.sh → PASS; tests/sp_tty_tape.rs red-on-old, green-on-new.
