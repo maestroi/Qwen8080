@@ -58,3 +58,6 @@ the check seen failing on the 1 s drive below).
 - The pty's default window size is 0x0, so `crossterm::terminal::size()`
   gives (0,0) and the emitters' `cols.max(1)`/clamp keeps k=1 — the decode
   compares at 1:1. **verified** (the check's k=1 decode).
+## sp06 — the M6 gate (2026-12-19)
+- checks/sp06.sh gates the whole milestone: headless frame-300 shot vs the transmitted kitty/sixel `--graphics` pictures (both via graphics_decode.py), the crafted attr.sna (flash swap 16 frames apart, bright green), and ANSI coloured text blocks without `--graphics`. **verified** (our build: `./checks/sp06.sh` -> `sp06: PASS`; negative: SP06_FRAMES=30 -> FAIL, the pre-display-init reference vs the transmitted copyright picture).
+- Two check-script defects found and repaired (product untouched): the script's inline decoders assumed the pre-M6b screen-only 256x192 stream (the product correctly transmits the full framed 352x288 picture), and `grep -q $'\x1b\['` is bash-only ANSI-C quoting that under `#!/bin/sh` (dash) searched for the literal `$\x1b\[` — now `$(printf '\033')\\[`. **verified** (both failure messages reproduced; repaired run PASS).

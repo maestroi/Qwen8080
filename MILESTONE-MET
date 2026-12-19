@@ -1,6 +1,5 @@
-M6b Real pixels on a real terminal — met 2026-12-19 (check: PLAN.md M6b indented continuation, repaired form).
+M6 Graphics complete — met 2026-12-19 (check: ./checks/sp06.sh).
 
-$ cargo build -q -p i8080-cli --release && ./target/release/i8080 spectrum --headless --frames 300 --screenshot /tmp/opencode/sp-g.png && printf 'sleep 7\nsend \\x1d\n' | TERM=xterm-256color python3 checks/pty_drive.py /tmp/opencode/sp-six.txt 8 -- ./target/release/i8080 spectrum --graphics && printf 'sleep 7\nsend \\x1d\n' | TERM=xterm-kitty python3 checks/pty_drive.py /tmp/opencode/sp-kit.txt 8 -- ./target/release/i8080 spectrum --graphics && python3 checks/graphics_decode.py /tmp/opencode/sp-six.txt /tmp/opencode/sp-g.png && python3 checks/graphics_decode.py /tmp/opencode/sp-kit.txt /tmp/opencode/sp-g.png
-graphics_decode: OK sixel frame equals the headless picture (352x288 -> 352x288)
-graphics_decode: OK kitty frame equals the headless picture (352x288)
-rc=0 (full run: .git/openloop-evidence/m6b-graphics.txt; ./verify.sh → verify: OK)
+$ ./checks/sp06.sh
+sp06: PASS
+rc=0 — evidence .git/openloop-evidence/sp06.txt: attr cell0 `0 0 0`/`215 215 215` (flash swap), bright cell `0 255 0`; `graphics_decode: OK sixel frame equals the headless picture (352x288 -> 352x288)`; `graphics_decode: OK kitty frame equals the headless picture (352x288)`; blocks pty rc=0 with ANSI. Gate seen failing: SP06_FRAMES=30 -> FAIL. ./verify.sh -> verify: OK.
