@@ -29,8 +29,8 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
 - TDD: `i8080-core/tests/sst_ed_55.rs` replays corpus cases "ED 55 0000" (iff1 1→0)
   and "ED 55 0006" (iff1 0→1); red on the old build, green after. Check
   `--op "ed 55"` → 1000/1000, 0 files fail.
-- The ≡5-mod-8 siblings 6D/75/7D obey the same rule (verified: 0 violations
-  each over their 1000 cases) but are NOT fixed here — they await their own items.
+- The ≡5-mod-8 siblings 6D (fixed below)/75/7D obey the same rule (verified: 0 violations
+  each over their 1000 cases); 75/7D await their own items.
 - Follow-on (2026-12-19, suite ed 5d item): ED 5D is the same RETN-family return —
   **verified** (reference corpus `ed 5d.json`: 0 violations of pop PC / SP+=2 /
   IFF1←IFF2 over all 1000 cases; 465 have iff1 ≠ iff2). Old build fell it to the
@@ -44,6 +44,13 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
   the no-pop advance, vs golden 0x23DA). Fix: 0x65 joins the same arm; TDD
   `i8080-core/tests/sst_ed_65.rs` (corpus cases "ED 65 0000"/"ED 65 0009")
   red before, green after; check → 1000/1000.
+- Follow-on (2026-12-19, suite ed 6d item): ED 6D is the same RETN-family return —
+  **verified** (reference corpus `ed 6d.json`: 0 violations of pop PC / SP+=2 /
+  IFF1←IFF2 over all 1000 cases; F untouched in all 1000). Old build fell it to
+  the ED catch-all (first case "ED 6D 0000": pc 0x33EE vs golden 0x56B4, sp
+  unmoved). Fix: 0x6D joins the same arm; TDD `i8080-core/tests/sst_ed_6d.rs`
+  (corpus cases "ED 6D 0000" iff1 0→0 / "ED 6D 0002" iff1 0→1) red before,
+  green after; check → 1000/1000.
 - Follow-on (2026-12-19): reporting iff1/iff2 for every file turned the `fb`/
   `dd fb`/`fd fb` files red (the corpus pins FB as an immediate IFF-setter) —
   see [[FB Immediate EI]]; fixed, 3000/3000.
