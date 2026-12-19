@@ -1757,6 +1757,23 @@ impl Cpu {
                         self.y = self.y || self.a & 0x20 != 0;
                         Some(4)
                     }
+                    0x3F => {
+                        // CCF under the prefix: same generator rule as the
+                        // 0x37 arm — CCF's X/Y handling is skipped for
+                        // DD/FD, so X = oldX|A3, Y = oldY|A5 (verified
+                        // 1000/1000 over the dd 3f corpus), C = ~C,
+                        // H = old C, N = 0, S/Z/PV untouched, A/AF'
+                        // never swap. The plain (unprefixed) 0x3F arm
+                        // keeps its own rule.
+                        self.pc = self.pc.wrapping_add(1);
+                        let old = self.cy;
+                        self.cy = !old;
+                        self.ac = old;
+                        self.n = false;
+                        self.x = self.x || self.a & 0x08 != 0;
+                        self.y = self.y || self.a & 0x20 != 0;
+                        Some(4)
+                    }
                     _ => {
                         // Unknown sub-op: real hardware IGNORES the prefix
                         // and runs SUB as a plain Z80 opcode (sst goldens:
