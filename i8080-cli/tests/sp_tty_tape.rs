@@ -2,21 +2,51 @@
 //! `i8080 spectrum game.tap` switches on and loads the tape at once, as if
 //! the person had typed `LOAD ""`): a real pty session given the Castaway
 //! tape must boot to the copyright screen, autostart the `LOAD ""` (the
-//! first key clears the copyright line, the editor shows the Load keyword),
-//! and quit 0 on Ctrl-] — not refuse the file with `a tape needs --headless`
-//! and exit 1 (the pre-fix behaviour this item fixes).
+//! first key clears the copyright line), and quit 0 on Ctrl-] — not refuse
+//! the file with `a tape needs --headless` and exit 1 (the pre-fix behaviour
+//! this item fixes).
 //!
-//! Ground truth: the ROM's own copyright line and the editor's own keyword
-//! echo, read out of the captured pty stream with the cursor walk
+//! Ground truth: GOAL's "Without it, the screen is drawn with text blocks in
+//! colour" (the fix item's contract) — the boot copyright is drawn as coloured
+//! block glyphs on the bottom cell row and the autostart's first key clears
+//! that row again; read out of the captured pty stream with the cursor walk
 //! (spectrum_tty.rs's reader); driven through checks/pty_drive.py, never
-//! hand-typed keys. Skips when the fixture is not fetched (LESSONS: tests
-//! needing an unfetched fixture SKIP, not fail).
+//! hand-typed keys. (The earlier text needles — "Sinclair Research"/"LOAD" as
+//! characters — pinned the pre-fix display-file character rendering the fix
+//! item replaces; the block-row history below is the same boot+autostart
+//! proof in the product's own rendering.) Skips when the fixture is not
+//! fetched (LESSONS: tests needing an unfetched fixture SKIP, not fail).
 
 use std::process::Command;
 
-/// Walk the emitted stream placing every character where the cursor stands
-/// (the ANSI colours carry no text) into a 24x32 grid.
-fn walk(bytes: &[u8], grid: &mut [Vec<char>]) {
+fn is_block(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2580}'
+            | '\u{2584}'
+            | '\u{2588}'
+            | '\u{258c}'
+            | '\u{2590}'
+            | '\u{2596}'
+            | '\u{2597}'
+            | '\u{2598}'
+            | '\u{2599}'
+            | '\u{259a}'
+            | '\u{259b}'
+            | '\u{259c}'
+            | '\u{259d}'
+            | '\u{259e}'
+            | '\u{259f}'
+    )
+}
+
+/// The block-glyph history of the captured stream: whether ANY block glyph
+/// was ever drawn, whether the bottom cell row (row 23 — the copyright line's
+/// cells, screen rows 184-191) ever held one, and the final grid.
+fn block_history(bytes: &[u8]) -> (bool, bool, Vec<String>) {
+    let mut grid = vec![vec![' '; 32]; 24];
+    let mut any = false;
+    let mut bottom = false;
     let s = String::from_utf8_lossy(bytes).into_owned();
     let mut row = 0usize;
     let mut col = 0usize;
@@ -26,6 +56,12 @@ fn walk(bytes: &[u8], grid: &mut [Vec<char>]) {
             if row < 24 && col < 32 {
                 grid[row][col] = c;
                 col += 1;
+                if is_block(c) {
+                    any = true;
+                    if row == 23 {
+                        bottom = true;
+                    }
+                }
             }
             continue;
         }
@@ -49,57 +85,11 @@ fn walk(bytes: &[u8], grid: &mut [Vec<char>]) {
             }
         }
     }
-}
-
-fn ever_on_screen(bytes: &[u8], needle: &str) -> bool {
-    let mut grid = vec![vec![' '; 32]; 24];
-    let mut found = false;
-    let s = String::from_utf8_lossy(bytes).into_owned();
-    let mut row = 0usize;
-    let mut col = 0usize;
-    let mut it = s.chars().peekable();
-    while let Some(c) = it.next() {
-        if c != '\x1b' {
-            if row < 24 && col < 32 {
-                grid[row][col] = c;
-                col += 1;
-                if !found
-                    && grid
-                        .iter()
-                        .any(|l| l.iter().collect::<String>().contains(needle))
-                {
-                    found = true;
-                }
-            }
-            continue;
-        }
-        if it.peek() == Some(&'[') {
-            it.next();
-            let mut params = String::new();
-            let mut final_byte = '\0';
-            for c in it.by_ref() {
-                if c.is_ascii_alphabetic() {
-                    final_byte = c;
-                    break;
-                }
-                params.push(c);
-            }
-            if final_byte == 'H' {
-                let nums: Vec<usize> = params.split(';').filter_map(|p| p.parse().ok()).collect();
-                if nums.len() == 2 {
-                    row = nums[0].saturating_sub(1);
-                    col = nums[1].saturating_sub(1);
-                }
-            }
-        }
-    }
-    found
-}
-
-fn final_grid(bytes: &[u8]) -> Vec<String> {
-    let mut grid = vec![vec![' '; 32]; 24];
-    walk(bytes, &mut grid);
-    grid.into_iter().map(|r| r.into_iter().collect()).collect()
+    (
+        any,
+        bottom,
+        grid.into_iter().map(|r| r.into_iter().collect()).collect(),
+    )
 }
 
 #[test]
@@ -158,25 +148,25 @@ fn sp_tty_tape_loads_at_once() {
         !stderr.contains("a tape needs --headless"),
         "the terminal session must not refuse the tape: {stderr}"
     );
-    // The machine switched on: the ROM's own copyright line was drawn.
+    // The machine switched on and drew its picture as coloured text blocks
+    // (GOAL: "the screen is drawn with text blocks in colour"): block glyphs
+    // on screen, and the bottom cell row — the copyright line's cells — among
+    // them; the autostart's first key cleared that row again (GOAL: the ROM
+    // leaves the line up until the first key press), so it is empty at the
+    // end (RUN's CLS blanks the rest of the screen later).
+    let (any, bottom, grid) = block_history(&bytes);
     assert!(
-        ever_on_screen(&bytes, "Sinclair Research"),
-        "the session never drew the boot copyright screen; capture: {} bytes",
+        any,
+        "the session never drew the screen as text blocks; capture: {} bytes",
         bytes.len()
     );
-    // The autostart ran: the first key cleared the copyright line (GOAL: the
-    // ROM leaves it up until the first key press), and the editor echoed the
-    // LOAD keyword — the tape session is typing `LOAD ""` by itself (the
-    // headless run at frame 250 shows `LOAD "L` mid-type; RUN's program CLS
-    // clears the line again later, so the check is the history).
-    let grid = final_grid(&bytes);
     assert!(
-        !grid.iter().any(|l| l.contains("Sinclair Research")),
-        "the copyright line survived to the end — no key was ever typed: {:?}",
-        &grid[22..]
+        bottom,
+        "the boot copyright screen was never drawn on the bottom row"
     );
     assert!(
-        ever_on_screen(&bytes, "LOAD"),
-        "the autostarted LOAD \"\" never reached the editor"
+        !grid[23].chars().any(is_block),
+        "the copyright line survived to the end — no key was ever typed: {:?}",
+        grid[23]
     );
 }

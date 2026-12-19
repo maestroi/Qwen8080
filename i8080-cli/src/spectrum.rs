@@ -165,6 +165,95 @@ pub fn render_frame(bus: &SpectrumBus, frame: u64) -> Vec<u8> {
     out
 }
 
+/// The tty's coloured text-block picture: the 256x192 screen as a grid of
+/// 64x24 cells, each cell 4 pixels wide and 8 tall, drawn as one block glyph
+/// (quadrant/half/full) in the cell's attribute ink/paper — the same pixels
+/// and flash rule [`render_frame`] uses for the headless screenshot.
+pub const BLOCK_COLS: usize = 64;
+pub const BLOCK_ROWS: usize = 24;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BlockCell {
+    pub glyph: char,
+    /// The colour after the flash swap (attr bit 7 on frame/16 odd).
+    pub ink: u8,
+    pub paper: u8,
+    pub bright: bool,
+}
+
+pub fn block_grid(bus: &SpectrumBus, frame: u64) -> Vec<BlockCell> {
+    let flash = (frame / 16) % 2 == 1;
+    let mut out = vec![
+        BlockCell {
+            glyph: ' ',
+            ink: 0,
+            paper: 0,
+            bright: false,
+        };
+        BLOCK_COLS * BLOCK_ROWS
+    ];
+    for cy in 0..BLOCK_ROWS {
+        for cx in 0..BLOCK_COLS {
+            let x0 = (cx as u16) * 4;
+            let y0 = (cy as u16) * 8;
+            let attr = bus.peek(0x5800 + 32 * (y0 / 8) + x0 / 8);
+            let mut ink = attr & 7;
+            let mut paper = (attr >> 3) & 7;
+            if attr & 0x80 != 0 && flash {
+                std::mem::swap(&mut ink, &mut paper);
+            }
+            // Quadrant mask: TL=1 TR=2 BL=4 BR=8 — a cell's pixels are the
+            // bitmap's (bit 1 = ink), the top half rows 0-3, the bottom 4-7,
+            // the left half columns 0-1, the right 2-3.
+            let mut mask = 0u8;
+            let base = u32::from(x0 & 7);
+            for dy in 0..8u16 {
+                let g = bus.peek(screen_addr(x0, y0 + dy));
+                for dx in 0..4u16 {
+                    if (g >> (7 - base - u32::from(dx))) & 1 == 0 {
+                        continue;
+                    }
+                    mask |= match (dy < 4, dx < 2) {
+                        (true, true) => 1,
+                        (true, false) => 2,
+                        (false, true) => 4,
+                        (false, false) => 8,
+                    };
+                }
+            }
+            out[cy * BLOCK_COLS + cx] = BlockCell {
+                glyph: block_glyph(mask),
+                ink,
+                paper,
+                bright: attr & 0x40 != 0,
+            };
+        }
+    }
+    out
+}
+
+/// The block glyph for a cell's quadrant mask (Unicode names verified).
+fn block_glyph(mask: u8) -> char {
+    match mask {
+        0 => ' ',
+        1 => '\u{2598}',  // quadrant upper left
+        2 => '\u{259d}',  // quadrant upper right
+        4 => '\u{2596}',  // quadrant lower left
+        8 => '\u{2597}',  // quadrant lower right
+        3 => '\u{2580}',  // upper half block
+        12 => '\u{2584}', // lower half block
+        5 => '\u{258c}',  // left half block
+        10 => '\u{2590}', // right half block
+        15 => '\u{2588}', // full block
+        9 => '\u{259a}',  // upper left + lower right
+        6 => '\u{259e}',  // upper right + lower left
+        7 => '\u{259b}',  // all but lower right
+        11 => '\u{259c}', // all but lower left
+        13 => '\u{2599}', // all but upper left
+        _ => '\u{259f}',  // all but upper right
+    }
+}
+
 /// A terminal key the machine itself acts on, not a Spectrum matrix key the
 /// keyboard scan sees (GOAL "How a person uses it": F2 saves a .z80
 /// snapshot).
@@ -1418,7 +1507,7 @@ fn run_tty_inner(rom: &[u8], tape: Option<&Path>, out: &mut std::io::Stdout) -> 
     // held key stays held (GOAL Conventions); anything else queues.
     let mut lane: Option<(Vec<(u8, u8)>, u64)> = None;
     let mut queue: std::collections::VecDeque<Vec<(u8, u8)>> = std::collections::VecDeque::new();
-    let mut shown = vec![u32::MAX; 24 * 32];
+    let mut shown = vec![u32::MAX; BLOCK_COLS * BLOCK_ROWS];
     let mut last_release = 0u64;
     // The K-mode state the tty presents to the ROM: K mode is on from the
     // first key (the editor starts in K mode), clears when a keyword is
@@ -1584,46 +1673,47 @@ fn run_tty_inner(rom: &[u8], tape: Option<&Path>, out: &mut std::io::Stdout) -> 
                 k_mode = true;
             }
         }
-        redraw(&machine, out, rom, frame, &mut shown)?;
+        redraw(&machine, out, frame, &mut shown)?;
         pacer.wait();
     }
 }
 
-/// Emit the cells whose picture changed (character, ink, paper, bright): one
-/// cursor positioning plus one colour per cell.
+/// Emit the cells whose picture changed (glyph, ink, paper, bright): one
+/// cursor positioning plus one colour per cell. The picture is the machine's
+/// real screen — the bitmap's pixels in the attribute colours — as coloured
+/// text blocks ([`block_grid`]), the same picture the headless screenshot
+/// draws.
 fn redraw(
     machine: &SpectrumMachine,
     out: &mut std::io::Stdout,
-    rom: &[u8],
     frame: u64,
     shown: &mut [u32],
 ) -> Result<(), String> {
-    let flash = (frame / 16) % 2 == 1;
+    let grid = block_grid(&machine.bus, frame);
     let mut buf = String::new();
-    for cy in 0..24u16 {
-        for cx in 0..32u16 {
-            let attr = machine.bus.peek(0x5800 + 32 * cy + cx);
-            let code = cell_code(&machine.bus, rom, cx, cy);
-            let bright = attr & 0x40 != 0;
-            let mut ink = attr & 7;
-            let mut paper = (attr >> 3) & 7;
-            if attr & 0x80 != 0 && flash {
-                std::mem::swap(&mut ink, &mut paper);
-            }
-            let key = u32::from(code)
-                | (u32::from(ink) << 8)
-                | (u32::from(paper) << 11)
-                | (u32::from(bright) << 14);
-            let idx = usize::from(32 * cy + cx);
-            if shown[idx] == key {
-                continue;
-            }
-            shown[idx] = key;
-            let fg = if bright { 90 + ink } else { 30 + ink };
-            let bg = if bright { 100 + paper } else { 40 + paper };
-            buf.push_str(&format!("\x1b[{};{}H\x1b[0;{fg};{bg}m", cy + 1, cx + 1));
-            buf.push(if code == 0x7F { '©' } else { char::from(code) });
+    for (idx, cell) in grid.iter().enumerate() {
+        let key = cell.glyph as u32
+            | (u32::from(cell.ink) << 8)
+            | (u32::from(cell.paper) << 11)
+            | (u32::from(cell.bright) << 14);
+        if shown[idx] == key {
+            continue;
         }
+        shown[idx] = key;
+        let fg = if cell.bright {
+            90 + cell.ink
+        } else {
+            30 + cell.ink
+        };
+        let bg = if cell.bright {
+            100 + cell.paper
+        } else {
+            40 + cell.paper
+        };
+        let cy = idx / BLOCK_COLS;
+        let cx = idx % BLOCK_COLS;
+        buf.push_str(&format!("\x1b[{};{}H\x1b[0;{fg};{bg}m", cy + 1, cx + 1));
+        buf.push(cell.glyph);
     }
     if buf.is_empty() {
         return Ok(());
