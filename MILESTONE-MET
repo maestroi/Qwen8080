@@ -1,4 +1,4 @@
-fix: `i8080 spectrum` in a terminal loads a .tap at once — check run, real output:
-$ printf 'sleep 3\nabsent a tape needs --headless\nscreen /tmp/opencode/fix-cast.txt\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 -- ./target/release/i8080 spectrum "$(find fixtures/castaway -name 'castawy.tap' | head -1)"
-play: 5 steps passed   (rc 0; /tmp/opencode/fix-cast.txt shows "© 1982 Sinclair Research Ltd")
-./verify.sh → verify: OK; checks/sp01.sh, sp02.sh → PASS; tests/sp_tty_tape.rs red-on-old, green-on-new.
+$ cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "08" -- ./target/release/examples/sst_adapter
+sst: not compared (the adapter does not report them): ei i iff1 iff2 im p q r wz
+sst: 1000/1000 cases pass in 1 files, 0 files fail
+rc=0  (--op "d9" also 1000/1000; ./verify.sh → verify: OK)

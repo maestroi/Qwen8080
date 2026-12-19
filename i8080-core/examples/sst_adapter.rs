@@ -136,6 +136,9 @@ fn main() {
         };
         let mut cpu = Cpu::with_kind(CpuKind::Z80);
         cpu.set_state(&st);
+        // The shadow set (suite files 08/d9 need it initialized; the case's
+        // af_/bc_/de_/hl_ keys are the initial shadow values).
+        cpu.set_shadow(g("af_"), g("bc_"), g("de_"), g("hl_"));
         cpu.step(&mut bus);
         let writes = std::mem::take(&mut bus.writes);
         drop(bus);
@@ -148,10 +151,12 @@ fn main() {
             cells.insert(addr, v);
         }
         let ram_s: Vec<String> = cells.iter().map(|(a, v)| format!("[{a},{v}]")).collect();
+        let (af_, bc_, de_, hl_) = cpu.shadow_regs();
         writeln!(
             out,
             "{{\"pc\":{},\"sp\":{},\"a\":{},\"f\":{},\"b\":{},\"c\":{},\"d\":{},\"e\":{},\
-             \"h\":{},\"l\":{},\"ix\":{},\"iy\":{},\"ram\":[{}]}}",
+             \"h\":{},\"l\":{},\"ix\":{},\"iy\":{},\"af_\":{},\"bc_\":{},\"de_\":{},\
+             \"hl_\":{},\"ram\":[{}]}}",
             after.pc,
             after.sp,
             after.a,
@@ -164,6 +169,10 @@ fn main() {
             after.l,
             after.ix,
             after.iy,
+            af_,
+            bc_,
+            de_,
+            hl_,
             ram_s.join(",")
         )
         .ok();
