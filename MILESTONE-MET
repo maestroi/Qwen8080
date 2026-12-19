@@ -1,5 +1,5 @@
-suite ed 55 — the reference suite's ED 55 cases pass (commit 66f0d78).
+regression [suite] fb/dd fb/fd fb — green again (this commit).
 Check run this session (exit 0):
-  cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "ed 55" -- ./target/release/examples/sst_adapter
-sst: 1000/1000 cases pass in 1 files, 0 files fail
-(iff1/iff2 now seeded+compared and pass; ED 55 = pop PC from (SP), SP += 2, IFF1 ← IFF2.)
+  cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "dd fb" --op "fb" --op "fd fb" -- ./target/release/examples/sst_adapter
+sst: 3000/3000 cases pass in 3 files, 0 files fail
+(FB and its DD/FD forms set IFF1 = IFF2 = 1 at once per the corpus; the deferred ei_pending model is gone.)
