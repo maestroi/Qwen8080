@@ -1741,6 +1741,22 @@ impl Cpu {
                         self.sp = base;
                         Some(10)
                     }
+                    0x37 => {
+                        // SCF under the prefix: the sst generator's SCF
+                        // skips its X/Y clear for DD/FD, so X/Y = the OLD
+                        // bits OR'd with A's 3/5 (verified 1000/1000 over
+                        // the fd 37 corpus: X=oldX|A3, Y=oldY|A5, C=1,
+                        // N=H=0, S/Z/PV untouched, A/AF' never swap —
+                        // TDD tests/sst_fd_37.rs). The plain (unprefixed)
+                        // 0x37 arm above keeps its own rule.
+                        self.pc = self.pc.wrapping_add(1);
+                        self.cy = true;
+                        self.ac = false;
+                        self.n = false;
+                        self.x = self.x || self.a & 0x08 != 0;
+                        self.y = self.y || self.a & 0x20 != 0;
+                        Some(4)
+                    }
                     _ => {
                         // Unknown sub-op: real hardware IGNORES the prefix
                         // and runs SUB as a plain Z80 opcode (sst goldens:
