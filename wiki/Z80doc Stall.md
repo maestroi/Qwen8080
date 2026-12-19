@@ -222,3 +222,31 @@ ec3d8ab1 verified against the stored CRC), not a scratch re-derivation:
   above: neither count completes 089). The 60000-frame screen with the restored
   count is garbled from ~pass 5 (the rotation sweeps the screen buffer too) —
   the 090+/Result gate fails honestly; no MILESTONE-MET.
+
+## M3a-2j escape-hunt audit (2026-12-19, second pass): the pass-4 livelock is byte-faithful
+
+- **VERIFIED (sst ed b0 ground truth, ~/.cache/openloop/sst/z80/ed b0.json):**
+  LDIR preserves Z — 0/1000 cases change Z (bit 6); the golden carries **no
+  BC=0 case**, so the BC=0 Z-behaviour rests on the documented "S/Z untouched"
+  (our emulator pins it, z80_blockmove_bc0.rs). P/V = BC!=0 after the decrement.
+- **VERIFIED (emulator FORK_LOG trace at pc==0x832f, temporary means-only hook,
+  reverted):** the first bc=0 fork (cyc 1256040013) is
+  `a=a3 f=ff bc=0000 de=8330 hl=880c ix=dd88 iy=fd77 sp=c000` — byte-identical
+  to the model's fork 4. Post-rotation 0x8333-0x8337 <- pre-rotation
+  0x880F-0x8813 = `c0 03 c3 33 83` (data.sp-hi + the .jump stub); Z=1 ->
+  RET-NZ falls -> INC BC -> JP 0x8333 livelock. The emulator and the model agree.
+- **VERIFIED:** prefix folds of the captured D-lines (1..4 passes) are
+  5b49423e/43bdd4bb/a5c0ee3b/b887e76a — none is ef3c3c61.
+- **The livelock is Z-driven, not RAM-driven:** the loop `c0 03 c3 33 83` reads
+  no RAM (only the fetches at 0x8333-0x8337, which are program/rotated bytes),
+  so the item's "[0xC000]=0 verified only on our machine" lead cannot escape it
+  — Z=1 means RET is never taken, whatever [0xC000] holds. The fork's SP=0xC000
+  and Z=1 are both deterministic from the captured schedule.
+- **CONTRADICTION recorded for the lead (not resolved here):** ef3c3c61 is a
+  deterministic real-machine value (readme) and requires 089 to complete, yet
+  the Z=1 livelock is RAM-state-independent and inescapable by any faithful
+  execution of the 1.2a bytes (both BC counts die: 65536 livelocks pass 4,
+  0-iter dies pass 544). The escape, if it exists, needs a hardware Z or
+  post-rotation-byte difference that is neither documented nor sst-verifiable
+  from the fixture. No product change this pass; the 090+/Result gate fails
+  honestly at 60000 frames; no MILESTONE-MET. verify OK, sp01/sp02 green.
