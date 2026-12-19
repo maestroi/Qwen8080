@@ -141,10 +141,15 @@ fn usage_text() -> String {
     s.push_str(
         "             run N frames with scripted key events and write the picture, no terminal\n",
     );
-    s.push_str("  spectrum [--headless --frames N --screenshot out.png] [--keys keys.txt]\n");
+    s.push_str(
+        "  spectrum [--graphics] [--headless --frames N --screenshot out.png] [--keys keys.txt]\n",
+    );
     s.push_str("             switch on the ZX Spectrum 48K (the embedded ROM): a terminal\n");
-    s.push_str("             session by default (Ctrl-] quits); --headless runs N frames and\n");
-    s.push_str("             writes the 352x288 picture (256x192 screen + border)\n");
+    s.push_str("             session by default (Ctrl-] quits; --graphics draws real pixels,\n");
+    s.push_str(
+        "             kitty protocol on kitty, sixel elsewhere); --headless runs N frames\n",
+    );
+    s.push_str("             and writes the 352x288 picture (256x192 screen + border)\n");
     // A person who reads --help first must learn what the bare command does
     // (CP/M at once) and that the games are one command away (`games`).
     s.push_str("\nno arguments [--cpu 8080|z80]: boot CP/M at once (cpm.img in the current directory, created on first run);\n");
@@ -1032,6 +1037,7 @@ fn run_play_headless(
 /// it"). Everything that is not one of those is a one-line error and exit 1.
 fn run_spectrum(args: &[&str]) -> ExitCode {
     let mut headless = false;
+    let mut graphics = false;
     let mut frames: Option<u64> = None;
     let mut screenshot: Option<&str> = None;
     let mut keys: Option<&str> = None;
@@ -1041,6 +1047,12 @@ fn run_spectrum(args: &[&str]) -> ExitCode {
         match args[i] {
             "--headless" => {
                 headless = true;
+                i += 1;
+            }
+            // `--graphics`: draw the picture as real pixels (kitty protocol
+            // on kitty, sixel elsewhere; TERM picks) instead of text blocks.
+            "--graphics" => {
+                graphics = true;
                 i += 1;
             }
             "--frames" | "--screenshot" | "--keys" => {
@@ -1071,6 +1083,12 @@ fn run_spectrum(args: &[&str]) -> ExitCode {
             }
         }
     }
+    if graphics && headless {
+        // The pixels need a terminal that speaks the protocol; the headless
+        // proof writes its PNG.
+        eprintln!("i8080: spectrum: --graphics is a terminal option (see i8080 --help)");
+        return ExitCode::FAILURE;
+    }
     if !headless {
         if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
             eprintln!(
@@ -1086,8 +1104,9 @@ fn run_spectrum(args: &[&str]) -> ExitCode {
             Some(tape) => i8080_cli::spectrum::run_tty_tape(
                 i8080_cli::spectrum::SP48_ROM,
                 std::path::Path::new(tape),
+                graphics,
             ),
-            None => i8080_cli::spectrum::run_tty(i8080_cli::spectrum::SP48_ROM),
+            None => i8080_cli::spectrum::run_tty(i8080_cli::spectrum::SP48_ROM, graphics),
         };
         return match result {
             Ok(()) => ExitCode::SUCCESS,

@@ -1356,26 +1356,7 @@ pub fn tape_first_load_ok(
 /// deflate blocks — the same hand-rolled writer the grayscale screenshots
 /// use (the dependency policy allows no compression crate).
 fn png_rgb(path: &Path, w: u32, h: u32, rgb: &[u8]) -> std::io::Result<()> {
-    let mut ihdr = Vec::with_capacity(13);
-    ihdr.extend_from_slice(&w.to_be_bytes());
-    ihdr.extend_from_slice(&h.to_be_bytes());
-    ihdr.push(8); // bit depth
-    ihdr.push(2); // colour type: RGB
-    ihdr.push(0); // compression: deflate
-    ihdr.push(0); // filter method
-    ihdr.push(0); // interlace: none
-    let stride = (w * 3) as usize;
-    let mut raw = Vec::with_capacity(h as usize * (stride + 1));
-    for row in rgb.chunks(stride) {
-        raw.push(0);
-        raw.extend_from_slice(row);
-    }
-    let mut out: Vec<u8> = Vec::new();
-    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
-    out.extend_from_slice(&crate::png_chunk(b"IHDR", &ihdr));
-    out.extend_from_slice(&crate::png_chunk(b"IDAT", &crate::zlib_stored(&raw)));
-    out.extend_from_slice(&crate::png_chunk(b"IEND", &[]));
-    std::fs::write(path, out)
+    std::fs::write(path, crate::png_rgb(w, h, rgb))
 }
 
 /// Ctrl-] — the emulator's quit key from anywhere (GOAL): crossterm 0.29
@@ -1441,8 +1422,8 @@ impl Default for FramePacer {
 /// typed keys through the terminal→Spectrum map, a typed key held just long
 /// enough to register once and a held key (the terminal's auto-repeat) kept
 /// down; Ctrl-] quits and leaves the terminal exactly as it was.
-pub fn run_tty(rom: &[u8]) -> Result<(), String> {
-    run_tty_taped(rom, None)
+pub fn run_tty(rom: &[u8], graphics: bool) -> Result<(), String> {
+    run_tty_taped(rom, None, graphics)
 }
 
 /// The interactive session with a tape (GOAL "How a person uses it":
@@ -1452,16 +1433,16 @@ pub fn run_tty(rom: &[u8]) -> Result<(), String> {
 /// anchored at the tuning's feed frame, the boot `LOAD ""` autostart typed by
 /// the machine's own keys, `RUN` at the first pair's end, and the later
 /// pairs' [`PairFeed`] armed from there.
-pub fn run_tty_tape(rom: &[u8], tape: &Path) -> Result<(), String> {
-    run_tty_taped(rom, Some(tape))
+pub fn run_tty_tape(rom: &[u8], tape: &Path, graphics: bool) -> Result<(), String> {
+    run_tty_taped(rom, Some(tape), graphics)
 }
 
-fn run_tty_taped(rom: &[u8], tape: Option<&Path>) -> Result<(), String> {
+fn run_tty_taped(rom: &[u8], tape: Option<&Path>, graphics: bool) -> Result<(), String> {
     let mut out = std::io::stdout();
     if crossterm::terminal::enable_raw_mode().is_err() {
         return Err("cannot initialize the terminal".into());
     }
-    let res = run_tty_inner(rom, tape, &mut out);
+    let res = run_tty_inner(rom, tape, graphics, &mut out);
     let _ = crossterm::execute!(out, crossterm::cursor::Show);
     let _ = crossterm::terminal::disable_raw_mode();
     res
@@ -1470,7 +1451,12 @@ fn run_tty_taped(rom: &[u8], tape: Option<&Path>) -> Result<(), String> {
 /// The session loop: one frame per step — pace the machine, expire the holds,
 /// read the keys, redraw the changed cells; Ctrl-] ends it Ok. With a tape,
 /// the autostart keys and the tape feed run as in [`run_tape_machine_hooked`].
-fn run_tty_inner(rom: &[u8], tape: Option<&Path>, out: &mut std::io::Stdout) -> Result<(), String> {
+fn run_tty_inner(
+    rom: &[u8],
+    tape: Option<&Path>,
+    graphics: bool,
+    out: &mut std::io::Stdout,
+) -> Result<(), String> {
     use crossterm::event::{Event, KeyCode, KeyEventKind};
     // A `.sna`/`.z80` is the snapshot boot (M5a): the machine starts where
     // it was saved, no tape feed; any other file is the tape.
@@ -1688,7 +1674,25 @@ fn run_tty_inner(rom: &[u8], tape: Option<&Path>, out: &mut std::io::Stdout) -> 
                 k_mode = true;
             }
         }
-        redraw(&machine, out, frame, &mut shown)?;
+        if graphics {
+            // M6b: the picture as real pixels — the headless screenshot's
+            // own RGB frame (border included) out as the kitty protocol on
+            // kitty, a colour sixel elsewhere, letterboxed to the cells.
+            let pixels = render_frame(&machine.bus, frame);
+            let (cols, rows) = crossterm::terminal::size().unwrap_or((80, 24));
+            let stream = if crate::graphics::is_kitty() {
+                crate::graphics::spectrum_kitty_frame(&pixels, FRAME_W, FRAME_H, cols, rows)
+            } else {
+                crate::graphics::spectrum_sixel_frame(&pixels, FRAME_W, FRAME_H, cols, rows)
+            };
+            if !stream.is_empty() {
+                out.write_all(&stream)
+                    .and_then(|()| out.flush())
+                    .map_err(|_| "terminal write error".to_string())?;
+            }
+        } else {
+            redraw(&machine, out, frame, &mut shown)?;
+        }
         pacer.wait();
     }
 }

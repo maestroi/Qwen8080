@@ -325,6 +325,32 @@ pub fn png_grayscale(w: u32, h: u32, pixels: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The PNG bytes for `pixels` (w*h*3 bytes, RGB, row-major) — the Spectrum
+/// picture's own format: the headless screenshot and the kitty graphics
+/// protocol both send this RGB, never the grayscale of the braille path.
+pub fn png_rgb(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&w.to_be_bytes());
+    ihdr.extend_from_slice(&h.to_be_bytes());
+    ihdr.push(8); // bit depth
+    ihdr.push(2); // colour type: RGB
+    ihdr.push(0); // compression: deflate
+    ihdr.push(0); // filter method
+    ihdr.push(0); // interlace: none
+    let stride = (w * 3) as usize;
+    let mut raw = Vec::with_capacity(h as usize * (stride + 1));
+    for row in rgb.chunks(stride) {
+        raw.push(0);
+        raw.extend_from_slice(row);
+    }
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    out.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+    out.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(&raw)));
+    out.extend_from_slice(&png_chunk(b"IEND", &[]));
+    out
+}
+
 /// One PNG chunk: length, type, data, CRC32 over type+data.
 pub(crate) fn png_chunk(typ: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(12 + data.len());
