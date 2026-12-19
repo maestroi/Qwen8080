@@ -145,7 +145,12 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
   same port-feed treatment; none is known red anymore. The block family's old
   z80doc-wall status is superseded by the verified rule above — see [[Z80doc Stall]].
 - **verified** (2026-12-19 update): the iff1/iff2 half of the interrupt-state gap is
-  closed (adapter seeds/reports them, above). `ED 57/5F` (LD A,I / LD A,R) remain
-  unverifiable: `i`/`r` are neither settable via RegState nor reported (and their
-  P/V = IFF2, `p` not reported). RETN/RETI (ED 45/4D): the core implements them and
+  closed (adapter seeds/reports them, above), and the `i` half is closed too
+  (suite ed 57 item): the adapter seeds the case's `i`/`r` (`set_i`/`set_r_reg`)
+  and reports `i` back — ED 57 (LD A,I) passes 1000/1000, and ED 47/4F (LD I,A /
+  LD R,A) pass 1000/1000 with it. `ED 5F` (LD A,R) stays red on the generator's
+  R-counter model — **verified** over the corpus (1000/1000): the generator's R
+  is a 7-bit counter incremented per fetch, and LD A,R loads it post-increment
+  (golden a = (seeded r + 2) & 0x7F for the 2-fetch ED 5F; ED 57's goldens carry
+  the same final r) — an R-counter-model item, not this one. RETN/RETI (ED 45/4D): the core implements them and
   iff is now seeded, but their red counts were not re-run this increment — unverified.

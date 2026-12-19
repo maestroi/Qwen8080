@@ -201,6 +201,12 @@ fn main() {
         // case must seed both and the answer must report them back.
         cpu.set_int_on(g("iff1") != 0);
         cpu.set_iff2(g("iff2") != 0);
+        // The I/R keys the corpus cases carry: ED 57/5F (LD A,I / LD A,R)
+        // load them into A, so the case must seed them. The answer reports
+        // I back (ED 47/4F store it); R stays unreported — the generator's
+        // R-counter model is not a plain increment.
+        cpu.set_i(g8("i"));
+        cpu.set_r_reg(g8("r"));
         cpu.step(&mut bus);
         let writes = std::mem::take(&mut bus.writes);
         drop(bus);
@@ -218,7 +224,7 @@ fn main() {
             out,
             "{{\"pc\":{},\"sp\":{},\"a\":{},\"f\":{},\"b\":{},\"c\":{},\"d\":{},\"e\":{},\
              \"h\":{},\"l\":{},\"ix\":{},\"iy\":{},\"af_\":{},\"bc_\":{},\"de_\":{},\
-             \"hl_\":{},\"iff1\":{},\"iff2\":{},\"ram\":[{}]}}",
+             \"hl_\":{},\"iff1\":{},\"iff2\":{},\"i\":{},\"ram\":[{}]}}",
             after.pc,
             after.sp,
             after.a,
@@ -237,6 +243,7 @@ fn main() {
             hl_,
             cpu.int_enabled() as u8,
             cpu.iff2() as u8,
+            cpu.i(),
             ram_s.join(",")
         )
         .ok();
