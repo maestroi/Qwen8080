@@ -199,8 +199,8 @@ pub fn spectrum_sixel_frame(rgb: &[u8], w: u32, h: u32, cols: u16, rows: u16) ->
     // scan order (a Spectrum picture carries at most 16: ink/paper/border
     // normal and bright).
     let mut regs: Vec<(u8, u8, u8)> = vec![(0, 0, 0)];
-    for px in rgb.chunks_exact(3) {
-        let c = (px[0], px[1], px[2]);
+    for i in (0..rgb.len()).step_by(3) {
+        let c = (rgb[i], rgb[i + 1], rgb[i + 2]);
         if c != (0, 0, 0) && !regs.contains(&c) {
             regs.push(c);
             if regs.len() == 16 {
