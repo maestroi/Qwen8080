@@ -1210,6 +1210,19 @@ impl PairFeed {
             }
         }
     }
+
+    /// True once every pair has been handed to the wire (the last feed may
+    /// still be transmitting): the program has taken all the tape it asked
+    /// for. The tty session races the machine at host speed until then (the
+    /// loading picture is prompt) and paces real time after — the game is up
+    /// and its input window is a machine-time window (Castaway answers SPACE
+    /// up to ~f8000, not at f10000+), so pacing from here keeps the machine
+    /// inside the window for the ~170 s of real time a person takes to type.
+    /// (Pacing only at true exhaustion — the last feed's end — would leave
+    /// ~20 s: Castaway's main block transmits for 7600 frames.)
+    fn done(&self) -> bool {
+        self.armed && self.next >= self.pairs.len()
+    }
 }
 
 /// Run the tape pipeline (boot, `LOAD ""`, `RUN`, the code block) and return
@@ -1496,20 +1509,27 @@ fn run_tty_inner(
         return Err("terminal write error".into());
     }
     let mut frame = 0u64;
-    // The real machine's pace: one frame per 19.968 ms of wall clock, so the
-    // screen is watchable (the copyright window lasts its 2.4 s, the K cursor
-    // flashes at the real 320 ms phase) — see FramePacer. A tape run is the
-    // exception: GOAL's non-goals are "loading at real tape speed", and the
-    // tape decodes at the ROM's own pulse rate in machine T-states, so at the
-    // real-time pace a game's loading screen only appears after the tape's
+    // The pace: one frame per 19.968 ms of wall clock (FramePacer) — the
+    // machine runs at its own rate, the screen is watchable and the game
+    // answerable to keys. A tape run races at the host's speed WHILE THE TAPE
+    // IS BEING FED: GOAL's non-goals exclude "loading at real tape speed",
+    // and the tape decodes at the ROM's pulse rate in machine T-states, so at
+    // the real-time pace a game's loading screen only appears after the tape's
     // full real-time length (Castaway's art ~frame 1400 = 28 s — a person
-    // stares at a dead blank screen that long). A tape run therefore races at
-    // the host's speed, the same "as fast as the host can" as the headless
-    // mode: the picture (and the game) land within a second or two, and the
-    // loading screen is on screen promptly instead of a dead machine. The
-    // snapshot boot (no tape feed) stays real-time paced — a resumed game is
-    // watchable at the machine's own rate.
-    let paced = pairs.is_none();
+    // stares at a dead blank screen that long). Racing the feed lands the
+    // picture within a second. The race ends when every tape pair has been
+    // handed to the wire (PairFeed::done — Castaway: the last pair starts at
+    // ~f1335, just before the game is up): from there the session paces real
+    // time, because a game's input window is a machine-time window (QA
+    // 2026-12-19: racing the whole way left the machine hours of machine time
+    // ahead by the time a person typed — Castaway answers SPACE up to ~f8000
+    // and not at f10000+, headless keys files — the game was dead to input).
+    // Pacing from the last pair's start keeps the machine inside the window
+    // for the ~170 s of real time a person takes to type; pacing only at the
+    // last feed's END would leave ~20 s (Castaway's main block transmits for
+    // 7600 frames). The snapshot boot (no tape feed) stays real-time paced
+    // throughout.
+    let mut paced = pairs.is_none();
     let mut pacer = FramePacer::new();
     // Typed keys go through a single lane: one chord held at a time — the ROM
     // scans one key per pass, so a burst of simultaneous presses loses keys
@@ -1703,6 +1723,11 @@ fn run_tty_inner(
             }
         } else {
             redraw(&machine, out, frame, &mut shown)?;
+        }
+        if !paced && pairs.as_ref().is_some_and(|p| p.done()) {
+            // The tape is done: from this frame on the machine runs at its
+            // own rate (the pacer's first wait resyncs to now — no burst).
+            paced = true;
         }
         if paced {
             pacer.wait();
