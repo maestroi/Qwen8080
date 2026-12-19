@@ -203,6 +203,9 @@ impl Cpu {
     pub fn set_pc(&mut self, v: u16) {
         self.pc = v;
     }
+    pub fn set_sp(&mut self, v: u16) {
+        self.sp = v;
+    }
     pub fn b(&self) -> u8 {
         self.b
     }
@@ -254,6 +257,40 @@ impl Cpu {
         self.ix = st.ix;
         self.iy = st.iy;
         self.set_psw(st.f);
+    }
+
+    /// Snapshot-restore surface (Spectrum M5a): the `.sna`/`.z80` boot
+    /// loaders set the whole register file at once — I, R, the interrupt
+    /// mode, IFF1/IFF2 and the shadow set, none of which DI/EI can reach.
+    /// `set_shadow`'s words are A<<8|F etc., the F byte in the `psw()`
+    /// encoding, as `EX AF,AF'` stores it.
+    pub fn set_i(&mut self, v: u8) {
+        self.i = v;
+    }
+    pub fn set_r_reg(&mut self, v: u8) {
+        self.r = v;
+    }
+    pub fn set_im(&mut self, v: u8) {
+        self.im = v & 3;
+    }
+    pub fn set_iff2(&mut self, on: bool) {
+        self.iff2 = on;
+    }
+    /// IFF1 at load time (a snapshot restores the saved interrupt-enable
+    /// flip-flop; no EI delay is pending after a boot).
+    pub fn set_int_on(&mut self, on: bool) {
+        self.int_on = on;
+        self.ei_pending = false;
+    }
+    pub fn set_shadow(&mut self, af: u16, bc: u16, de: u16, hl: u16) {
+        self.a2 = (af >> 8) as u8;
+        self.f2 = af as u8;
+        self.b2 = (bc >> 8) as u8;
+        self.c2 = bc as u8;
+        self.d2 = (de >> 8) as u8;
+        self.e2 = de as u8;
+        self.h2 = (hl >> 8) as u8;
+        self.l2 = hl as u8;
     }
 
     /// The inverse of [`Cpu::set_state`]; `f` is packed by `psw()`.
@@ -2772,6 +2809,12 @@ impl SpectrumBus {
     }
 
     /// Border colour (bits 0-2 of the last even-port OUT).
+    /// The snapshot's border byte (Spectrum M5a): the OUT to the ULA's port
+    /// semantics — bits 0-2 (the border colour), the rest ignored.
+    pub fn set_border(&mut self, v: u8) {
+        self.border = v & 7;
+    }
+
     pub fn border(&self) -> u8 {
         self.border & 7
     }

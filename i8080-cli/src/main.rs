@@ -1079,8 +1079,9 @@ fn run_spectrum(args: &[&str]) -> ExitCode {
             return ExitCode::FAILURE;
         }
         // GOAL "How a person uses it": a file argument in the terminal feeds
-        // the tape the way the headless run does (snapshot files get the
-        // headless run's own parse error until M5a).
+        // the tape the way the headless run does; a `.sna`/`.z80` is the
+        // snapshot boot (M5a) — the session starts the machine where it was
+        // saved.
         let result = match positional.first().copied() {
             Some(tape) => i8080_cli::spectrum::run_tty_tape(
                 i8080_cli::spectrum::SP48_ROM,
@@ -1103,8 +1104,19 @@ fn run_spectrum(args: &[&str]) -> ExitCode {
         return ExitCode::FAILURE;
     };
     // A positional argument is the tape: fed through EAR to the ROM's own
-    // loader with boot autostart (M3a-2). Without one, the scripted-keys run.
+    // loader with boot autostart (M3a-2) — or, for a `.sna`/`.z80`, the
+    // snapshot boot (M5a): the machine starts where it was saved. Without
+    // one, the scripted-keys run.
     let result = match positional.first().copied() {
+        Some(file) if i8080_cli::spectrum::is_snapshot_path(std::path::Path::new(file)) => {
+            i8080_cli::spectrum::run_headless_snapshot(
+                i8080_cli::spectrum::SP48_ROM,
+                frames,
+                std::path::Path::new(screenshot),
+                keys.map(std::path::Path::new),
+                std::path::Path::new(file),
+            )
+        }
         Some(tape) => i8080_cli::spectrum::run_headless_tape(
             i8080_cli::spectrum::SP48_ROM,
             frames,

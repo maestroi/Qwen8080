@@ -9,7 +9,7 @@ use std::path::Path;
 
 use std::io::Write;
 
-use i8080_core::{Cpu, CpuKind, SpectrumBus, SP_FRAME_TSTATES};
+use i8080_core::{Bus, Cpu, CpuKind, RegState, SpectrumBus, SP_FRAME_TSTATES};
 
 use crate::tape_feed::{BlockSpec, TapeFeed};
 
@@ -433,6 +433,291 @@ pub fn run_headless(
         None => Vec::new(),
     };
     let mut machine = SpectrumMachine::new(rom);
+    for frame in 1..=frames {
+        for ev in events.iter().filter(|e| e.frame == frame) {
+            machine.bus.set_key(ev.row, ev.bit, ev.pressed);
+        }
+        machine.frame();
+    }
+    let pixels = render_frame(&machine.bus, frames);
+    png_rgb(screenshot, FRAME_W, FRAME_H, &pixels)
+        .map_err(|e| format!("{}: cannot write: {e}", screenshot.display()))
+}
+
+/// M5a — a snapshot boot: the machine starts where it was saved. A `.sna`
+/// (formats.htm: the 27-byte header — I; HL', DE', BC', AF'; HL, DE, BC, IY,
+/// IX; the interrupt byte with bit 2 = IFF2 and bit 0 = EI/DI; R; AF, SP;
+/// IntMode; BorderColor — then 49152 RAM bytes, the PC on the stack,
+/// restarted with the RETN effect: pop PC, SP += 2) or a `.z80`
+/// (z80format.htm: the 30-byte header with the PC at bytes 6-7; PC = 0 means
+/// version 2/3, whose extra-header length — 23, or 54/55 — follows at byte
+/// 30; then memory blocks of a 2-byte length — 0xFFFF = 16384 bytes
+/// uncompressed — a page number and the data, pages 8/4/5 at 0x4000/0x8000/
+/// 0xC000 on a 48K machine; the `ED ED xx yy` compression; the v1 data ends
+/// `00 ED ED 00`).
+pub fn load_snapshot(rom: &[u8], path: &Path) -> Result<SpectrumMachine, String> {
+    let data = std::fs::read(path).map_err(|e| format!("{}: cannot read: {e}", path.display()))?;
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "sna" => load_sna(rom, path, &data),
+        "z80" => load_z80(rom, path, &data),
+        _ => Err(format!("{}: not a snapshot (.sna or .z80)", path.display())),
+    }
+}
+
+/// The file is a snapshot boot (GOAL "How a person uses it": `game.z80`/
+/// `game.sna` start the saved program at once) rather than a tape.
+pub fn is_snapshot_path(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .as_deref(),
+        Some("sna") | Some("z80")
+    )
+}
+
+fn truncated(path: &Path, have: usize, need: usize) -> String {
+    format!(
+        "{}: truncated at offset {}: need {} more bytes",
+        path.display(),
+        have,
+        need.saturating_sub(have)
+    )
+}
+
+fn le16(b: &[u8], o: usize) -> u16 {
+    u16::from_le_bytes([b[o], b[o + 1]])
+}
+
+/// One decompressed byte into RAM at `base + out`, bounded by the page.
+fn z80_put(
+    bus: &mut SpectrumBus,
+    base: u16,
+    out: &mut usize,
+    limit: usize,
+    v: u8,
+) -> Result<(), String> {
+    if *out >= limit {
+        return Err("compressed block overflows its page".into());
+    }
+    bus.write(base + *out as u16, v);
+    *out += 1;
+    Ok(())
+}
+
+/// The `ED ED xx yy` compression decoder (z80format.htm): a byte that is not
+/// 0xED is literal; 0xED 0xED xx yy repeats yy xx times; 0xED followed by a
+/// non-ED byte is that literal byte and the next one (the spec's `ED 6*00`
+/// rule). Stops at `limit` bytes emitted, or at the v1 end marker.
+fn z80_decompress(
+    src: &[u8],
+    bus: &mut SpectrumBus,
+    base: u16,
+    limit: usize,
+    end: Option<&[u8]>,
+) -> Result<(), String> {
+    let mut off = 0usize;
+    let mut out = 0usize;
+    while out < limit {
+        if let Some(m) = end {
+            if src.len() - off < 4 {
+                return Err("truncated compressed block".into());
+            }
+            if src[off..off + 4] == *m {
+                return Ok(());
+            }
+        }
+        if off >= src.len() {
+            return Err("truncated compressed block".into());
+        }
+        let b = src[off];
+        off += 1;
+        if b == 0xED {
+            if off >= src.len() {
+                return Err("truncated compressed block".into());
+            }
+            let c = src[off];
+            off += 1;
+            if c == 0xED {
+                if off + 2 > src.len() {
+                    return Err("truncated compressed block".into());
+                }
+                let n = src[off] as usize;
+                let v = src[off + 1];
+                off += 2;
+                for _ in 0..n {
+                    z80_put(bus, base, &mut out, limit, v)?;
+                }
+            } else {
+                z80_put(bus, base, &mut out, limit, b)?;
+                z80_put(bus, base, &mut out, limit, c)?;
+            }
+        } else {
+            z80_put(bus, base, &mut out, limit, b)?;
+        }
+    }
+    Ok(())
+}
+
+fn load_sna(rom: &[u8], path: &Path, d: &[u8]) -> Result<SpectrumMachine, String> {
+    if d.len() < 27 + 49152 {
+        return Err(truncated(path, d.len(), 27 + 49152));
+    }
+    let h = &d[..27];
+    let mut m = SpectrumMachine::new(rom);
+    for (i, &b) in d[27..].iter().enumerate() {
+        m.bus.write(0x4000 + i as u16, b);
+    }
+    // The PC is on the stack — the restart's pop reads it before the state
+    // lands (the RETN effect: PC <- [SP], SP += 2).
+    let sp = le16(h, 23);
+    let pc = u16::from(m.bus.peek(sp)) | (u16::from(m.bus.peek(sp.wrapping_add(1))) << 8);
+    m.cpu.set_state(&RegState {
+        pc,
+        sp: sp.wrapping_add(2),
+        a: h[21],
+        f: h[22],
+        b: h[13],
+        c: h[14],
+        d: h[11],
+        e: h[12],
+        h: h[9],
+        l: h[10],
+        ix: le16(h, 17),
+        iy: le16(h, 15),
+    });
+    m.cpu.set_shadow(le16(h, 7), le16(h, 5), le16(h, 3), le16(h, 1));
+    m.cpu.set_i(h[0]);
+    m.cpu.set_r_reg(h[20]);
+    m.cpu.set_im(h[25]);
+    m.cpu.set_iff2(h[19] & 4 != 0);
+    m.cpu.set_int_on(h[19] & 1 != 0);
+    m.bus.set_border(h[26]);
+    Ok(m)
+}
+
+fn load_z80(rom: &[u8], path: &Path, d: &[u8]) -> Result<SpectrumMachine, String> {
+    if d.len() < 30 {
+        return Err(truncated(path, d.len(), 30));
+    }
+    let h = &d[..30];
+    // Compatibility (z80format.htm): byte 12 of 255 is regarded as 1.
+    let flags = if h[12] == 255 { 1 } else { h[12] };
+    let mut m = SpectrumMachine::new(rom);
+    m.cpu.set_state(&RegState {
+        pc: le16(h, 6),
+        sp: le16(h, 8),
+        a: h[0],
+        f: h[1],
+        b: h[17],
+        c: h[18],
+        d: h[13],
+        e: h[14],
+        h: h[4],
+        l: h[5],
+        ix: le16(h, 25),
+        iy: le16(h, 23),
+    });
+    m.cpu.set_shadow(
+        (u16::from(h[21]) << 8) | u16::from(h[22]),
+        le16(h, 15),
+        le16(h, 17),
+        le16(h, 19),
+    );
+    m.cpu.set_i(h[10]);
+    m.cpu.set_r_reg(h[11] | ((flags & 1) << 7));
+    m.cpu.set_im(h[29]);
+    m.cpu.set_iff2(h[28] != 0);
+    m.cpu.set_int_on(h[27] != 0);
+    m.bus.set_border((flags >> 1) & 7);
+    let pc0 = le16(h, 6);
+    if pc0 != 0 {
+        // Version 1: the 48K follows the header — compressed (flags bit 5,
+        // ended by 00 ED ED 00) or plain.
+        if flags & 0x20 != 0 {
+            z80_decompress(&d[30..], &mut m.bus, 0x4000, 49152, Some(&[0x00, 0xED, 0xED, 0x00]))?;
+        } else {
+            if d.len() < 30 + 49152 {
+                return Err(truncated(path, d.len(), 30 + 49152));
+            }
+            for (i, &b) in d[30..].iter().enumerate() {
+                m.bus.write(0x4000 + i as u16, b);
+            }
+        }
+        return Ok(m);
+    }
+    // Versions 2/3: the extra-header length at byte 30, the PC at 32-33,
+    // then the memory blocks. GOAL's models are 48K: hardware modes 0/1.
+    if d.len() < 35 {
+        return Err(truncated(path, d.len(), 35));
+    }
+    let extra = le16(d, 30) as usize;
+    let mode = d[34];
+    if mode != 0 && mode != 1 {
+        return Err(format!(
+            "{}: not a 48K snapshot (hardware mode {mode})",
+            path.display()
+        ));
+    }
+    m.cpu.set_pc(le16(d, 32));
+    let mut off = 32 + extra;
+    while off < d.len() {
+        if off + 3 > d.len() {
+            return Err(truncated(path, off, off + 3));
+        }
+        let len = le16(d, off) as usize;
+        let page = d[off + 2];
+        off += 3;
+        // 48K pages (z80format.htm): 8 -> 4000-7FFF, 4 -> 8000-BFFF,
+        // 5 -> C000-FFFF; the others (ROMs, 128K banks) are not this
+        // machine's — skipped.
+        let base = match page {
+            8 => 0x4000,
+            4 => 0x8000,
+            5 => 0xC000,
+            _ => {
+                off += if len == 0xFFFF { 16384 } else { len };
+                continue;
+            }
+        };
+        if len == 0xFFFF {
+            if off + 16384 > d.len() {
+                return Err(truncated(path, off, off + 16384));
+            }
+            for (i, &b) in d[off..off + 16384].iter().enumerate() {
+                m.bus.write(base + i as u16, b);
+            }
+            off += 16384;
+        } else {
+            if off + len > d.len() {
+                return Err(truncated(path, off, off + len));
+            }
+            z80_decompress(&d[off..off + len], &mut m.bus, base, 16384, None)?;
+            off += len;
+        }
+    }
+    Ok(m)
+}
+
+/// The headless snapshot run (the item's check): the snapshot starts the
+/// machine, then exactly [`run_headless`]'s frame loop and picture.
+pub fn run_headless_snapshot(
+    rom: &[u8],
+    frames: u64,
+    screenshot: &Path,
+    keys: Option<&Path>,
+    file: &Path,
+) -> Result<(), String> {
+    let events = match keys {
+        Some(p) => parse_keys(p)?,
+        None => Vec::new(),
+    };
+    let mut machine = load_snapshot(rom, file)?;
     for frame in 1..=frames {
         for ev in events.iter().filter(|e| e.frame == frame) {
             machine.bus.set_key(ev.row, ev.bit, ev.pressed);
@@ -924,28 +1209,35 @@ fn run_tty_taped(rom: &[u8], tape: Option<&Path>) -> Result<(), String> {
 /// the autostart keys and the tape feed run as in [`run_tape_machine_hooked`].
 fn run_tty_inner(rom: &[u8], tape: Option<&Path>, out: &mut std::io::Stdout) -> Result<(), String> {
     use crossterm::event::{Event, KeyCode, KeyEventKind};
-    let mut machine = SpectrumMachine::new(rom);
-    // The tape state, when a file was given: the first pair's feed anchored
+    // A `.sna`/`.z80` is the snapshot boot (M5a): the machine starts where
+    // it was saved, no tape feed; any other file is the tape.
+    let mut machine = match tape {
+        Some(p) if is_snapshot_path(p) => load_snapshot(rom, p)?,
+        _ => SpectrumMachine::new(rom),
+    };
+    // The tape state, when a tape was given: the first pair's feed anchored
     // at the tuning's feed frame, the later pairs' feed armed at the RUN
     // frame, and the autostart's `LOAD ""`/`RUN` key events.
     let mut pairs: Option<PairFeed> = None;
     let mut events: Vec<KeyEvent> = Vec::new();
     let mut run_frame = u64::MAX;
     if let Some(tape) = tape {
-        let tune = TapeTuning::default();
-        let tap =
-            std::fs::read(tape).map_err(|e| format!("{}: cannot read: {e}", tape.display()))?;
-        let (first_pair, rest) =
-            crate::tape_feed::split_tap(&tap, 2).map_err(|e| format!("{}: {e}", tape.display()))?;
-        let specs = tape_specs(&tune);
-        pairs = Some(PairFeed::new(&rest, specs, tune.block_hold)?);
-        let start1 = tune.feed_start_frame * SP_FRAME_TSTATES;
-        let feed1 = TapeFeed::new_blocks(&first_pair, start1, &specs, tune.block_hold)
-            .map_err(|e| format!("{}: {e}", tape.display()))?;
-        let feed1_end = start1 + feed1.end_time();
-        machine.set_ear_feed(feed1);
-        run_frame = feed1_end / SP_FRAME_TSTATES + tune.run_margin;
-        events = autostart_events(tune.load_frame, run_frame);
+        if !is_snapshot_path(tape) {
+            let tune = TapeTuning::default();
+            let tap =
+                std::fs::read(tape).map_err(|e| format!("{}: cannot read: {e}", tape.display()))?;
+            let (first_pair, rest) =
+                crate::tape_feed::split_tap(&tap, 2).map_err(|e| format!("{}: {e}", tape.display()))?;
+            let specs = tape_specs(&tune);
+            pairs = Some(PairFeed::new(&rest, specs, tune.block_hold)?);
+            let start1 = tune.feed_start_frame * SP_FRAME_TSTATES;
+            let feed1 = TapeFeed::new_blocks(&first_pair, start1, &specs, tune.block_hold)
+                .map_err(|e| format!("{}: {e}", tape.display()))?;
+            let feed1_end = start1 + feed1.end_time();
+            machine.set_ear_feed(feed1);
+            run_frame = feed1_end / SP_FRAME_TSTATES + tune.run_margin;
+            events = autostart_events(tune.load_frame, run_frame);
+        }
     }
     if out
         .write_all(b"\x1b[2J\x1b[H")
