@@ -139,6 +139,11 @@ fn main() {
         // The shadow set (suite files 08/d9 need it initialized; the case's
         // af_/bc_/de_/hl_ keys are the initial shadow values).
         cpu.set_shadow(g("af_"), g("bc_"), g("de_"), g("hl_"));
+        // The interrupt-state keys the corpus cases carry (iff1/iff2): the
+        // RETN-family goldens (ed 45/4d/55...) copy IFF2 into IFF1, so the
+        // case must seed both and the answer must report them back.
+        cpu.set_int_on(g("iff1") != 0);
+        cpu.set_iff2(g("iff2") != 0);
         cpu.step(&mut bus);
         let writes = std::mem::take(&mut bus.writes);
         drop(bus);
@@ -156,7 +161,7 @@ fn main() {
             out,
             "{{\"pc\":{},\"sp\":{},\"a\":{},\"f\":{},\"b\":{},\"c\":{},\"d\":{},\"e\":{},\
              \"h\":{},\"l\":{},\"ix\":{},\"iy\":{},\"af_\":{},\"bc_\":{},\"de_\":{},\
-             \"hl_\":{},\"ram\":[{}]}}",
+             \"hl_\":{},\"iff1\":{},\"iff2\":{},\"ram\":[{}]}}",
             after.pc,
             after.sp,
             after.a,
@@ -173,6 +178,8 @@ fn main() {
             bc_,
             de_,
             hl_,
+            cpu.int_enabled() as u8,
+            cpu.iff2() as u8,
             ram_s.join(",")
         )
         .ok();
