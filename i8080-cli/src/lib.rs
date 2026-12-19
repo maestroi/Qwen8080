@@ -20,6 +20,9 @@ pub mod boot;
 pub mod disk;
 pub mod graphics;
 pub mod mkdisk;
+pub mod spectrum;
+pub mod tape_feed;
+pub mod tape_tap;
 
 /// Braille grid: 224x256 pixels in 2x4-dot cells = 112 columns x 64 rows
 /// (GOAL.md "Display in a terminal").
@@ -322,8 +325,34 @@ pub fn png_grayscale(w: u32, h: u32, pixels: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The PNG bytes for `pixels` (w*h*3 bytes, RGB, row-major) — the Spectrum
+/// picture's own format: the headless screenshot and the kitty graphics
+/// protocol both send this RGB, never the grayscale of the braille path.
+pub fn png_rgb(w: u32, h: u32, rgb: &[u8]) -> Vec<u8> {
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&w.to_be_bytes());
+    ihdr.extend_from_slice(&h.to_be_bytes());
+    ihdr.push(8); // bit depth
+    ihdr.push(2); // colour type: RGB
+    ihdr.push(0); // compression: deflate
+    ihdr.push(0); // filter method
+    ihdr.push(0); // interlace: none
+    let stride = (w * 3) as usize;
+    let mut raw = Vec::with_capacity(h as usize * (stride + 1));
+    for row in rgb.chunks(stride) {
+        raw.push(0);
+        raw.extend_from_slice(row);
+    }
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+    out.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
+    out.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(&raw)));
+    out.extend_from_slice(&png_chunk(b"IEND", &[]));
+    out
+}
+
 /// One PNG chunk: length, type, data, CRC32 over type+data.
-fn png_chunk(typ: &[u8; 4], data: &[u8]) -> Vec<u8> {
+pub(crate) fn png_chunk(typ: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(12 + data.len());
     out.extend_from_slice(&(data.len() as u32).to_be_bytes());
     out.extend_from_slice(typ);
@@ -365,7 +394,7 @@ fn adler32(data: &[u8]) -> u32 {
 }
 
 /// A zlib stream carrying `raw` as stored (uncompressed) deflate blocks.
-fn zlib_stored(raw: &[u8]) -> Vec<u8> {
+pub(crate) fn zlib_stored(raw: &[u8]) -> Vec<u8> {
     let mut out = vec![0x78, 0x01]; // CMF/FLG: deflate, 32K window, check ok
     let blocks: Vec<&[u8]> = raw.chunks(0xFFFF).collect();
     if blocks.is_empty() {

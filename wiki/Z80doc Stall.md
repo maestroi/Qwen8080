@@ -1,0 +1,384 @@
+# Z80doc stall — the post-089 freeze on the z80doc tape run
+
+## Suite override — the repeat family is one pass per execution (2026-12-19, (suite ed b0) item)
+
+- **verified** (reference suite, `~/.cache/openloop/sst/z80/ed b0.json` +
+  ed b1/b8/b9: 4000 cases, 0 violations under the rule below; see [[Sst
+  Adapter]]): LDIR/LDDR/CPIR/CPDR execute ONE pass per execution; while the
+  repeat continues (BC != 0 after the decrement for moves; no match for
+  compares) PC stays on the ED prefix and X/Y = bits 11/13 of the PC; a
+  match terminates a compare repeat (PC+2, X/Y = 0). The claim below —
+  "BC=0 LDIR runs 65536 iterations inside one instruction" — is SUPERSEDED:
+  a running program re-fetches the frozen prefix, so a sweep completes across
+  fetches (multi-fetch equivalence: the same final registers/RAM as hardware,
+  X/Y aside), EXCEPT that a BC=0 sweep overwrites the instruction's own code
+  bytes around pass ~0xE000 and self-destructs mid-run — the hardware
+  completes it inside one instruction. The wall's 089 self-destruct shape
+  stands; the "faithful baseline = 65536 in one instruction" claim no longer
+  describes this build. tests/z80_blockmove{,_bc0}.rs re-pinned to single-pass
+  semantics; the m10 groups dropped their repeat inc-bit (ZEXALL repeat X/Y
+  superseded by the suite).
+
+## M3a-2j — the IRQ/ROM-handler hypothesis is RULED OUT (2026-12-18)
+
+- **verified** (ROM disassembly, roms/48.rom): the IM1 handler at 0x0038 is
+  net-zero on every register, the stack and test memory: `push af; push hl;
+  inc (5c78); jr nz -> push bc; push de; call 0x02bf (keyboard scan, clobbers
+  A/BC/DE/HL); pop de; pop bc; pop hl; pop af; ei; ret` — balanced; its only
+  writes are the frame counter (5c78) and, on a 65536-frame wrap, (iy+64).
+  Test 089 reads neither. Modeling it into the harness cannot change any
+  capture or the fold — the M3a-2j premise's "one recorded unmodelled
+  interaction" does not exist.
+- **verified** (fixture source): tests run with interrupts DISABLED —
+  main.asm's first instruction is `di`, and no test before 089 re-enables
+  (the EI+DI / IM N tests come later in the table). On hardware the handler
+  never runs during the tape run at all. Our emulator matches:
+  `service_irq` requires `int_on` (lib.rs:752), so the M3a-2j item's
+  "the emulator runs the ROM's IM1 handler every frame of the tape run" is
+  false for our build too.
+- **verified** (harness runs, tools/anchors.py, tools/crc960.py,
+  tools/real089.py): the capture+fold pipeline is anchored against three
+  hardware doc CRCs — SELF TEST 48e530ef, LDIR ec3d8ab1, LDDR 63308b9d, all
+  MATCH (real opcodes, run to .exit). The numbers nobody had computed:
+  pure-schedule (opcodes skipped) 960-pass fold = **694c89f4** ≠ ef3c3c61;
+  real-opcode run (Cpu extended with RET NZ/Z/NC/C) stalls at pass 544 in the
+  same fatal state as the emulator, 544-pass fold = **9f0e3ff5**. No variant
+  (excl first/last pass, final-only, 544..959) matches ef3c3c61.
+- **verified** (fixture source + byte-level): the pure-schedule fold is not a
+  valid anchor — the captured state includes the opcode's REGISTER effects
+  (pass 0: pure `d7 a3 01 00 30 83 0c` vs real `c1 a3 00 00 31 83 0d`; the
+  LDIR moves DE/HL/BC and sets F before the push). "The schedule is
+  opcode-independent" holds for the counter/shifter schedule, NOT for the
+  captures. The M3a-2i emulator==model comparison used the real-opcode model
+  (sim089.txt) — that was the correct comparison.
+- **verified** (fixture source, idea.asm/testmacros.asm + ROM disasm): the
+  pass-544 LDIR self-copy is deterministic and fatal on ANY faithful machine:
+  src 0x880c..0x8814 = mem/sp fields + the `.jump` stub bytes `03 c3 33 83`
+  (idea.asm:270-276 — the stub lives at 0x8810, immediately after data.sp) +
+  vector[0]; dest 0x8330..0x8338 makes `.continue` = `c0 03 c3 33 83`.
+  Z=1: RET-NZ falls through -> INC BC (no flags) -> JP 0x8333 loop; Z=0:
+  RET pops [0xc000]=0 -> PC=0 -> ROM reset -> JP 0x11cb (mid-instruction
+  border/tape path) -> suite dies. changes.txt 1.1 ("Added tests for LDxR
+  and INxR block instructions which overwrite themselves") shows the
+  self-overwrite is intentional, so the author's run that produced ef3c3c61
+  must have diverged from the fixture's deterministic schedule somewhere —
+  an unaccounted divergence INSIDE the fixture's expected values, not a
+  CPU-side defect: every schedule opcode is sst-1000/1000, the block-move
+  semantics are pinned by 085-088's passing doc CRCs, and the emulator and
+  the faithful model agree on every captured byte. **ruled out**: a CPU-side
+  cause for the 089 residual — the emulator faithfully executes the
+  fixture's self-destruct; making 089 pass would require being unfaithful
+  (the zero-pass/65536-copy routes are both ruled out by 085-088's CRCs).
+
+## Status (M3a-2i, e0207b4) — the 65536-copy stall is FIXED; 089 still lacks a verdict
+
+The BC=0 -> 65536 branch in the block-move arm is gone (`let count = if
+sub >= 0xB0 { u32::from(self.get_rp(0)) } else { 1 };`, lib.rs ~1063;
+tests/z80_blockmove.rs: ldi_bc0_moves_one_byte green before and after,
+ldir/lddr_bc0_transfers_nothing red before). 60000-frame tape run at
+e0207b4: 085 LDI / 086 LDD / 087 LDIR / 088 LDDR all OK, screen ends
+`089 LDIR->NOP'` with NO verdict and no 090+/Result line — the
+self-destruct stall below is gone but 089 does not complete even at
+60000 frames (20000-frame run showed the same screen, so it is a
+stall, not slowness). The residual is the next rung's cause: the r2h
+item's sim-diff method, the data[0..1] push-group capture suspect
+(NOTES 2026-12-18). verify OK, sp01/sp02 PASS at e0207b4.
+
+The 20000-frame headless run of `fixtures/z80test/z80test-1.2a/z80doc.tap`
+(Patrik Rak's z80doc suite) garbles from frame ~17975 and never shows
+`Result: all tests passed.` — the visible blocker behind M3a-2c and the
+regression [ci] line. This article records what is established about it.
+
+## The stall itself — verified
+
+- From frame ~17975, PC alternates `0x8333`/`0x8335` permanently; `f=0xe1`
+  (Z=1), `sp=0xc000`, BC increments ~0x444/frame. The bytes at 0x8333 are
+  `c0 03 c3 33 83` = RET NZ / INC BC / JP 0x8333.
+- Test 089 `.ldir_nop` (tests.asm): vec1 = `ed b0` (LDIR), `bc=0x0000`,
+  `de=self+1` (=0x8330, test.opcode+1), `hl=mem` (=0x880c, data.mem).
+  LDIR with BC=0 runs 65536 iterations: dest[X] = src[X+0x4DC] — the whole
+  memory shifts by 0x4DC bytes. (**superseded by the suite override above**:
+  one pass per fetch; the sweep self-destructs when it overwrites the
+  instruction's own code around pass ~0xE000.) Verified byte-consistent against probe dumps
+  (e.g. post-copy 0x8333 ← pre-copy 0x880F = `c0`, the .sp high byte;
+  0x8334-0x8337 ← the `.jump` stub `03 c3 33 83` = `inc bc; jp test.continue`).
+- The test self-corrupts: `.continue` (0x8333) is overwritten by `.sp`-high +
+  `.jump` bytes. This corruption is deterministic and hardware-faithful.
+
+## Why the corrupted .continue cannot continue — verified
+
+- Z=1: RET NZ falls through → INC BC → JP 0x8333 → loop. **INC rr (opcode 03)
+  affects NO flags** (Z80 manual), so Z stays 1 forever — infinite loop, no
+  exit even when BC wraps through 0.
+- Z=0: RET NZ taken → pops `[0xc000]` = **0x0000** → PC=0x0000 → ROM reset
+  (`f3 af 11 ff ff c3 cb 11` = DI; XOR A; LD DE,0FFFF; JP 0x11CB) → the suite
+  dies silently, no Result line. `[0xc000]` is 0 because pre-copy 0xC4DC is
+  all-zero and nothing in the suite's history writes ≥0xC000 (every test sets
+  SP=0xc000 and stacks grow down from it; probe-verified all-zero before and
+  after the copy).
+- Conclusion: on real hardware the correct run cannot reach the corrupted
+  `.continue` with either flag value. The correct **final pass must not
+  self-destruct** — its registers/opcode must differ from what this emulator
+  produces (a small BC≠0 copy that misses 0x8333, a transformed opcode, or
+  different DE/HL).
+
+## The divergence — theory (next step recorded)
+
+- The final pass's opcode+data = `vector ^ counter ^ countmask ^ shifter`
+  (idea.asm `.loop` combinator + `combine` macro). Vec layout (testmacros.asm
+  `vec`): `[op1..op4, f, a, bc, de, hl, ix, iy, mem, sp]` (20 bytes = vecsize);
+  the 3 `vec` lines of a test feed vector, counter and countmask; the shifter
+  area is cleared, and `shiftmask` is borrowed from the NEXT test's vec1.
+- `.countloop` decrements the first nonzero counter byte (masked by countmask)
+  and re-runs `.loop`; the shifter (`.maskptr`/`.valptr`) advances when the
+  counter exhausts; `.exit` ends the test. The final pass is the schedule's
+  last state — hand-derivation is infeasible (the shifter evolves per pass;
+  observed final-pass `a=0xa3 = 0xaa^0x09^…` with shifter-evolved `f=0xe1`,
+  `.mem=0x0009` → padding `00 00` = NOP NOP at 0x8331-2, Z untouched).
+- Next step (= r2e's recorded one): model the harness in Python from the
+  fixture's vec data; compute the correct final state for 089 from the doc
+  CRC 0xef3c3c61 (CRC-32 reflected over the 16 data bytes
+  af,bc,de,hl,ix,iy,mem,sp; ix=dd88, iy=fd77, sp=c000, mem=0009 fixed);
+  diff against an emulator trace of test 089; find the diverging instruction.
+  Candidates: flag semantics of dec/and/or/add/neg/xor/cp/djnz in the
+  schedule loops. NOTE: sst's ed-4c/a7-class goldens are accepted-red and
+  cannot arbitrate the NEG family.
+
+## Ruled out
+
+- "LDIR flag variant" (PV/N after BC=0): the flags line in tests.asm describes
+  the allflags variant's expectation, not the post-LDIR state; the stall is
+  not reachable by fixing LDIR flags alone (the escape analysis above is
+  flag-value-independent: both Z values die).
+- A pre-copy memory divergence at 0xC4DC: probe shows 0xC4DC all-zero before
+  the copy — `[0xc000]` is 0 in any faithful run; RET-to-ROM is the only Z=0
+  outcome.
+- The DD/FD CB rm≠6 fix (landed f06fc5b/0aefa9c): the stall signature is
+  identical before and after it (NOTES handoff) — separate cause.
+- Screen-burst sources: f17000 burst = 087 LDIR vec3 (de≈0x4100, from ROM
+  bytes); f17976 burst = 089's full copy (n=4422 from 0x4002) — expected
+  garble, not the blocker.
+## The residual, pinned down (M3a-2i sim-diff session, 2026-12-18)
+
+The r2h/r2e sim-diff method was run to completion with a *real* harness model
+(tools/z80harness.py, `.selftest` CRC 0x48e530ef verified, 087 LDIR fold
+ec3d8ab1 verified against the stored CRC), not a scratch re-derivation:
+
+- **Schedule is 960 passes, and the fatal pass is interior.** Running the
+  harness with every test opcode replaced by a jump to `.continue` (the
+  counter/shifter schedule is opcode-independent — countloop/shifter reload
+  their own hl/de/b each pass) runs 960 D-line passes and ends cleanly at
+  `.exit` (`ld sp,0; ret` → 0x9900). The emulator hangs at pass **544**, so
+  544 < 960: the stall is NOT an exhaustion off-by-one and NOT the final pass —
+  it is an interior pass whose LDIR self-destructs.
+- **Sim vs emulator agree on every captured byte.** Per-pass diff of the model
+  against the emulator's sweep D-lines from 089's first pass: all 544 pass-data
+  lines AND all 544 opcode-slot fetches are byte-identical; both reach the same
+  fatal state. The divergence is not in any captured register/opcode.
+- **Every schedule-loop opcode is sst-verified.** `openloop sst --set z80` for
+  a6/b7/3d/87/86/a9/b0/a7/af/b8/be/ed 44/10/ae/8d/95 → 1000/1000 each. The
+  countloop/shifter/combine flag semantics (dec/and/or/add/neg/xor/cp/djnz) are
+  not the cause.
+- **The corruption is systemic, not one pass.** The fatal state (LDIR BC=9,
+  DE=0x8330, HL=0x880c, F=0xff → `.continue` ← `c0 03 c3 33 83` from the
+  `.jump` stub's `jp test.continue`; Z=1 → RET-NZ falls through → INC BC / JP
+  0x8333 loop) recurs (≥4 passes share it). Skipping that one state still
+  stalls at pass 548 on a *different* corrupting LDIR — many 089 passes land DE
+  in the code region (vec1 `de=self+1=0x8330`), so the test self-destructs
+  repeatedly, exactly as the escape analysis above says hardware cannot survive.
+- **Conclusion for the next rung.** Hardware completes all 960 passes (stored
+  doc CRC ef3c3c61), so on hardware no 089 LDIR pass corrupts `.continue`
+  fatally — yet the schedule is confirmed deterministic and opcode-independent,
+  every instruction is sst-clean, and the emulator/model agree on all captured
+  state. The divergence is therefore in an unmodelled interaction (the LDIR
+  self-copy geometry vs the harness `.continue`), not in any per-instruction
+  semantic or per-pass captured byte. Per-instruction sst and emulator-vs-sim
+  per-pass diff are both exhausted; the next rung needs hardware observation or
+  the hardware's per-pass data to drive a CRC-anchored final-state solve.
+  Residual recorded per the item's own fallback; no MILESTONE-MET (the 090+
+  gate fails honestly at 60000 frames). verify OK, sp01/sp02 PASS at HEAD.
+
+## M3a-2j session (2026-12-19): the count audit, the BC=4/5 escape, and the rotation divergence
+
+- **VERIFIED — the count is NOT the cause; the faithfulness gap is restored.** The
+  item's named unaudited layer (the fixture's ACTUAL runner) was decoded from the
+  tap: `.opcode`=0x832F, `.continue`=0x8333 (`ed 73 0e 88` + `31 0c 88`), `.jump`
+  stub 0x8810=`03 c3 33 83`, data 0x8800-0x880F. A faithful run cannot complete
+  089 under EITHER count: BC=0@65536 does a full rotation at pass 5 (`.continue`
+  ← `c0 03 c3 33 83`, Z=1 → RET-NZ/INC-BC/JP livelock); 0-iteration dies at pass
+  544 (BC=9, same shape). The stored ef3c3c61 is unreachable by the 1.2a binary
+  on our machine; the count is a faithfulness gap, restored to the documented
+  65536 (06b4788, TDD: tests/z80_blockmove_bc0.rs red on HEAD; the sweep
+  overwrites the observation code and a 0000h sled would trip run_cpm's 0005h
+  BDOS trap, so the tests step manually past the repeat) — **superseded by
+  the suite override at the top of this article**: the repeats are one pass
+  per execution ((suite ed b0) item) and the BC=0 sweep self-destructs when
+  it overwrites its own code; z80_blockmove_bc0.rs re-pinned to single-pass
+  semantics. 087/088 pass under
+  65536 because DE=HL makes their sweep a no-op.
+- **VERIFIED — the BC=4/5 escape (tools/trace512.py).** The BC=4/5 passes write
+  only 0x8333-0x8334 (`c0 03` from data.sp-hi + .jump[0]); RET-NZ falls (Z=1,
+  F_in=0xff everywhere) → INC BC → `0e 88` = LD C,0x88 (original bytes 2-3 of
+  `ed 73 0e 88`) → BC=0x0088 → `31 0c 88` = LD SP,0x880C → the rest of
+  `.continue` runs → capture → pass survives. This reproduces the real
+  machine's BC=0x0088 captures in real089.txt and must appear in its fold too.
+  Pure-schedule BC distribution: {0×240, 1×240, 2..17×16, 32..32769×16}; first
+  BC≥4 at idx 512 (escapable), first BC≥6/≥8 at idx 544 (BC=9, fatal), 416
+  fatal passes; DE/HL/SP constant 0x8330/0x880c/0xc000 across all 960.
+- **THEORY (the next rung's cause) — the pass-5 rotation rewrites the schedule.**
+  The BC=0@65536 pass rotates the WHOLE memory, including the data region
+  (0x8800-0x8813) the counter/shifter schedule reads: on hardware the schedule
+  from pass 5 on is NOT pure960, so the fatal BC≥8 passes may never recur —
+  that is how the real machine completes 960 and prints ef3c3c61. Our emulator
+  livelocks because the post-rotation `.continue` (`c0 03 c3 33 83`, Z=1)
+  livelocks BEFORE any later pass can run. The hardware escape must therefore
+  avoid that livelock: candidates are the fork's F/Z (the recorded F_in=0xff is
+  a model/emulator fact — hardware's pass-5 F is unobserved) and the fork's
+  [SP]/data[15] (the escape analysis's SP=0xC000, [0xC000]=0 were verified only
+  on our machine). The BC=4/5 escape's `LD SP,0x880C` + push-group overwrite of
+  the data region (the recorded data[0..1] suspect) is the mechanism by which
+  hardware's post-escape data could differ from the model's.
+- **RULED OUT (this session).** The "last iteration (65535)" source-byte
+  discriminator: a full rotation overwrites sources before they are read
+  (safe windows: LDIR i < 65536-0x4DC, LDDR i < 0x4DC) — the discriminators
+  used are iter-0 + mid-sweep + register-wrap (wrap pins count ≡ 0 mod 65536,
+  iter-0 byte pins k=1). run_cpm-based observation of a sweep (0005h sled trips
+  the BDOS trap, which rewrites DE). The count-as-cause hypothesis (re-verified
+  above: neither count completes 089). The 60000-frame screen with the restored
+  count is garbled from ~pass 5 (the rotation sweeps the screen buffer too) —
+  the 090+/Result gate fails honestly; no MILESTONE-MET.
+
+## M3a-2j escape-hunt audit (2026-12-19, second pass): the pass-4 livelock is byte-faithful
+
+- **VERIFIED (sst ed b0 ground truth, ~/.cache/openloop/sst/z80/ed b0.json):**
+  LDIR preserves Z — 0/1000 cases change Z (bit 6); the golden carries **no
+  BC=0 case**, so the BC=0 Z-behaviour rests on the documented "S/Z untouched"
+  (our emulator pins it, z80_blockmove_bc0.rs). P/V = BC!=0 after the decrement.
+- **VERIFIED (emulator FORK_LOG trace at pc==0x832f, temporary means-only hook,
+  reverted):** the first bc=0 fork (cyc 1256040013) is
+  `a=a3 f=ff bc=0000 de=8330 hl=880c ix=dd88 iy=fd77 sp=c000` — byte-identical
+  to the model's fork 4. Post-rotation 0x8333-0x8337 <- pre-rotation
+  0x880F-0x8813 = `c0 03 c3 33 83` (data.sp-hi + the .jump stub); Z=1 ->
+  RET-NZ falls -> INC BC -> JP 0x8333 livelock. The emulator and the model agree.
+- **VERIFIED:** prefix folds of the captured D-lines (1..4 passes) are
+  5b49423e/43bdd4bb/a5c0ee3b/b887e76a — none is ef3c3c61.
+- **The livelock is Z-driven, not RAM-driven:** the loop `c0 03 c3 33 83` reads
+  no RAM (only the fetches at 0x8333-0x8337, which are program/rotated bytes),
+  so the item's "[0xC000]=0 verified only on our machine" lead cannot escape it
+  — Z=1 means RET is never taken, whatever [0xC000] holds. The fork's SP=0xC000
+  and Z=1 are both deterministic from the captured schedule.
+- **CONTRADICTION recorded for the lead (not resolved here):** ef3c3c61 is a
+  deterministic real-machine value (readme) and requires 089 to complete, yet
+  the Z=1 livelock is RAM-state-independent and inescapable by any faithful
+  execution of the 1.2a bytes (both BC counts die: 65536 livelocks pass 4,
+  0-iter dies pass 544). The escape, if it exists, needs a hardware Z or
+  post-rotation-byte difference that is neither documented nor sst-verifiable
+  from the fixture. No product change this pass; the 090+/Result gate fails
+  honestly at 60000 frames; no MILESTONE-MET. verify OK, sp01/sp02 green.
+
+## M3a-2k session (2026-12-19): the fixture's two machine-dependent layers audited
+
+The item's two named layers (outside the schedule, not covered by the ruled-out
+areas) were audited against the emulator. Layer (a) — the `.incheck` gate — was
+a real defect (core fix landed, TDD); layer (b) — the printchr ei window — is
+harmless. Neither is the 089 wall's cause; the wall stands as recorded above.
+
+- **VERIFIED (layer a — defect, core cause landed): our quiet IN(0xFE) read
+  0xFF, the author's machine reads 0xBF.** The gate (main.asm: `xor a;
+  in a,(0xfe); cp 0xbf` — "just MIC bit is zero"; the mismatch path prints
+  "FAILED / IN FE:xx / Expected:BF") requires IN(0xFE)==0xBF at every gate
+  check, else the 9 IN-family tests (tests.asm `db incheck`: IN A,(N), IN R,(C),
+  IN (C), INI/IND/INIR/INDR and the two ->NOP' variants — ALL after 089) are
+  skipped-as-FAILED and `Result: all tests passed.` becomes unreachable
+  (changes.txt 1.1: "Avoid and report any IN related tests if the IN(0xFE)
+  value doesn't match the expected one"). Our `SpectrumBus` defaulted EAR quiet
+  to bit 6 = 1 (IN 0xFE = 0xFF — the "no tape: 1" reading of the 48K
+  reference); the fixture's own source pins the author's quiet value at 0xBF
+  (his suite passed the gate on his real 48K — readme's real-machine claim +
+  the gate's design; the 48K reference's Port 0xfe section says bit 6's value
+  is machine/OUT-dependent — real machines show 191/255 alternating with the
+  last OUT's bits 3/4, ULA pin 28 shared with the MIC/EAR output — and GOAL
+  excludes the speaker circuitry). **Landed (TDD):** core — quiet EAR default
+  bit 6 = 0 (tests/sp_in_fe.rs red on HEAD: 255 vs 191, green after;
+  spectrum_bus.rs `keyboard_in_half_rows` golden re-recorded 0xFF->0xBF idle —
+  the old golden came from this program's own old wrong reading, reference
+  comparison in NOTES).
+- **VERIFIED (dead end — the CLI post-tape quiet regresses the load): the
+  stale tail level after the last segment is a second, unfixed gap.** The
+  tape feed holds the waveform's last level after it retires; under the real
+  specs (leader_edges2=1532 even) z80doc's tail is HIGH, so even with the core
+  fix a gate reached AFTER the suite-body load would read 0xFF. A CLI fix
+  (quiet EAR LOW when PairFeed's LAST segment retires — `clear_ear_feed` +
+  `set_ear(false)` in `tick`) was REJECTED by the reviewer: the 60000-frame
+  run ended on "R Tape loading error, 10:2" (the fixture never loads) where
+  base 227183c shows the suite screen. THEORY (not re-derived): the ROM's
+  loader still decodes trailing bits after the feed's nominal `end_time`, so
+  quiet-LOW at retire changes the level the decoder sees at the tail and the
+  last block's checksum fails; the stale HIGH lets the decode run out as at
+  base. Not landed; the gap stands recorded (a blanket post-end quiet also
+  breaks sp_cast_feed — the inter-segment LD_START anchor needs a HIGH prior
+  level for pulse 0's falling edge, measured in the prior session).
+- **VERIFIED (layer b — harmless, not the 089 cause): the printchr ei window.**
+  main.asm:8 `di` is the suite's first instruction -> the IM1 handler never
+  runs during tests (our emulator matches: `service_irq` requires `int_on`);
+  print.asm's `printchr` (`push iy; ld iy,0x5c3a; ...; ei; rst 0x10; di; ...`)
+  is the only place the handler can run; our EI semantics match (the enable
+  lands after the NEXT instruction); the handler executes the real ROM at
+  0x0038 (the same bytes as the author's machine) and is net-zero on
+  registers/stack/test memory (ROM disassembly, M3a-2j section above). Its
+  only writes: the frame counter 0x5C78 — never read by the suite (grep: no
+  `5c78`/`5c7a` anywhere in the fixture's src) — and (iy+64)=0x5C7A on a
+  65536-frame wrap (the suite runs < 65536 frames — no wrap); the stack is
+  balanced; the registers are preserved. The wiki's earlier blanket "the
+  handler never runs" needed the printchr caveat, but in effect it holds for
+  the schedule.
+- **The 089 wall is unchanged:** the audited layers are not its cause — the
+  gate sits after 089 (the run never reaches it; on our 60000-frame run the
+  screen is the garbled pass-5 state, i.e. the suite loaded and livelocked,
+  matching base — the core-only change does not regress the load) and the
+  print path is net-zero; the Z=1 livelock stands as recorded above (ruled
+  exhausted per DIRECTION — the hunt's space is not re-entered). The
+  60000-frame 090+/Result gate fails honestly; no MILESTONE-MET.
+
+## M3a-2k follow-up (2026-12-19, second pass): feed tail edge landed; NMI ruled out
+
+- **LANDED (TDD) — the feed's conditional quiet-low tail edge (layer a, second
+  half).** The z80doc code pair's measurement edge can leave the wire HIGH
+  (leader_edges2=1532 even → sync edge low → last-bit end low → measurement
+  edge flips HIGH), so a post-tape IN(0xFE) read 0xFF ≠ the gate's 0xBF even
+  with the core quiet default fixed. `TapeFeed::new_blocks` now drops the wire
+  to quiet-low (bit 6 = 0) one pulse (BIT_RESET_PULSE) PAST the measurement
+  edge when that edge left it HIGH — one pulse past, so the ROM's last-bit
+  decode (its 05F5 loop) never sees a mid-decode flip (the CLI retire-quiet
+  variant fired at retire with the ROM still decoding → tape error 10:2; that
+  dead end stands). TDD: i8080-cli/tests/sp_feed_tail.rs red on HEAD (tail sat
+  high), green after; tape_feed/sp_tape_decode/sp_tape_corrupt/sp_cast_feed
+  green; workspace green; verify OK; sp01/sp02 PASS. Effect: post-tape
+  IN(0xFE) = 0xBF at every gate check — the `.incheck` gate defect is now fully
+  landed (core quiet default + feed tail). The gate sits after 089: this fixes
+  `Result: all tests passed.` (M3a-2c's concern), NOT the 089 wall.
+- **RULED OUT (new audit this pass — the only machine-level handler not
+  previously ruled): NMI.** di does not mask NMI, so the handler could run
+  every frame of the suite — the wiki's earlier blanket "the handler never
+  runs" only ever covered the IM1 vector. The ROM's NMI handler at 0x0066
+  (roms/48.rom, disassembled this pass): `push af; push hl; ld hl,(5cb0);
+  ld a,h; or l; jr nz,+1; jp (hl); pop hl; pop af; reti` — [5CB0]≠0 →
+  POP/RETN net-zero (registers, stack, test memory and IY untouched);
+  [5CB0]==0 → JP 0x0000 → ROM reset. The ROM never initializes 5CB0 (its only
+  reference in the whole ROM is the read at 0x68 — no `22 b0 5c` write
+  anywhere), so on real hardware it is power-on RAM state. The author's
+  machine completed 089 and printed ef3c3c61 → NMI did not reset mid-run →
+  [5CB0]≠0 there → NMI net-zero throughout his suite (verified from the
+  fixture's own result). Our emulator never raises NMI during a spectrum run
+  (i8080-cli/src/spectrum.rs raises only `request_irq`; nothing calls
+  `request_nmi`) → no NMI effect on our runs either (our build: verified by
+  grep). Either way NMI is not a divergence source for the 089 wall.
+  (Fidelity finding, recorded not fixed: our machine never sees NMI during
+  spectrum runs; real machines see net-zero NMI every frame — no observable
+  effect on the suite; outside this item's scope.)
+- **The 089 wall stands:** both named layers are now fully dispositioned
+  (a: landed defect — gate, after 089; b: harmless) and NMI is ruled out; no
+  machine-dependent interaction outside the schedule remains unaudited. The
+  recorded contradiction (ef3c3c61 vs the deterministic Z=1 livelock) stands
+  per DIRECTION's ruling; the 60000-frame 090+/Result gate fails honestly;
+  no MILESTONE-MET.

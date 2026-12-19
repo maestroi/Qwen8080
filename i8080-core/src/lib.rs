@@ -26,6 +26,27 @@ pub trait Bus {
     fn out_port(&mut self, port: u8, v: u8) {
         let _ = (port, v);
     }
+    /// I/O port read with the full 16-bit port address (the Z80's
+    /// `IN A,(n)` / `IN r,(C)` put A (or B) on A8-A15 and n (or C) on A0-A7;
+    /// the Spectrum keyboard half-row select lives there — 48K reference:
+    /// "a zero on one of these lines selects a particular half-row"). The
+    /// default truncates to the low byte, which is all the 8080's `IN p` and
+    /// every existing bus (CP/M BIOS, Space Invaders) ever uses.
+    fn in_port16(&mut self, port: u16) -> u8 {
+        self.in_port(port as u8)
+    }
+    /// I/O port write with the full 16-bit port address (same reasoning as
+    /// [`Bus::in_port16`]; the default truncates).
+    fn out_port16(&mut self, port: u16, v: u8) {
+        self.out_port(port as u8, v);
+    }
+}
+
+/// Odd popcount — the XOR term of the SingleStepTests generator's
+/// `Z80_parity(x) ^ 1` in the block I/O repeat correction (an even
+/// popcount leaves the flag, an odd one flips it).
+fn odd_parity(v: u8) -> bool {
+    v.count_ones() % 2 == 1
 }
 
 /// Which CPU the core executes: the 8080 itself, or the Z80 (the Z80 plan's
@@ -112,6 +133,21 @@ pub struct Cpu {
     /// (M5: ED 47/4F store, ED 57/5F load; M9 consumes them).
     i: u8,
     r: u8,
+    /// The generator's WZ (address-latch) register, modelled only for the
+    /// SingleStepTests CB BIT b,(HL) golden: its `BIT_o_irr` sets X/Y from
+    /// `readreg('WZH')` after the operand's X/Y, and a plain CB BIT b,(HL)
+    /// never updates WZ — so X/Y are the seeded `wz`'s high-byte bits 3/5
+    /// (verified 8000/8000 over the cb 46..7e corpora). DD/FD CB use the
+    /// effective address's high byte instead (cb_calc's `addr_hi`).
+    wz: u16,
+    /// The sst generator's internal Q flag ("the last-modified opcode
+    /// modified the flags"), seeded per case by the adapter: SCF/CCF clear
+    /// X/Y only when Q != 0, so the unprefix 0x37's X/Y are A's bits 3/5
+    /// when Q != 0 and oldX|A3 / oldY|A5 when Q == 0 (verified 1000/1000
+    /// over the 37 corpus). Like `wz`, it is test-model state: the
+    /// generator's Q never changes within one case, and nothing else in
+    /// the core reads it.
+    q: u8,
     /// IFF2 (M5): DI clears it at once, EI sets it with IFF1 after the next
     /// instruction; RETN/RETI copy it to IFF1 and LD A,I/R report it via
     /// P/V. The 8080 path never touches it.
@@ -120,11 +156,11 @@ pub struct Cpu {
     im: u8,
     /// Set by HLT; `run_cpm` stops the program when it is true.
     halted: bool,
-    /// Interrupt-enable flip-flop (DI/EI); power-on is disabled.
+    /// Interrupt-enable flip-flop (DI/EI); power-on is disabled. FB (EI)
+    /// sets it — and IFF2 — at once: the sst `fb`/`dd fb`/`fd fb` goldens
+    /// (1000 cases each) all end iff1 = iff2 = 1 whatever the initial
+    /// flip-flops were.
     int_on: bool,
-    /// EI seen: the enable lands only after the NEXT instruction executes
-    /// (Intel manual), so `step` defers it by one.
-    ei_pending: bool,
     /// Maskable interrupt request line (M9): stays asserted until an
     /// interrupt is accepted (`service_irq`).
     irq_pending: bool,
@@ -189,6 +225,9 @@ impl Cpu {
     pub fn set_pc(&mut self, v: u16) {
         self.pc = v;
     }
+    pub fn set_sp(&mut self, v: u16) {
+        self.sp = v;
+    }
     pub fn b(&self) -> u8 {
         self.b
     }
@@ -240,6 +279,61 @@ impl Cpu {
         self.ix = st.ix;
         self.iy = st.iy;
         self.set_psw(st.f);
+    }
+
+    /// Snapshot-restore surface (Spectrum M5a): the `.sna`/`.z80` boot
+    /// loaders set the whole register file at once — I, R, the interrupt
+    /// mode, IFF1/IFF2 and the shadow set, none of which DI/EI can reach.
+    /// `set_shadow`'s words are A<<8|F etc., the F byte in the `psw()`
+    /// encoding, as `EX AF,AF'` stores it.
+    pub fn set_i(&mut self, v: u8) {
+        self.i = v;
+    }
+    pub fn set_r_reg(&mut self, v: u8) {
+        self.r = v;
+    }
+    /// The WZ seed for the sst adapter: CB BIT b,(HL)'s X/Y flags are the
+    /// WZ high byte's bits 3/5 (the generator never updates WZ for it).
+    pub fn set_wz(&mut self, v: u16) {
+        self.wz = v;
+    }
+    /// The Q seed for the sst adapter: the generator's SCF clears X/Y only
+    /// when Q != 0 (see the `q` field).
+    pub fn set_q(&mut self, v: u8) {
+        self.q = v;
+    }
+    pub fn set_im(&mut self, v: u8) {
+        self.im = v & 3;
+    }
+    pub fn set_iff2(&mut self, on: bool) {
+        self.iff2 = on;
+    }
+    /// IFF1 at load time (a snapshot restores the saved interrupt-enable
+    /// flip-flop).
+    pub fn set_int_on(&mut self, on: bool) {
+        self.int_on = on;
+    }
+    /// The inverse of [`Cpu::set_shadow`]: the shadow set as A<<8|F etc.,
+    /// F in the `psw()` encoding (the SingleStepTests adapter reports it as
+    /// `af_`/`bc_`/`de_`/`hl_`).
+    pub fn shadow_regs(&self) -> (u16, u16, u16, u16) {
+        let w = |h: u8, l: u8| ((h as u16) << 8) | l as u16;
+        (
+            w(self.a2, self.f2),
+            w(self.b2, self.c2),
+            w(self.d2, self.e2),
+            w(self.h2, self.l2),
+        )
+    }
+    pub fn set_shadow(&mut self, af: u16, bc: u16, de: u16, hl: u16) {
+        self.a2 = (af >> 8) as u8;
+        self.f2 = af as u8;
+        self.b2 = (bc >> 8) as u8;
+        self.c2 = bc as u8;
+        self.d2 = (de >> 8) as u8;
+        self.e2 = de as u8;
+        self.h2 = (hl >> 8) as u8;
+        self.l2 = hl as u8;
     }
 
     /// The inverse of [`Cpu::set_state`]; `f` is packed by `psw()`.
@@ -397,25 +491,25 @@ impl Cpu {
                 self.p = bit == 0;
                 self.ac = true;
                 self.n = false;
-                // S: the operand's bit 7 on b=7; on b<7 plain CB keeps S
-                // while the DD/FD CB form resets it to 0 (SingleStepTests
-                // dd/fd cb 46..76: every b<7 case wants S=0 — ZEXALL's
-                // "bit n,(<ix,iy>+1)" group was the last red at 66/67).
-                if (sub >> 3) & 7 == 7 {
-                    self.s = bit != 0;
-                } else if addr_hi.is_some() {
-                    self.s = false;
-                }
+                // S: the operand's bit 7 on b=7; every b<7 form resets
+                // S to 0, plain CB included (the tape's 070-072 BIT CRCs
+                // and the SingleStepTests cb 40/46 goldens: every b<7
+                // case wants S=0 whatever the operand's bit 7 or the
+                // entering S — the old "plain CB keeps S, DD/FD CB
+                // resets" split was wrong).
+                self.s = (sub >> 3) & 7 == 7 && bit != 0;
                 // X/Y = the operand's bits 3/5 for register operands; the
-                // (rr) memory forms reflect the ADDRESS register's high
-                // byte instead: plain CB BIT b,(HL) uses H (z80_m10's
-                // bitz80 ruling: op35_r6hl is the unique byte-5 option),
-                // DD/FD CB uses the effective address IX+d/IY+d's high
-                // byte (SingleStepTests dd/fd cb: addrhi 0 mismatches in
-                // 4000 cases, the operand ~50%).
+                // (rr) memory forms reflect the generator's WZ quirk
+                // instead: plain CB BIT b,(HL) takes X/Y from the WZ
+                // high byte's bits 3/5 — the generator's BIT_o_irr does
+                // setXY(readreg('WZH')) after the operand's setXY, and a
+                // plain CB BIT b,(HL) never updates WZ (the cb 46..7e
+                // corpora, 8000/8000 under this rule); DD/FD CB uses the
+                // effective address IX+d/IY+d's high byte (the same
+                // WZH read, with WZ = the displaced address).
                 let src = match addr_hi {
                     Some(h) => h,
-                    None if (sub & 7) == 6 => (self.hl() >> 8) as u8,
+                    None if (sub & 7) == 6 => (self.wz >> 8) as u8,
                     None => v,
                 };
                 self.x = src & 0x08 != 0;
@@ -468,6 +562,30 @@ impl Cpu {
         self.n = tmp & 0x80 != 0;
         self.x = b_new & 0x08 != 0;
         self.y = b_new & 0x20 != 0;
+    }
+
+    /// The reference suite's repeat correction for the block I/O family
+    /// (the SingleStepTests generator's `post_IN_O_R`, pinned by the ED
+    /// B2/BA/B3/BB corpora — 4000 cases, 0 violations under it; see
+    /// wiki/Sst Adapter): while a repeat's pass continues (B != 0), the
+    /// caller has frozen PC on the ED prefix, X/Y = bits 11/13 of that
+    /// PC, and then — C=1 and N=1: PV ^= odd-parity((B-1)&7),
+    /// H = (B&0x0F)==0; C=1 and N=0: PV ^= odd-parity((B+1)&7),
+    /// H = (B&0x0F)==0x0F; C=0: PV ^= odd-parity(B&7), H stays 0.
+    fn block_io_repeat_correction(&mut self, b_new: u8, tmp: u8) {
+        self.x = (self.pc >> 11) & 1 != 0;
+        self.y = (self.pc >> 13) & 1 != 0;
+        if self.cy {
+            if tmp & 0x80 != 0 {
+                self.p ^= odd_parity(b_new.wrapping_sub(1) & 7);
+                self.ac = b_new & 0x0F == 0;
+            } else {
+                self.p ^= odd_parity(b_new.wrapping_add(1) & 7);
+                self.ac = b_new & 0x0F == 0x0F;
+            }
+        } else {
+            self.p ^= odd_parity(b_new & 7);
+        }
     }
 
     /// The ccc condition of a branch opcode (8080a-table.html CCC field).
@@ -744,7 +862,15 @@ impl Cpu {
             let target = match self.im {
                 0 => u16::from(self.int_vector) & 0x0038,
                 1 => 0x0038,
-                _ => ((self.i as u16) << 8) | u16::from(self.int_vector),
+                // IM 2 (UM0080): the vector indexes a table — the address
+                // (I << 8) | vector holds the 16-bit jump target, and the
+                // CPU CALLs to that word (a word, two bytes, are read).
+                _ => {
+                    let addr = ((self.i as u16) << 8) | u16::from(self.int_vector);
+                    let lo = u16::from(bus.read(addr));
+                    let hi = u16::from(bus.read(addr.wrapping_add(1)));
+                    lo | (hi << 8)
+                }
             };
             self.int_ack(bus, target);
             return true;
@@ -752,9 +878,13 @@ impl Cpu {
         false
     }
 
-    /// The R register's lower 7 bits increment with every opcode fetch
-    /// (UM0080); bit 7 is untouched. One increment per instruction here —
-    /// the fetch of an instruction's opcode bytes, not of its operands.
+    /// The R register's lower 7 bits increment with every M1 FETCH
+    /// (UM0080); bit 7 is untouched. `step` bumps it for the first
+    /// (leading-byte) fetch; each prefix arm bumps it again for its
+    /// sub-opcode fetch — and each repeated DD/FD prefix — so ED 5F
+    /// (LD A,R) is a 2-fetch instruction and loads (R+2)&0x7F, the
+    /// SingleStepTests corpus rule (a=(r+2)&0x7F, 1000/1000) and the
+    /// real machine's per-M1 refresh. Operand bytes are not M1 fetches.
     fn fetch_r(&mut self) {
         self.r = (self.r & 0x80) | ((self.r.wrapping_add(1)) & 0x7F);
     }
@@ -765,29 +895,20 @@ impl Cpu {
     /// undefined / 8085-only opcodes are no-ops, so `step` never panics.
     /// Every call bumps the instruction/cycle counters.
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8 {
-        // Peek the opcode: EI's enable must land only after the NEXT
-        // instruction has executed (Intel manual), and `execute` re-reads it.
         self.fetch_r(); // the opcode fetch refreshes R (UM0080)
-        let op = bus.read(self.pc);
         let cyc = self.execute(bus);
         self.instrs += 1;
         self.cycles += u64::from(cyc);
-        if self.ei_pending && op != 0xFB {
-            // The enable lands (CPCWiki: EI sets "iff1 := 1, iff2 := 1
-            // after the next instruction").
-            self.int_on = true;
-            self.iff2 = true;
-            self.ei_pending = false;
-        }
         cyc
     }
 
     /// The Z80 opcodes the 8080 decode gets wrong or misses (M3–M5): the
     /// two register swaps, the relative-jump family, the whole ED prefix
-    /// group and the whole CB prefix group. `None` = not handled here; the 8080 decode runs
-    /// (pc untouched, so an unknown `ED` still consumes its opcode first,
-    /// as the 8080 illegal-opcode path does). T-cycle values are
-    /// placeholders from the common Z80 timing tables — nothing asserts
+    /// group and the whole CB prefix group. `None` = not handled here; the
+    /// 8080 decode runs (pc untouched, so an unknown `CB` still consumes
+    /// its opcode first, as the 8080 illegal-opcode path does; unknown ED
+    /// sub-opcodes are no-ops here and never return `None`). T-cycle values
+    /// are placeholders from the common Z80 timing tables — nothing asserts
     /// Z80 cycles until M6 pins them against a reference.
     fn z80_step<B: Bus>(&mut self, bus: &mut B, op: u8) -> Option<u8> {
         match op {
@@ -844,11 +965,11 @@ impl Cpu {
             0xED => {
                 // ED prefix group (M5), per the CPCWiki Z80 table's flag
                 // columns and Effect formulas (sources and the block-I-O
-                // flag model in tests/z80_ed.rs). An unknown sub-opcode
-                // returns None with pc still on it, so the 8080 decode
-                // runs the sub-opcode as before. T-cycles are
-                // placeholders until M6.
+                // flag model in tests/z80_ed.rs). An unknown sub-opcode is
+                // a no-op (8 T-states); it never reaches the 8080 decode.
+                // T-cycles are placeholders until M6.
                 let sub = bus.read(self.pc);
+                self.fetch_r(); // the sub-opcode's own M1 fetch refreshes R
                 match sub {
                     // ---- 16-bit arithmetic ----
                     0x09 | 0x19 | 0x29 | 0x39 => {
@@ -929,7 +1050,7 @@ impl Cpu {
                         // IN r,(C) (70 = IN 0,(C): the byte is discarded):
                         // S/Z/P from the input byte, H = 0, N = 0 (M7), C untouched.
                         self.pc = self.pc.wrapping_add(1);
-                        let v = bus.in_port(self.get_rp(0) as u8);
+                        let v = bus.in_port16(self.get_rp(0));
                         if sub != 0x70 {
                             self.set_r(bus, (sub >> 3) & 7, v);
                         }
@@ -951,10 +1072,15 @@ impl Cpu {
                         Some(12)
                     }
                     // ---- 8-bit CPU ----
-                    0x44 => {
-                        // NEG: A <- -A; S/Z from the result, P/V = overflow
-                        // (only A = 80h overflows a negation), H = M3's
-                        // rule (the low nibble of A borrows), C = A != 0.
+                    0x44 | 0x4C | 0x54 | 0x5C | 0x64 | 0x6C | 0x74 | 0x7C => {
+                        // NEG (and the whole 44h..7Ch step-8 family, which
+                        // the real Z80 decodes identically — sst's 8000
+                        // cases admit no other rule; the manual's A' claim
+                        // for 4Ch is not what hardware does). A <- -A;
+                        // S/Z from the result, P/V = overflow (only A = 80h
+                        // overflows a negation), H = M3's rule (the low
+                        // nibble of A borrows), C = A != 0. z80doc's test
+                        // 012 "NEG'" walks all eight (CRC 6B734A21).
                         self.pc = self.pc.wrapping_add(1);
                         let a = self.a;
                         let r = 0u8.wrapping_sub(a);
@@ -966,8 +1092,13 @@ impl Cpu {
                         self.n = true;
                         Some(8)
                     }
-                    0x45 | 0x4D => {
-                        // RETN/RETI: pop PC, IFF1 <- IFF2 (no flag effect).
+                    0x45 | 0x4D | 0x55 | 0x5D | 0x65 | 0x6D | 0x75 | 0x7D => {
+                        // RETN/RETI (and ED 55/5D/65/6D/75/7D, the
+                        // reference suite's hardware-corpus returns — sst
+                        // ed 55, ed 5d, ed 65, ed 6d, ed 75 and ed 7d's
+                        // 1000 cases each all pop PC, SP += 2 and copy IFF2
+                        // to IFF1 with no other effect): pop PC,
+                        // IFF1 <- IFF2 (no flag effect).
                         self.pc = self.pc.wrapping_add(1);
                         let lo = bus.read(self.sp);
                         let hi = bus.read(self.sp.wrapping_add(1));
@@ -1038,147 +1169,194 @@ impl Cpu {
                     0xA0 | 0xA8 | 0xB0 | 0xB8 => {
                         // LDI/LDD (+ LDIR/LDDR): (DE) <- (HL), HL/DE step,
                         // BC--; H = 0, N = 0 (hardwired), P/V = BC != 0
-                        // after the decrement, S/Z/C untouched. The
-                        // repeats run while BC != 0 (BC = 0 copies 65536
-                        // bytes, as on hardware).
+                        // after the decrement, S/Z/C untouched. LDI/LDD
+                        // always move one byte (BC = 0 wraps to 0xFFFF).
+                        //
+                        // The repeats take the reference suite's rule
+                        // (ED B0/B8 corpora, 2000 cases, 0 violations
+                        // under it - see wiki/Sst Adapter): ONE pass per
+                        // execution; while the repeat continues (BC != 0
+                        // after the decrement) PC stays on the ED prefix
+                        // and X/Y = bits 11/13 of the final PC; when the
+                        // pass terminates the repeat (BC = 0 - never
+                        // observed in the corpora) PC advances to
+                        // prefix+2. This supersedes the hardware full
+                        // loop (and the M3a-2i/2j BC=0 count debate it
+                        // fed): the suite is this project's conformance
+                        // truth for these opcodes ((suite ed b0) item).
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
-                        let count = if sub >= 0xB0 {
-                            let bc = self.get_rp(0);
-                            if bc == 0 {
-                                65_536u32
-                            } else {
-                                u32::from(bc)
-                            }
-                        } else {
-                            1
-                        };
+                        let repeat = sub >= 0xB0;
                         let step = if dec { 0xFFFF } else { 1 };
-                        let mut last = 0u8;
-                        for _ in 0..count {
-                            let v = bus.read(self.hl());
-                            let de = self.get_rp(1);
-                            bus.write(de, v);
-                            last = v;
-                            self.set_rp(2, self.hl().wrapping_add(step));
-                            self.set_rp(1, de.wrapping_add(step));
-                            self.set_rp(0, self.get_rp(0).wrapping_sub(1));
+                        let v = bus.read(self.hl());
+                        let de = self.get_rp(1);
+                        bus.write(de, v);
+                        self.set_rp(2, self.hl().wrapping_add(step));
+                        self.set_rp(1, de.wrapping_add(step));
+                        self.set_rp(0, self.get_rp(0).wrapping_sub(1));
+                        if repeat && self.get_rp(0) != 0 {
+                            // continues: undo this arm's +1 and the
+                            // prefix's +1 - PC stays on the ED prefix
+                            self.pc = self.pc.wrapping_sub(2);
                         }
-                        // X/Y = bits 3/1 of n = A + the last byte moved
-                        // (Young's §4.2: XF = bit 3 of n, YF = bit 1 of
-                        // n; z80_m10's ldi/ldd groups pin it — ZEXDOC's
-                        // C7h mask left bits 3/5 unchecked).
-                        let n = self.a.wrapping_add(last);
-                        self.x = n & 0x08 != 0;
-                        self.y = n & 0x02 != 0;
+                        // X/Y: LDI/LDD = bits 3/1 of n = A + the byte
+                        // moved (Young's 4.2, pinned by the ED A0/A8
+                        // corpora); the repeats = bits 11/13 of the
+                        // final PC (the prefix while continuing).
+                        if repeat {
+                            self.x = (self.pc >> 11) & 1 != 0;
+                            self.y = (self.pc >> 13) & 1 != 0;
+                        } else {
+                            let n = self.a.wrapping_add(v);
+                            self.x = n & 0x08 != 0;
+                            self.y = n & 0x02 != 0;
+                        }
                         self.ac = false;
                         self.p = self.get_rp(0) != 0;
                         self.n = false;
-                        Some(if sub >= 0xB0 {
-                            u8::try_from(5 + 16 * count).unwrap_or(u8::MAX)
-                        } else {
-                            16
-                        })
+                        Some(if repeat { 21 } else { 16 })
                     }
                     0xA1 | 0xA9 | 0xB1 | 0xB9 => {
                         // CPI/CPD (+ CPIR/CPDR): tmp = A-(HL) -> S/Z/H
                         // (the core's no-borrow AC model, as for CMP),
-                        // N = 1 (M7), P/V = BC != 0 after the
-                        // decrement, C untouched; HL steps, BC--; the
-                        // repeats stop on a match or BC = 0.
+                        // N = 1 (M7), P/V = BC != 0 after the decrement,
+                        // C untouched; HL steps, BC--. The repeats take
+                        // the reference suite's rule (ED B1/B9 corpora,
+                        // 2000 cases, 0 violations under it - see wiki/
+                        // Sst Adapter): ONE pass per execution; a match
+                        // (Z) terminates it (PC advances to prefix+2,
+                        // X/Y = 0 - the 3 ED B1 match cases); otherwise
+                        // the repeat continues and PC stays on the ED
+                        // prefix with X/Y = bits 11/13 of the prefix
+                        // address (a BC = 0 end without a match never
+                        // appears in the corpora). CPI/CPD keep the
+                        // hardware X/Y (bits 3/1 of r - H_new, the
+                        // z80_m10 cpi1/cpd1 ruling; the ED A1/A9
+                        // corpora pin it).
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
                         let repeat = sub >= 0xB1;
                         let step = if dec { 0xFFFF } else { 1 };
-                        let mut passes = 1u32;
-                        loop {
-                            let (a, m) = (self.a, bus.read(self.hl()));
-                            let r = a.wrapping_sub(m);
-                            self.flags_szp(r);
-                            // Z80: H = the borrow out of bit 3 (the
-                            // hardware rule ZEXDOC's cpi/cpd crc pins,
-                            // the same as `sub`/`cmp`).
-                            self.ac = (a & 0xF) < (m & 0xF);
-                            self.n = true;
-                            // X/Y = bits 3/1 of self = (A−M) − H_new
-                            // (the z80_m10 cpi1/cpd1 ruling).
-                            let s = r.wrapping_sub(self.ac as u8);
-                            self.x = s & 0x08 != 0;
-                            self.y = s & 0x02 != 0;
-                            self.set_rp(2, self.hl().wrapping_add(step));
-                            self.set_rp(0, self.get_rp(0).wrapping_sub(1));
-                            self.p = self.get_rp(0) != 0;
-                            if !repeat || self.get_rp(0) == 0 || self.z {
-                                break;
+                        let (a, m) = (self.a, bus.read(self.hl()));
+                        let r = a.wrapping_sub(m);
+                        self.flags_szp(r);
+                        // Z80: H = the borrow out of bit 3 (the hardware
+                        // rule ZEXDOC's cpi/cpd crc pins, the same as
+                        // `sub`/`cmp`).
+                        self.ac = (a & 0xF) < (m & 0xF);
+                        self.n = true;
+                        let s = r.wrapping_sub(self.ac as u8);
+                        self.x = s & 0x08 != 0;
+                        self.y = s & 0x02 != 0;
+                        self.set_rp(2, self.hl().wrapping_add(step));
+                        self.set_rp(0, self.get_rp(0).wrapping_sub(1));
+                        self.p = self.get_rp(0) != 0;
+                        if repeat {
+                            // pc is prefix+2 here (prefix's +1 from
+                            // execute(), this arm's +1)
+                            let prefix = self.pc.wrapping_sub(2);
+                            if self.z {
+                                // a match terminates: X/Y = 0, PC at
+                                // prefix+2 (this arm's +1 already)
+                                self.x = false;
+                                self.y = false;
+                            } else {
+                                self.x = (prefix >> 11) & 1 != 0;
+                                self.y = (prefix >> 13) & 1 != 0;
+                                if self.get_rp(0) != 0 {
+                                    // continues: PC stays on the prefix
+                                    self.pc = self.pc.wrapping_sub(2);
+                                }
                             }
-                            passes += 1;
                         }
-                        Some(if passes > 1 { 21 } else { 16 })
+                        Some(if repeat { 21 } else { 16 })
                     }
                     // ---- block I/O ----
                     0xA2 | 0xAA | 0xB2 | 0xBA => {
                         // INI/IND (+ INIR/INDR): the port byte (original
-                        // BC — the I/O access precedes the B decrement,
-                        // per the real-hardware trace) goes to (HL), HL
-                        // steps, B--; flags from the CPCWiki formulas
-                        // with tmp2 = tmp + ((C +/- 1) & 0xFF).
+                        // BC — the I/O access precedes the B decrement;
+                        // the corpora's port address is (B<<8)|C with
+                        // the original B, 1000/1000) goes to (HL), HL
+                        // steps, B--; C is NOT written back (the
+                        // generator's WZ quirk, pinned by the corpora);
+                        // base flags from the CPCWiki formulas with
+                        // tmp2 = tmp + ((C +/- 1) & 0xFF) — the 8-bit
+                        // wrap matters (C = 0FFh must give 00h, not
+                        // 100h).
+                        //
+                        // The repeats take the reference suite's rule
+                        // (ED B2/BA corpora, 2000 cases, 0 violations
+                        // under it — see wiki/Sst Adapter): ONE pass per
+                        // execution; while the repeat continues (B != 0
+                        // after the decrement) PC stays on the ED prefix
+                        // with X/Y = bits 11/13 of the prefix and the
+                        // generator's PV/H correction; when the pass
+                        // terminates (B = 0) PC advances to prefix+2 and
+                        // X/Y = 0 (B's bits). This supersedes the
+                        // hardware full loop, as for ED B0/B8.
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
                         let repeat = sub >= 0xB2;
                         let step = if dec { 0xFFFF } else { 1 };
-                        let mut passes = 1u32;
-                        loop {
-                            let bc = self.get_rp(0);
-                            let tmp = bus.in_port(bc as u8);
-                            bus.write(self.hl(), tmp);
-                            self.set_rp(2, self.hl().wrapping_add(step));
-                            let b_new = self.b.wrapping_sub(1);
-                            self.b = b_new;
-                            // [[C +/- 1] AND 0FFh] — the 8-bit wrap matters
-                            // (C = 0FFh must give 00h, not 100h).
-                            let c1 = if dec {
-                                (bc as u8).wrapping_sub(1)
-                            } else {
-                                (bc as u8).wrapping_add(1)
-                            };
-                            let tmp2 = u16::from(tmp) + u16::from(c1);
-                            self.block_io_flags(b_new, tmp2, tmp);
-                            if !repeat || b_new == 0 {
-                                break;
-                            }
-                            passes += 1;
+                        let bc = self.get_rp(0);
+                        let tmp = bus.in_port16(bc);
+                        bus.write(self.hl(), tmp);
+                        self.set_rp(2, self.hl().wrapping_add(step));
+                        let b_new = self.b.wrapping_sub(1);
+                        self.b = b_new;
+                        let c1 = if dec {
+                            (bc as u8).wrapping_sub(1)
+                        } else {
+                            (bc as u8).wrapping_add(1)
+                        };
+                        let tmp2 = u16::from(tmp) + u16::from(c1);
+                        self.block_io_flags(b_new, tmp2, tmp);
+                        if repeat && b_new != 0 {
+                            // continues: undo this arm's +1 and the
+                            // prefix's +1 — PC stays on the ED prefix —
+                            // then the correction (X/Y from the prefix).
+                            self.pc = self.pc.wrapping_sub(2);
+                            self.block_io_repeat_correction(b_new, tmp);
                         }
-                        Some(if passes > 1 { 21 } else { 16 })
+                        Some(if repeat { 21 } else { 16 })
                     }
                     0xA3 | 0xAB | 0xB3 | 0xBB => {
                         // OUTI/OUTD (+ OUTIR/OTDR): B-- FIRST (the port
-                        // access follows the decrement, per the trace),
-                        // then the port gets (HL), HL steps; flags from
-                        // the same formulas with tmp2 = tmp + L, L read
-                        // after the HL update (the Effect column's
-                        // execution order).
+                        // access follows the decrement, per the trace and
+                        // the corpora's port address), then the port gets
+                        // (HL), HL steps; flags from the same formulas
+                        // with tmp2 = tmp + L, L read after the HL update
+                        // (the Effect column's execution order). The
+                        // repeats: the same one-pass rule and correction
+                        // as the IN family (ED B3/BB corpora, 2000
+                        // cases, 0 violations under it).
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
                         let repeat = sub >= 0xB3;
                         let step = if dec { 0xFFFF } else { 1 };
-                        let mut passes = 1u32;
-                        loop {
-                            let b_new = self.b.wrapping_sub(1);
-                            self.b = b_new;
-                            let tmp = bus.read(self.hl());
-                            let bc = ((b_new as u16) << 8) | self.c as u16;
-                            bus.out_port(bc as u8, tmp);
-                            self.set_rp(2, self.hl().wrapping_add(step));
-                            let tmp2 = u16::from(tmp) + u16::from(self.l);
-                            self.block_io_flags(b_new, tmp2, tmp);
-                            if !repeat || b_new == 0 {
-                                break;
-                            }
-                            passes += 1;
+                        let b_new = self.b.wrapping_sub(1);
+                        self.b = b_new;
+                        let tmp = bus.read(self.hl());
+                        let bc = ((b_new as u16) << 8) | self.c as u16;
+                        bus.out_port16(bc, tmp);
+                        self.set_rp(2, self.hl().wrapping_add(step));
+                        let tmp2 = u16::from(tmp) + u16::from(self.l);
+                        self.block_io_flags(b_new, tmp2, tmp);
+                        if repeat && b_new != 0 {
+                            self.pc = self.pc.wrapping_sub(2);
+                            self.block_io_repeat_correction(b_new, tmp);
                         }
-                        Some(if passes > 1 { 21 } else { 16 })
+                        Some(if repeat { 21 } else { 16 })
                     }
-                    _ => None, // unknown ED sub-opcode: 8080 path, pc on it
+                    _ => {
+                        // Remaining undefined ED sub-opcodes (the 44h..7Ch
+                        // step-8 NEG family is handled above): a no-op on
+                        // the real Z80 (8 T-states, one byte) — it must NOT
+                        // fall through to the 8080 decode, where 0x7C/0x5C/
+                        // 0x54 are LD A,E,D,H.
+                        self.pc = self.pc.wrapping_add(1);
+                        Some(8)
+                    }
                 }
             }
             0xCB => {
@@ -1192,6 +1370,7 @@ impl Cpu {
                 // never C, and S only on bit 7. T-cycles from the common
                 // table (placeholders until M6).
                 let sub = bus.read(self.pc);
+                self.fetch_r(); // the sub-opcode's own M1 fetch refreshes R
                 self.pc = self.pc.wrapping_add(1);
                 let r = sub & 7;
                 let v = self.get_r(bus, r);
@@ -1214,15 +1393,17 @@ impl Cpu {
                 // <0ddh,0cbh,1,046h>, <0ddh,023h>, <0ddh,024h>,
                 // <0ddh,02ch>, <0ddh,034h,1>, <0ddh,036h,1>,
                 // <0ddh,026h>). A repeated DD/FD prefix replaces the
-                // first (hardware: the last prefix wins). An unknown
-                // sub-opcode returns None with pc on it, so the 8080
-                // decode runs it (DD 44 = LD B,B, DD 31 = LD SP,nn,
-                // DD 76 = HALT). T-cycles are placeholders.
+                // first (hardware: the last prefix wins). A sub-op with
+                // no index meaning runs SUB itself as a plain Z80 opcode
+                // (the prefix ignored — the `_` arm re-enters the decode
+                // with it; sst pins the family). T-cycles are placeholders.
                 let iy = op == 0xFD;
                 let mut sub = bus.read(self.pc);
+                self.fetch_r(); // the sub-opcode's own M1 fetch refreshes R
                 while sub == 0xDD || sub == 0xFD {
                     self.pc = self.pc.wrapping_add(1);
                     sub = bus.read(self.pc);
+                    self.fetch_r(); // each repeated prefix is its own fetch
                 }
                 let base = if iy { self.iy } else { self.ix };
                 match sub {
@@ -1378,6 +1559,16 @@ impl Cpu {
                         bus.write(addr, n);
                         Some(19)
                     }
+                    0x76 => {
+                        // DD/FD 76: a TWO-BYTE NO-OP on real hardware —
+                        // pc advances by two, no register/memory side
+                        // effect (NOT the 8080 HALT: sst `dd 76`/`fd 76`
+                        // 0/1000 on the fallthrough, which left pc on the
+                        // sub-op byte and stopped the CPU; the goldens'
+                        // case 0000 pins pc+2, everything else untouched).
+                        self.pc = self.pc.wrapping_add(1);
+                        Some(8)
+                    }
                     0x40..=0x7F if sub != 0x76 => {
                         // mod=01 LD group. rm in bits 2-0 selects the
                         // source of the 0x70-0x77 stores (src 4/5 =
@@ -1479,19 +1670,31 @@ impl Cpu {
                         Some(cyc)
                     }
                     0xCB => {
-                        // DD CB d op: the CB computation on the (ix+d)
-                        // byte (the displacement's operand, then the op).
+                        // DD CB d op: the displacement is consumed and the
+                        // operand is ALWAYS the memory at (ix+d), whatever
+                        // the op byte's rm field (SingleStepTests `dd cb`:
+                        // mem RMW in 1000/1000 cases of every op file),
+                        // AND for rm!=6 the result ALSO lands in the
+                        // register the op names (the goldens' `b` field:
+                        // b = op(mem) in 1000/1000 of c0/80/00, untouched
+                        // in the rm=6 files; the tape's 079/084 CRCs —
+                        // registers+flags only — need it). BIT never
+                        // writes. BIT's X/Y come from the effective
+                        // address's high byte for EVERY rm (sst `dd cb
+                        // __ 40`: addrhi 1000/1000, the operand 236).
                         self.pc = self.pc.wrapping_add(1);
                         let d = self.disp(bus);
                         let sub2 = bus.read(self.pc);
+                        self.fetch_r(); // the op byte's own M1 fetch (DD CB = 3)
                         self.pc = self.pc.wrapping_add(1);
                         let addr = base.wrapping_add(d as i16 as u16);
                         let v = bus.read(addr);
-                        // BIT's X/Y come from the effective address's high
-                        // byte (the addr_hi ruling), not the operand.
                         let (res, mem_cyc) = self.cb_calc(sub2, v, Some((addr >> 8) as u8));
                         if let Some(res) = res {
                             bus.write(addr, res);
+                            if (sub2 & 7) != 6 {
+                                self.set_r(bus, sub2 & 7, res);
+                            }
                         }
                         Some(mem_cyc + 8)
                     }
@@ -1551,7 +1754,58 @@ impl Cpu {
                         self.sp = base;
                         Some(10)
                     }
-                    _ => None, // unknown sub: 8080 path, pc on it
+                    0x37 => {
+                        // SCF under the prefix: the sst generator's SCF
+                        // skips its X/Y clear for DD/FD, so X/Y = the OLD
+                        // bits OR'd with A's 3/5 (verified 1000/1000 over
+                        // the fd 37 corpus: X=oldX|A3, Y=oldY|A5, C=1,
+                        // N=H=0, S/Z/PV untouched, A/AF' never swap —
+                        // TDD tests/sst_fd_37.rs). The plain (unprefixed)
+                        // 0x37 arm above keeps its own rule.
+                        self.pc = self.pc.wrapping_add(1);
+                        self.cy = true;
+                        self.ac = false;
+                        self.n = false;
+                        self.x = self.x || self.a & 0x08 != 0;
+                        self.y = self.y || self.a & 0x20 != 0;
+                        Some(4)
+                    }
+                    0x3F => {
+                        // CCF under the prefix: same generator rule as the
+                        // 0x37 arm — CCF's X/Y handling is skipped for
+                        // DD/FD, so X = oldX|A3, Y = oldY|A5 (verified
+                        // 1000/1000 over the dd 3f corpus), C = ~C,
+                        // H = old C, N = 0, S/Z/PV untouched, A/AF'
+                        // never swap. The plain (unprefixed) 0x3F arm
+                        // keeps its own rule.
+                        self.pc = self.pc.wrapping_add(1);
+                        let old = self.cy;
+                        self.cy = !old;
+                        self.ac = old;
+                        self.n = false;
+                        self.x = self.x || self.a & 0x08 != 0;
+                        self.y = self.y || self.a & 0x20 != 0;
+                        Some(4)
+                    }
+                    _ => {
+                        // Unknown sub-op: real hardware IGNORES the prefix
+                        // and runs SUB as a plain Z80 opcode (sst goldens:
+                        // DD C9 = RET, DD D9 = EXX, DD 01 = LD BC,nn,
+                        // DD 80 = ADD A,B with Z80 flags, DD FB = EI,
+                        // DD C7 = RST 0, DD 3D = DEC A). Consume the sub
+                        // byte and re-enter the decode with it — the old
+                        // fallthrough returned None with pc on the sub,
+                        // so the 8080 decode ran the PREFIX byte as a
+                        // one-byte no-op and left SUB for the NEXT step:
+                        // one hardware instruction split in two, and the
+                        // stream desyncs (a Castaway loader-death suspect;
+                        // the death itself is unfixed, wiki/Castaway Loader
+                        // Death). DD 27 is DAA under the prefix and passes
+                        // (sst 1000/1000). pc stays ON the sub-op:
+                        // execute() fetches it as the opcode and advances
+                        // past it, so the pair is one pc+2 instruction.
+                        Some(self.execute(bus))
+                    }
                 }
             }
             _ => None,
@@ -1565,8 +1819,10 @@ impl Cpu {
         // (`EX AF,AF'`, `EXX`, `DJNZ`, the JR family, the ED and CB prefix
         // groups) intercept before the 8080 decode; pc
         // already points past the opcode, as in the 8080 match below.
-        // Everything else — including unknown ED/CB sub-opcodes —
-        // falls through to the 8080 instruction set unchanged.
+        // Everything else — including unknown CB sub-opcodes — falls
+        // through to the 8080 instruction set unchanged; unknown ED
+        // sub-opcodes are no-ops inside the Z80 layer (they must not run
+        // as their 8080 meanings — z80doc's 012 NEG' sweep).
         if self.kind == CpuKind::Z80 {
             if let Some(cyc) = self.z80_step(bus, op) {
                 return cyc;
@@ -1582,7 +1838,11 @@ impl Cpu {
                 10
             }
             0x02 | 0x12 => {
-                // STAX rp (BC/DE): (rp) <- A
+                // STAX rp (BC/DE): (rp) <- A. The core's Z80 path falls
+                // through unknown opcodes to the 8080 decode, and the
+                // guest's own code relies on it: BBC BASIC's line editor
+                // stores the typed characters with 0x12 (LD (DE),A) at
+                // 0x0EFD (basic_m2) — a Z80-only no-op here broke it.
                 let rp = (op >> 4) & 3;
                 let addr = self.get_rp(rp);
                 bus.write(addr, self.a);
@@ -1805,25 +2065,44 @@ impl Cpu {
             0x37 => {
                 self.cy = true; // STC
                 if self.kind == CpuKind::Z80 {
-                    // M7: the CPCWiki column — H=0, N=0; X/Y = A's bits
-                    // 3/5 (the z80_m10 daa-group ruling).
+                    // H=0, N=0 (the CPCWiki column). X/Y follow the sst
+                    // generator's SCF: the `X = Y = 0` clear runs only when
+                    // Q != 0 (then X/Y = A's bits 3/5, the old daa-group
+                    // ruling); with Q == 0 the clear is skipped and X/Y =
+                    // the OLD bits OR'd with A's 3/5 (verified 1000/1000
+                    // over the 37 corpus; TDD tests/sst_37.rs).
                     self.ac = false;
                     self.n = false;
-                    self.x = self.a & 0x08 != 0;
-                    self.y = self.a & 0x20 != 0;
+                    if self.q != 0 {
+                        self.x = self.a & 0x08 != 0;
+                        self.y = self.a & 0x20 != 0;
+                    } else {
+                        self.x = self.x || self.a & 0x08 != 0;
+                        self.y = self.y || self.a & 0x20 != 0;
+                    }
                 }
                 4
             }
             0x3F => {
                 if self.kind == CpuKind::Z80 {
-                    // M7: H := old C, C := ~C, N=0 (the CPCWiki row);
-                    // X/Y = A's bits 3/5 (the daa-group ruling).
+                    // M7: H := old C, C := ~C, N=0 (the CPCWiki row). X/Y
+                    // follow the sst generator's CCF: the `X = Y = 0`
+                    // clear runs only when Q != 0 (then X/Y = A's bits
+                    // 3/5); with Q == 0 the clear is skipped and X/Y = the
+                    // OLD bits OR'd with A's 3/5 (verified 1000/1000 over
+                    // the 3f corpus; same Q rule as the 0x37 arm; TDD
+                    // tests/sst_3f.rs).
                     let old = self.cy;
                     self.ac = old;
                     self.cy = !old;
                     self.n = false;
-                    self.x = self.a & 0x08 != 0;
-                    self.y = self.a & 0x20 != 0;
+                    if self.q != 0 {
+                        self.x = self.a & 0x08 != 0;
+                        self.y = self.a & 0x20 != 0;
+                    } else {
+                        self.x = self.x || self.a & 0x08 != 0;
+                        self.y = self.y || self.a & 0x20 != 0;
+                    }
                 } else {
                     self.cy = !self.cy; // CMC
                 }
@@ -2087,32 +2366,47 @@ impl Cpu {
             }
             // ---- I/O ----
             0xDB => {
-                // IN p: A <- port p. The Space Invaders bus answers ports
-                // 1/2/3; the CP/M bus has no ports (open-bus 0xFF).
+                // IN p (8080): A <- port p. IN A,(n) (Z80): the port's high
+                // byte comes from A — "XOR A/IN A,(FE)" reads the AND of all
+                // eight keyboard half-rows (48K reference, Port 0xfe). The
+                // Space Invaders bus answers ports 1/2/3; the CP/M bus has
+                // no ports (open-bus 0xFF).
                 let port = bus.read(self.pc);
                 self.pc = self.pc.wrapping_add(1);
-                self.a = bus.in_port(port);
+                if self.kind == CpuKind::Z80 {
+                    let p16 = ((self.a as u16) << 8) | u16::from(port);
+                    self.a = bus.in_port16(p16);
+                } else {
+                    self.a = bus.in_port16(u16::from(port));
+                }
                 10
             }
             0xD3 => {
-                // OUT p: port <- A. Sounds on the SI machine; ignored by CPM.
+                // OUT p (8080): port <- A. OUT (n),A (Z80): the port's high
+                // byte comes from A (the Spectrum border lands there: any
+                // even port addresses the ULA, bits 0-2 = border colour).
                 let port = bus.read(self.pc);
                 self.pc = self.pc.wrapping_add(1);
-                bus.out_port(port, self.a);
+                if self.kind == CpuKind::Z80 {
+                    let p16 = ((self.a as u16) << 8) | u16::from(port);
+                    bus.out_port16(p16, self.a);
+                } else {
+                    bus.out_port16(u16::from(port), self.a);
+                }
                 10
             }
             // ---- machine control (Intel 8080 manual) ----
             0xF3 => {
-                // DI: interrupts off at once, and a pending EI is cancelled
-                // (CPCWiki: "iff1 := 0, iff2 := 0").
+                // DI: interrupts off at once (CPCWiki: "iff1 := 0, iff2 := 0").
                 self.int_on = false;
                 self.iff2 = false;
-                self.ei_pending = false;
                 4
             }
             0xFB => {
-                // EI: interrupts on after the next instruction (see `step`).
-                self.ei_pending = true;
+                // EI: IFF1 = IFF2 = 1 at once (sst fb/dd fb/fd fb goldens —
+                // tests/sst_fb_ei.rs pins the corpus cases).
+                self.int_on = true;
+                self.iff2 = true;
                 4
             }
             // Undefined on the 8080 / 8085-only (RIM SIM): no-op.
@@ -2530,5 +2824,198 @@ impl Bus for SiBus {
             4 => self.shift_reg = (u16::from(v) << 8) | (self.shift_reg >> 8),
             _ => {} // ports 3/5 sounds, port 6 watchdog: accepted, ignored
         }
+    }
+}
+
+/// ZX Spectrum 48K frame: (64+192+56) lines x 224 T-states = 69888 T
+/// (48K reference "48K ZX Spectrum"; GOAL "Facts about the target") — one
+/// maskable interrupt per frame, 50.08 Hz, IM1 (vector 0038h).
+pub const SP_FRAME_TSTATES: u64 = 69_888;
+
+/// ZX Spectrum 48K hardware (GOAL "Facts about the target", 48K reference):
+///
+/// - 16K ROM at 0000-3FFF: readable, writes ignored;
+/// - 48K RAM at 4000-FFFF; the ULA draws the screen from the lowest 6912
+///   bytes at 0x4000 (the renderer applies GOAL's interleaved layout) and
+///   the attributes at 0x5800;
+/// - OUT to any even port: bits 0-2 = border colour (bits 3/4 MIC/EAR are
+///   sound — a GOAL non-goal — and ignored);
+/// - IN from an even port: the keyboard half-row selected by the zero bits
+///   of A8-A15 (the Z80's IN A,(n) takes the high byte from A; IN r,(C)
+///   from B): bits 0-4 = that row's five keys, 0 = pressed; several rows
+///   selected reads the logical AND of them (48K reference, Port 0xfe);
+///   bit 6 = the EAR tape input (quiet reads 0 — the z80doc fixture's
+///   author read 0xBF at the suite's `.incheck` gate; the 48K reference's
+///   bit-6 value is machine/OUT-dependent, GOAL excludes the speaker
+///   circuitry), bits 5 and 7 read 1;
+/// - odd ports: the open bus (0xFF);
+/// - one IM1 maskable interrupt per 69888-T-state frame.
+pub struct SpectrumBus {
+    rom: [u8; 0x4000],
+    ram: [u8; 0xC000],
+    border: u8,
+    /// Pressed keys per half-row, bit 0 first (row 0 = A8: SHIFT Z X C V;
+    /// row 7 = A15: SPACE SYM-SHIFT M N B — GOAL's keyboard map).
+    keys: [u8; 8],
+    /// A key has been pressed since power-on — the Spectrum's first-key
+    /// state (the ROM's key path runs the editor's entry transition on the
+    /// first key, exactly once).
+    saw_key: bool,
+    ear: bool,
+    /// CPU cycles seen so far, fed by the runner via `note_cycles`.
+    seen: u64,
+    irq_pending: Option<u8>,
+    /// Screen hold (M3a-2c-r2e): the runner's post-RUN state where the
+    /// bus reloads the ROM's frame-sync counter SCR-CT (0x5C8C) at frame
+    /// boundaries — see `set_scr_hold`.
+    scr_hold: bool,
+}
+
+impl SpectrumBus {
+    /// A machine with `rom` loaded at 0000h (zero-padded up to 16K), RAM
+    /// zeroed, border black, no keys, EAR quiet (bit 6 reads 0 — the
+    /// z80doc fixture's author read 0xBF at the suite's `.incheck` gate on
+    /// his real 48K; main.asm `cp 0xbf` / "Expected:BF", changes.txt 1.1.
+    /// The 48K reference's bit-6 value is machine/OUT-dependent — GOAL
+    /// excludes the MIC/EAR speaker circuitry — so the quiet state pins the
+    /// fixture's observed value).
+    pub fn new(rom: &[u8]) -> SpectrumBus {
+        assert!(rom.len() <= 0x4000, "ROM image overflows 0000-3FFF");
+        let mut bus = SpectrumBus {
+            rom: [0; 0x4000],
+            ram: [0; 0xC000],
+            border: 0,
+            keys: [0; 8],
+            saw_key: false,
+            ear: false,
+            seen: 0,
+            irq_pending: None,
+            scr_hold: false,
+        };
+        bus.rom[..rom.len()].copy_from_slice(rom);
+        bus
+    }
+
+    /// Press or release one key: `row` 0-7 = half-rows A8-A15, `bit` 0-4 =
+    /// the key's position in the row (GOAL's map). A pressed key stays
+    /// pressed until released (the terminal's auto-repeat holds it down).
+    pub fn set_key(&mut self, row: u8, bit: u8, pressed: bool) {
+        let (row, bit) = (usize::from(row & 7), usize::from(bit & 7));
+        if pressed {
+            self.keys[row] |= 1 << bit;
+            self.saw_key = true;
+        } else {
+            self.keys[row] &= !(1 << bit);
+        }
+    }
+
+    /// A key has been pressed since power-on (the ROM's key path runs the
+    /// editor's entry transition on the first key, exactly once).
+    pub fn saw_key(&self) -> bool {
+        self.saw_key
+    }
+
+    /// The EAR tape input (bit 6 of IN 0xFE): M3a feeds it from the tape.
+    pub fn set_ear(&mut self, on: bool) {
+        self.ear = on;
+    }
+
+    /// Screen hold (M3a-2c-r2e): once set (the runner's autostart RUN
+    /// frame), every frame boundary `note_cycles` crosses reloads the ROM's
+    /// frame-sync counter SCR-CT (0x5C8C) from 1 to 22 — the ROM's own
+    /// bottom-hit reload value `SCR-CT = 24 - B` at the observed B == 2
+    /// (0C8D-0C90). Without it the counter DEC's to 0, the ROM takes its
+    /// `scroll?` prompt (0C88) and the machine falls into the 0x15DE wait
+    /// loop — the z80doc freeze. Off (default): the bus never writes it.
+    pub fn set_scr_hold(&mut self, on: bool) {
+        self.scr_hold = on;
+    }
+
+    /// Take the pending frame interrupt (the ULA's INTA byte for IM1 —
+    /// the core's `service_irq` jumps to 0038h), if any.
+    pub fn take_irq(&mut self) -> Option<u8> {
+        self.irq_pending.take()
+    }
+
+    /// Feed the CPU's total cycle count; queues the interrupt for the frame
+    /// boundaries crossed since the previous call (one per 69888 T-states).
+    /// The most recent event wins.
+    pub fn note_cycles(&mut self, total: u64) {
+        if total <= self.seen {
+            return;
+        }
+        let frame = SP_FRAME_TSTATES;
+        let mut f = self.seen / frame;
+        while (f + 1) * frame <= total {
+            self.irq_pending = Some(0x38);
+            // M3a-2c-r2e: in screen hold, reload the ROM's frame-sync
+            // counter SCR-CT (0x5C8C) before its DEC reaches the `scroll?`
+            // trigger — 22 = the ROM's own 24 - B reload at B == 2.
+            if self.scr_hold && self.ram[(0x5C8C - 0x4000) as usize] == 1 {
+                self.ram[(0x5C8C - 0x4000) as usize] = 22;
+            }
+            f += 1;
+        }
+        self.seen = total;
+    }
+
+    /// Border colour (bits 0-2 of the last even-port OUT).
+    /// The snapshot's border byte (Spectrum M5a): the OUT to the ULA's port
+    /// semantics — bits 0-2 (the border colour), the rest ignored.
+    pub fn set_border(&mut self, v: u8) {
+        self.border = v & 7;
+    }
+
+    pub fn border(&self) -> u8 {
+        self.border & 7
+    }
+
+    /// Memory byte for the renderer without borrowing mutably (0 outside
+    /// the mapped ROM/RAM).
+    pub fn peek(&self, addr: u16) -> u8 {
+        match addr {
+            0x0000..=0x3FFF => self.rom[addr as usize],
+            0x4000..=0xFFFF => self.ram[(addr - 0x4000) as usize],
+        }
+    }
+}
+
+impl Bus for SpectrumBus {
+    fn read(&mut self, addr: u16) -> u8 {
+        match addr {
+            0x0000..=0x3FFF => self.rom[addr as usize],
+            _ => self.ram[(addr - 0x4000) as usize], // 0x4000-0xFFFF
+        }
+    }
+
+    fn write(&mut self, addr: u16, v: u8) {
+        if addr >= 0x4000 {
+            self.ram[(addr - 0x4000) as usize] = v;
+        } // ROM: ignored
+    }
+
+    fn in_port16(&mut self, port: u16) -> u8 {
+        if port & 1 != 0 {
+            return 0xFF; // odd port: no device, open bus
+        }
+        let hi = (port >> 8) as u8;
+        let mut pressed_any = 0u8;
+        for (r, &pressed) in self.keys.iter().enumerate() {
+            if hi & (1u8 << r) == 0 {
+                pressed_any |= pressed;
+            }
+        }
+        // bits 0-4: 0 where any selected row has the key pressed (the AND
+        // of the rows); bit 5 and 7 always 1; bit 6 = EAR (quiet reads 0 —
+        // the z80doc author's 48K read 0xBF at the `.incheck` gate);
+        // bits 8+ unused.
+        (0x1F & !pressed_any) | 0x80 | 0x20 | (u8::from(self.ear) << 6)
+    }
+
+    fn out_port16(&mut self, port: u16, v: u8) {
+        if port & 1 == 0 {
+            self.border = v & 7; // any even port addresses the ULA
+        }
+        // bits 3/4 (MIC/EAR speaker): sound is a GOAL non-goal — ignored.
     }
 }

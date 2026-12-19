@@ -172,6 +172,31 @@ fn neg_rewrites_every_flag() {
     }
 }
 
+/// NEG' (ED 4C) on real hardware negates the MAIN A — not A' (the manual's
+/// claim is not what hardware does; sst's 1000 `ed 4c` cases admit no other
+/// rule). Seed A' with a known value, run NEG', `PUSH PSW` for the flags it
+/// set, then a second `EX AF,AF'` brings A' back into A: it must still be
+/// the untouched seed. Flags mirror `neg_rewrites_every_flag`.
+#[test]
+fn neg_prime_negates_main_a_not_shadow() {
+    for seed in [0x00u8, 0x7A, 0x80] {
+        let mut setup = mvi(7, seed); // MVI A,seed — no flag effect
+        setup.push(0x08); // EX AF,AF': A' <- seed, A <- old A (0)
+        setup.extend_from_slice(&mvi(7, 0x7A)); // A <- 7Ah (A' stays seed)
+        let (cpu, mut bus) = run_cpu(&setup, &[0xED, 0x4C], &[0xF5, 0x08]);
+        // The flags come from the MAIN A (7Ah -> 86h: S,H,C), not from A'
+        // or from a no-op visit; the EX after the PUSH brings the untouched
+        // seed back into A.
+        assert_eq!(
+            bus.read(F1) & F_MASK,
+            0x91,
+            "NEG' flags from main A=7Ah (got {:02X})",
+            bus.read(F1)
+        );
+        assert_eq!(cpu.a(), seed, "A' untouched (EX brought it back)");
+    }
+}
+
 /// RLD/RRD: the fixture ZEXDOC's hardware swaps the two data ops — ED 67
 /// performs the RRD rotation ((HL) <- (HL>>4) | A&0x0F<<4, A <- A&0xF0 |
 /// HL&0x0F) and ED 6F the RLD one ((HL) <- HL&0x0F<<4 | A&0x0F,
@@ -249,12 +274,12 @@ fn ld_i_a_ld_a_i_and_r_roundtrip() {
     setup.extend_from_slice(&mvi(7, 0x11));
     setup.extend_from_slice(&[0xED, 0x5F]); // LD A,R
     let (cpu, mut bus) = run_cpu(&setup, &[], &push_psw());
-    // M9 re-pin: R increments on every opcode fetch (UM0080), so after the
-    // store the MVI and the ED 5F fetches each bump it once — A loads 0x82.
-    // `cpu.r()` is read after the program ran on (PUSH PSW + JMP fetches):
-    // 0x82 + 2.
-    assert_eq!(cpu.r(), 0x84, "LD R,A stored, fetches since");
-    assert_eq!(cpu.a(), 0x82, "LD A,R loaded");
+    // M9 re-pin: R increments on every M1 fetch (UM0080), so after the
+    // store the MVI bump and the ED 5F's TWO fetches (prefix + opcode) —
+    // A loads 0x83 (the sst corpus rule a=(r+2)&0x7F). `cpu.r()` is read
+    // after the program ran on (PUSH PSW + JMP fetches): 0x83 + 2.
+    assert_eq!(cpu.r(), 0x85, "LD R,A stored, fetches since");
+    assert_eq!(cpu.a(), 0x83, "LD A,R loaded");
     assert_eq!(bus.read(F1) & F_MASK, 0x80, "LD A,R flags (S=1, P=IFF2=0)");
 }
 
@@ -381,14 +406,15 @@ fn dd_cb_bit_s_reset_and_xy_from_addr() {
             bus.read(F1)
         );
     }
-    // Plain CB BIT 0,B (0x40) keeps S (p2's S=1) — the reset is DD/FD-only.
+    // Plain CB BIT 0,B (0x40) resets S too (b<7, the tape's 070-072 and
+    // the sst cb 40 golden) — p2's S=1 becomes 0.
     let mut setup = p2();
     setup.extend_from_slice(&mvi(0, 0x01));
     let (_, mut bus) = run_cpu(&setup, &[0xCB, 0x40], &push_psw());
     assert_eq!(
         bus.read(F1) & F_MASK,
-        0x91,
-        "CB 40 keeps S (got {:02X})",
+        0x11,
+        "CB 40 resets S (got {:02X})",
         bus.read(F1)
     );
 }

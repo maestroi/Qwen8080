@@ -1,8 +1,10 @@
 //! M9 — interrupts as UM0080 (the Z80 Programmer's Manual, in
 //! .git/openloop-ref/z80-documented.pdf) describes them: a maskable INT is
-//! accepted only while IFF1 is set (the DI/EI flip-flop — EI deferred one
-//! instruction, DI immediate) in every mode (IM 0: the device's restart
-//! opcode on the bus; IM 1: 0038h; IM 2: (I << 8) | vector); acceptance
+//! accepted only while IFF1 is set (the DI/EI flip-flop — FB (EI) sets
+//! IFF1 = IFF2 = 1 at once per the sst corpus, overriding UM0080's
+//! deferred-EI model for this core; DI immediate) in every mode (IM 0: the device's restart
+//! opcode on the bus; IM 1: 0038h; IM 2: the word read from the vector table
+//! at (I << 8) | vector); acceptance
 //! clears IFF1 (IFF2 kept — LD A,I reports it) and pushes the return
 //! address; the non-maskable interrupt goes to 0066h regardless of IFF1 and
 //! preempts a pending maskable one; R's lower 7 bits increment with every
@@ -54,12 +56,9 @@ const SP_AFTER: u16 = SP_INIT.wrapping_sub(2);
 
 #[test]
 fn im1_maskable_accepted_when_enabled() {
-    // LXI SP,0FF00h; IM 1; EI; NOP — the enable lands after the NOP.
+    // LXI SP,0FF00h; IM 1; FB; NOP — FB enabled at once (sst corpus).
     let (mut cpu, mut ram) = run(&[0x31, 0x00, 0xFF, 0xED, 0x56, 0xFB, 0x00], 4);
-    assert!(
-        cpu.int_enabled(),
-        "EI's enable landed after the next instruction"
-    );
+    assert!(cpu.int_enabled(), "FB enabled at once (sst corpus)");
     assert_eq!(cpu.pc(), 0x0007);
     assert_eq!(cpu.sp(), SP_INIT);
     cpu.request_irq(0x00);
@@ -78,7 +77,7 @@ fn im1_maskable_accepted_when_enabled() {
 }
 
 #[test]
-fn im2_uses_i_and_the_device_vector() {
+fn im2_calls_to_the_word_in_the_vector_table() {
     // LXI SP; MVI A,42h; LD I,A; IM 2; EI; NOP
     let code = [
         0x31, 0x00, 0xFF, 0x3E, 0x42, 0xED, 0x47, 0xED, 0x5E, 0xFB, 0x00,
@@ -87,12 +86,14 @@ fn im2_uses_i_and_the_device_vector() {
     assert_eq!(cpu.i(), 0x42, "LD I,A stored");
     assert_eq!(cpu.im(), 2);
     assert_eq!(cpu.pc(), 0x000B);
+    // The table entry at (I << 8) | 0x11 = 0x4211 holds the handler word.
+    ram.load(0x4211, &[0x34, 0x12]);
     cpu.request_irq(0x11);
     assert!(cpu.service_irq(&mut ram), "IM 2 interrupt must be accepted");
     assert_eq!(
         cpu.pc(),
-        0x4211,
-        "IM 2 vectors to (I << 8) | vector (UM0080)"
+        0x1234,
+        "IM 2 calls to the word read from the table at (I << 8) | vector (UM0080)"
     );
     assert_eq!(ram.read(SP_AFTER), 0x0B);
     assert_eq!(ram.read(SP_AFTER + 1), 0x00);
@@ -112,7 +113,7 @@ fn im0_accepts_the_devices_restart_opcode() {
 }
 
 #[test]
-fn maskable_ei_deferred_one_instruction_di_immediate() {
+fn maskable_fb_enables_at_once_di_immediate() {
     // Power-on IFF1 = 0: a request stays pending, nothing is accepted.
     let (mut cpu, mut ram) = run(&[0x31, 0x00, 0xFF], 1);
     assert!(!cpu.int_enabled());
@@ -120,22 +121,18 @@ fn maskable_ei_deferred_one_instruction_di_immediate() {
     assert!(!cpu.service_irq(&mut ram), "disabled: not accepted");
     assert!(cpu.irq_pending(), "the request stays pending");
     assert_eq!(cpu.pc(), 0x0003);
-    // EI alone: the enable has NOT landed — still rejected.
+    // FB (EI) sets IFF1 = IFF2 = 1 in its own instruction — the sst
+    // fb/dd fb/fd fb goldens (tests/sst_fb_ei.rs) override UM0080's
+    // deferred-EI model for this core: the request is accepted right away.
     let (mut cpu, mut ram) = run(&[0x31, 0x00, 0xFF, 0xED, 0x56, 0xFB], 3);
-    assert!(!cpu.int_enabled(), "EI defers the enable one instruction");
+    assert!(cpu.int_enabled(), "FB enables at once");
+    assert!(cpu.iff2(), "FB sets IFF2 at once");
     cpu.request_irq(0xCF);
-    assert!(
-        !cpu.service_irq(&mut ram),
-        "no interrupt before EI's one-instruction delay has passed"
-    );
-    // ...and it lands after exactly one more instruction.
-    cpu.step(&mut ram);
-    assert!(cpu.int_enabled());
-    assert!(cpu.service_irq(&mut ram));
+    assert!(cpu.service_irq(&mut ram), "enabled: accepted");
     assert_eq!(cpu.pc(), 0x0038, "IM 1");
-    // EI followed by DI: the pending EI is cancelled, still rejected.
+    // FB then DI: DI clears both at once, still rejected.
     let (mut cpu, mut ram) = run(&[0x31, 0x00, 0xFF, 0xED, 0x56, 0xFB, 0xF3], 4);
-    assert!(!cpu.int_enabled(), "DI cancels a pending EI");
+    assert!(!cpu.int_enabled(), "DI turns them off at once");
     cpu.request_irq(0xCF);
     assert!(!cpu.service_irq(&mut ram));
     assert!(cpu.irq_pending());
@@ -180,8 +177,8 @@ fn i_roundtrip_and_iff2_reporting() {
     assert_eq!(cpu.a(), 0x11, "LD A,I loaded");
     assert_eq!(ram.read(SP_AFTER), 0x00, "P/V = IFF2 = 0 after power-on");
     assert_eq!(ram.read(SP_AFTER + 1), 0x11);
-    cpu.step(&mut ram); // EI
-    cpu.step(&mut ram); // NOP — the enable lands
+    cpu.step(&mut ram); // EI — IFF1 = IFF2 = 1 at once
+    cpu.step(&mut ram); // NOP
     assert!(cpu.int_enabled());
     cpu.step(&mut ram); // LD A,I
     cpu.step(&mut ram); // PUSH AF
@@ -197,19 +194,20 @@ fn i_roundtrip_and_iff2_reporting() {
 #[test]
 fn r_increments_per_fetch_with_bit7_kept() {
     // LXI SP; MVI A,80h; LD R,A; 3 NOPs; LD A,R — after the store, the 3
-    // NOP fetches and the ED 5F fetch itself each bump R once (UM0080:
-    // incremented on opcode fetches); bit 7 is untouched.
+    // NOP fetches and the ED 5F's TWO fetches (prefix + opcode) each bump
+    // R once (UM0080: incremented on M1 fetches); bit 7 is untouched.
     let code = [
         0x31, 0x00, 0xFF, 0x3E, 0x80, 0xED, 0x4F, 0x00, 0x00, 0x00, 0xED, 0x5F,
     ];
     let (cpu, _) = run(&code, 5);
     assert_eq!(cpu.r(), 0x82, "0x80 + the two NOP fetches so far");
     let (cpu, _) = run(&code, 7);
-    assert_eq!(cpu.a(), 0x84, "0x80 + 4 fetches (3 NOPs + the load's own)");
-    // Wrap: 0FFh stores lower-7 = 7Fh; one NOP and the load wrap to 81h.
+    assert_eq!(cpu.a(), 0x85, "0x80 + 5 fetches (3 NOPs + the load's two)");
+    // Wrap: 0FFh stores lower-7 = 7Fh; one NOP and the load's two fetches
+    // wrap to 82h.
     let code = [0x31, 0x00, 0xFF, 0x3E, 0xFF, 0xED, 0x4F, 0x00, 0xED, 0x5F];
     let (cpu, _) = run(&code, 4);
     assert_eq!(cpu.r(), 0x80, "lower 7 bits wrapped, bit 7 kept");
     let (cpu, _) = run(&code, 5);
-    assert_eq!(cpu.a(), 0x81);
+    assert_eq!(cpu.a(), 0x82);
 }

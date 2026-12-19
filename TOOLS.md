@@ -33,6 +33,12 @@ cargo run -p i8080-cli -- asm game.asm -o game.bin    # assemble (once implement
 
 The shipped binary name is `i8080` (GOAL.md usage: `i8080 cpm ...`, `i8080 asm ...`, bare `i8080` for the TUI). Install path per GOAL.md: `cargo install --path i8080-cli`.
 
+Scratch tools (kept under `tools/`, one line each):
+
+- `tools/crcmodel.py LOG` — folds z80doc SWEEP_LOG traces (V/D dumps; hook documented in its docstring) into the harness's raw reflected CRC-32 and prints the 011/012 doc-CRC comparison. Used to pin z80doc test 012's divergence (M3a-2c-r3).
+- `tools/tty_ptycap.py SECONDS OUT prog...` — runs an i8080 terminal session on a pty for SECONDS (Ctrl-] at SECONDS), saves OUT.raw plus OUT: the replayed 64x24 cell grid (glyph + truecolor fg/bg RGB). The tty-vs-headless picture/pace evidence means.
+- `tools/tty_cellcmp.py GRID SHOT.png...` — cell-diff of a tty_ptycap grid (glyph + colour) against headless screenshot PNGs: mismatched px per shot, 0 = the capture is that frame's picture, colours included.
+
 ## verify.sh
 
 `./verify.sh` is the gate every increment must pass. It is adaptive:
@@ -49,10 +55,11 @@ It deliberately does **not** contain the goal's acceptance checks (running TST80
 
 ## SingleStepTests adapter (test-only, M10)
 
-- `i8080-core/examples/sst_adapter.rs` — the per-instruction ground-truth adapter for `/home/openloop/.local/bin/openloop sst`. Not a user feature: an example binary, driven as a long-running stdin/stdout JSON process (one case line in → one state line out). It reports `pc sp a f b c d e h l ix iy` + `ram` (the case's initial addresses ∪ every address the step wrote); the other sst keys (i r im iff1 iff2 ei af_ bc_ de_ hl_ wz q p) are omitted → not compared. Uses the core's test-only `RegState`/`Cpu::set_state`/`Cpu::get_state` surface (ARCHITECTURE.md).
+- `i8080-core/examples/sst_adapter.rs` — the per-instruction ground-truth adapter for `/home/openloop/.local/bin/openloop sst`. Not a user feature: an example binary, driven as a long-running stdin/stdout JSON process (one case line in → one state line out). It reports `pc sp a f b c d e h l ix iy af_ bc_ de_ hl_ iff1 iff2 i` + `ram` (the case's initial addresses ∪ every address the step wrote) and initializes the shadow set (`Cpu::set_shadow`), the interrupt flip-flops (`set_int_on`/`set_iff2`) and I/R (`set_i`/`set_r_reg`) from the case's keys; `set_wz`/`set_q` seed the generator-state keys the CB BIT (HL) and SCF X/Y rules read (wz not reported, q not compared — the generator's final q is just final f); the other sst keys (r im ei p) are omitted → not compared (ED 57/47/4F/5F pass on it — 5F's fix was in the core: R increments once per M1 fetch, the ED prefix's fetch included; the adapter serves the case's `"ports"` array from `in_port16` — the block I/O and IN r,(C) families pass on it). Uses the core's test-only `RegState`/`Cpu::set_state`/`Cpu::get_state` surface (ARCHITECTURE.md).
 - Run (build first: `cargo build --release -p i8080-core --example sst_adapter`):
   `/home/openloop/.local/bin/openloop sst --set z80 --all --op "ed 4a" -- ./target/release/examples/sst_adapter`
   (`--op` names an opcode file or prefix; `--all` reports each failing file's pass count instead of stopping at the first failing case; exit 0 = all pass.)
+- `tools/sstcorpus.py` — corpus rule-mining over the sst corpus (`~/.cache/openloop/sst/z80/<op>.json`): `python3 tools/sstcorpus.py "ed 55" --rule retn` checks every case's golden `final` against a built-in final-state rule (retn = pc←[sp] little-endian, sp+=2, iff1←iff2; compared fields are the real machine's — generator-state keys i/r/ei/p/q/wz excluded; cases whose ram does not cover the rule's reads print as skipped, never as agreement) and prints the violation count + first violating case's fields; `--adapter BIN` additionally runs the sst_adapter per case printing golden-vs-actual first-diff fields. The suite verdict itself stays `openloop sst --op NAME --all`. Tests: `python3 tools/test_sstcorpus.py`.
 
 ## Gotchas
 

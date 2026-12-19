@@ -1,13 +1,16 @@
 # References
-
-- https://github.com/rtrussell/BBCZ80 — BBC BASIC (Z80) v5; README: Z80 required, the "BBC BASIC" name is used by permission and does not pass to derived or forked works.
-- https://raw.githubusercontent.com/rtrussell/BBCZ80/master/licence.txt — the zlib-style licence.
-- https://raw.githubusercontent.com/rtrussell/BBCZ80/master/bin/cpm/BBCBASIC.COM — the ready-built CP/M program (18944 bytes).
-- https://raw.githubusercontent.com/rtrussell/BBCZ80/master/src/MAIN.Z80 — sign-on strings (`VERMSG`, `NOTICE`).
-- https://raw.githubusercontent.com/rtrussell/BBCZ80/master/src/DIST.Z80 — CP/M adaptation: needs Z80 and CP/M 2.2+, BDOS at 0005h, `BYE` warm-boots back to CP/M, no-op clear screen.
-- https://www.bbcbasic.co.uk/bbcbasic/mancpm/ — BBC BASIC (Z80) for CP/M manual, the language.
-- https://www.bbcbasic.co.uk/bbcbasic/mancpm/bbckey4.html — keywords incl. `SAVE` ("Unless a different extension is specified ... .BBC is automatically used") and `LOAD`.
-- https://raw.githubusercontent.com/agn453/HI-TECH-Z80-C/master/README.md — HI-TECH C v3.09: licence wording, install on drive A: user 0, session listings (`0:A:CPP`, `0:A:LINQ`), sign-on, the Z80 CPU check message.
-- https://github.com/agn453/HI-TECH-Z80-C/tree/master/dist — the compiler files (C309-22.COM as C.COM, CPP, P1, CGEN, OPTIM, ZAS, LINQ, CRTCPM.OBJ, LIBC.LIB, headers).
-- https://raw.githubusercontent.com/udo-munk/z80pack/master/cpmsim/srccpm2/bios.asm — z80pack CP/M 2.2 BIOS: the 4 MB hard-disk parameter block (HDBLK). z80pack is MIT-licensed.
-- https://raw.githubusercontent.com/lipro-cpm4l/cpmtools/master/diskdefs — cpmtools disk definitions `z80pack-hd` and `ibm-3740`: an independent reader for both image kinds.
+- https://worldofspectrum.org/faq/reference/48kreference.htm: 48K hardware: frame timing (69888 T-states, 50.08 Hz), port 0xFE (border, MIC/EAR, keyboard half-rows), flash every 16 frames.
+- https://sinclair.wiki.zxnet.co.uk/wiki/Spectrum_Video_Modes: screen bitmap address layout and attributes.
+- https://sinclair.wiki.zxnet.co.uk/wiki/ZX_Spectrum_ULA: ULA, border, port 0xFE.
+- https://worldofspectrum.org/ZXBasicManual/zxmanchap16.html: colours 0-7 and the ATTR byte (FLASH 128, BRIGHT 64, PAPER×8, INK).
+- https://worldofspectrum.org/ZXBasicManual/: the Sinclair BASIC manual: keyboard, keyword entry (K/L/E modes), the symbol on each key.
+- https://sinclair.wiki.zxnet.co.uk/wiki/TAP_format: `.tap` blocks, flag, checksum, 17-byte header.
+- https://worldofspectrum.org/faq/reference/formats.htm: `.sna` 48K layout.
+- https://worldofspectrum.org/faq/reference/z80format.htm: `.z80` versions 1-3 and compression.
+- https://sourceforge.net/p/fuse-emulator/fuse/ci/master/tree/roms/48.rom?format=raw `48.rom`: the 48K ROM (16384 bytes).
+- https://sourceforge.net/p/fuse-emulator/fuse/ci/master/tree/roms/README.copyright?format=raw: Amstrad's terms for the ROMs.
+- https://github.com/raxoft/z80test/releases/download/v1.2a/z80test-1.2a.zip `z80test-1.2a.zip`: Patrik Rak's Z80 tests as `.tap` (z80doc, z80full, z80flags, ...), MIT; each ends with `Result: all tests passed.`
+- https://www.usebox.net/jjm/castaway/castaway.zip `castaway.zip`: Castaway, a 48K game by Juan J. Martinez, MIT (its README.txt): `castaway/castawy.tap`, controls O/P/Q/SPACE/H.
+- https://www.usebox.net/jjm/castaway/loading.png `loading.png`: Castaway's loading screen (reference picture).
+- https://www.usebox.net/jjm/castaway/screenshot.png `screenshot.png`: Castaway in play (reference picture).
+- https://skoolkid.github.io/rom/asm/11B7.html: 48K ROM start-up (RAM_SET 1219): prints the copyright line (1299) then sets TV-FLAG bit 5 (129C, lower screen to be cleared), so EDITOR's first WAIT-KEY (0F38, 15D4) draws no cursor; the first key clears the line (KEY-INPUT 10C1, https://skoolkid.github.io/rom/asm/10A8.html).

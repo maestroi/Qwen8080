@@ -151,3 +151,113 @@ fn rle(out: &mut Vec<u8>, c: u8, n: usize) {
         left -= m;
     }
 }
+
+/// The Spectrum picture emitters (M6b): the headless `render_frame` RGB frame
+/// (352x288 — the 256x192 screen inside its 48px border) out as real pixels,
+/// the SAME picture the headless screenshot writes. Kitty gets its own
+/// protocol (colour PNG file transfer, [`spectrum_kitty_frame`]); every other
+/// terminal a colour sixel DCS ([`spectrum_sixel_frame`]). Both fit the
+/// picture into `cols x rows` cells at the Spectrum's aspect, letterboxed:
+/// kitty by the protocol's `c`/`r` placement scaling (the terminal keeps the
+/// aspect), sixel by an integer upscale `k` that fills the cells — the spare
+/// axis is the terminal's own background (the letterbox).
+pub fn spectrum_kitty_frame(rgb: &[u8], w: u32, h: u32, cols: u16, rows: u16) -> Vec<u8> {
+    let path = std::env::temp_dir().join(format!("i8080-sp-kitty-{}.png", std::process::id()));
+    let png = crate::png_rgb(w, h, rgb);
+    let tmp = path.with_extension("png.tmp");
+    if std::fs::write(&tmp, &png)
+        .and_then(|()| std::fs::rename(&tmp, &path))
+        .is_err()
+    {
+        return Vec::new();
+    }
+    let mut out = Vec::with_capacity(96);
+    out.extend_from_slice(b"\x1b[H\x1b_Ga=T,i=1,q=2,f=100,t=f,s=");
+    out.extend_from_slice(w.to_string().as_bytes());
+    out.extend_from_slice(b",v=");
+    out.extend_from_slice(h.to_string().as_bytes());
+    out.extend_from_slice(format!(",c={},r={}", cols.max(1), rows.max(1)).as_bytes());
+    out.extend_from_slice(b";");
+    out.extend_from_slice(&base64(path.to_string_lossy().as_bytes()));
+    out.extend_from_slice(b"\x1b\\");
+    out
+}
+
+/// The whole picture as one colour sixel: home, `Pq`, a register per distinct
+/// colour in the frame (register 0 is the black background, `#n;2;r;g;b` —
+/// the VT3xx syntax), then per 6-row band the black plane (`#0` + a fully
+/// lit run, so no frame ghosts the next) and one plane per colour register
+/// (a column's sixel carries that register's pixels only, `?` where it has
+/// none — runs of `?` go out as `!N` RLE, the picture's flat areas collapse).
+/// Upscaled by `k` (letterbox fit into the cells, clamped 1..=6); bit 0 of a
+/// sixel is its top pixel; `-` steps a band down, `$` returns to column 0.
+pub fn spectrum_sixel_frame(rgb: &[u8], w: u32, h: u32, cols: u16, rows: u16) -> Vec<u8> {
+    let (wo, ho) = (w as usize, h as usize);
+    let k = (((cols.max(1)) as usize * 8 / wo).min((rows.max(1)) as usize * 16 / ho)).clamp(1, 6);
+    let (w, h) = (wo * k, ho * k);
+    // The registers: black first, then the distinct colours of the frame in
+    // scan order (a Spectrum picture carries at most 16: ink/paper/border
+    // normal and bright).
+    let mut regs: Vec<(u8, u8, u8)> = vec![(0, 0, 0)];
+    for i in (0..rgb.len()).step_by(3) {
+        let c = (rgb[i], rgb[i + 1], rgb[i + 2]);
+        if c != (0, 0, 0) && !regs.contains(&c) {
+            regs.push(c);
+            if regs.len() == 16 {
+                break;
+            }
+        }
+    }
+    let px_at = |x: usize, py: usize| -> (u8, u8, u8) {
+        let i = ((py / k) * wo + x / k) * 3;
+        (rgb[i], rgb[i + 1], rgb[i + 2])
+    };
+    let mut out = Vec::with_capacity(4096);
+    out.extend_from_slice(b"\x1b[H\x1bPq");
+    for (n, (r, g, b)) in regs.iter().enumerate() {
+        out.extend_from_slice(format!("#{n};2;{r};{g};{b}").as_bytes());
+    }
+    let bands = h.div_ceil(6);
+    for b in 0..bands {
+        // The black background plane.
+        out.extend_from_slice(b"#0");
+        rle(&mut out, b'~', w);
+        out.push(b'$');
+        // One plane per colour register.
+        for (reg, _) in regs.iter().enumerate().skip(1) {
+            out.extend_from_slice(format!("#{reg}").as_bytes());
+            let mut x = 0;
+            while x < w {
+                let mut val = 0u8;
+                for y in 0..6 {
+                    let py = b * 6 + y;
+                    if py < h && px_at(x, py) == regs[reg] {
+                        val |= 1 << y;
+                    }
+                }
+                let mut n = 1;
+                while x + n < w {
+                    let mut v2 = 0u8;
+                    for y in 0..6 {
+                        let py = b * 6 + y;
+                        if py < h && px_at(x + n, py) == regs[reg] {
+                            v2 |= 1 << y;
+                        }
+                    }
+                    if v2 != val {
+                        break;
+                    }
+                    n += 1;
+                }
+                x += n;
+                rle(&mut out, if val == 0 { b'?' } else { 63 + val }, n);
+            }
+            out.push(b'$');
+        }
+        if b + 1 < bands {
+            out.push(b'-');
+        }
+    }
+    out.extend_from_slice(b"\x1b\\");
+    out
+}

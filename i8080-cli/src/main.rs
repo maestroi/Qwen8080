@@ -99,6 +99,7 @@ fn main() -> ExitCode {
         }
         ["asm", rest @ ..] => run_asm(rest),
         ["play", rest @ ..] => run_play(rest),
+        ["spectrum", rest @ ..] => run_spectrum(rest),
         // `games`: the full-screen game list — the bare `i8080` entry point
         // before the bare path became CP/M-at-once.
         ["games"] => {
@@ -140,6 +141,15 @@ fn usage_text() -> String {
     s.push_str(
         "             run N frames with scripted key events and write the picture, no terminal\n",
     );
+    s.push_str(
+        "  spectrum [--graphics] [--headless --frames N --screenshot out.png] [--keys keys.txt]\n",
+    );
+    s.push_str("             switch on the ZX Spectrum 48K (the embedded ROM): a terminal\n");
+    s.push_str("             session by default (Ctrl-] quits; --graphics draws real pixels,\n");
+    s.push_str(
+        "             kitty protocol on kitty, sixel elsewhere); --headless runs N frames\n",
+    );
+    s.push_str("             and writes the 352x288 picture (256x192 screen + border)\n");
     // A person who reads --help first must learn what the bare command does
     // (CP/M at once) and that the games are one command away (`games`).
     s.push_str("\nno arguments [--cpu 8080|z80]: boot CP/M at once (cpm.img in the current directory, created on first run);\n");
@@ -1014,6 +1024,136 @@ fn run_play_headless(
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("i8080: play: {why}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `i8080 spectrum` (M1 — the machine switches on; M2 — the session): the
+/// ZX Spectrum 48K on the embedded ROM. A bare run is the interactive
+/// terminal session (raw mode, coloured text, Ctrl-] quits); `--headless
+/// --frames N --screenshot out.png [--keys keys.txt]` is the scripted proof.
+/// A file argument feeds the tape in either mode (GOAL "How a person uses
+/// it"). Everything that is not one of those is a one-line error and exit 1.
+fn run_spectrum(args: &[&str]) -> ExitCode {
+    let mut headless = false;
+    let mut graphics = false;
+    let mut frames: Option<u64> = None;
+    let mut screenshot: Option<&str> = None;
+    let mut keys: Option<&str> = None;
+    let mut positional: Vec<&str> = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i] {
+            "--headless" => {
+                headless = true;
+                i += 1;
+            }
+            // `--graphics`: draw the picture as real pixels (kitty protocol
+            // on kitty, sixel elsewhere; TERM picks) instead of text blocks.
+            "--graphics" => {
+                graphics = true;
+                i += 1;
+            }
+            "--frames" | "--screenshot" | "--keys" => {
+                let flag = args[i];
+                if i + 1 >= args.len() {
+                    eprintln!("i8080: spectrum: {flag} needs a value (see i8080 --help)");
+                    return ExitCode::FAILURE;
+                }
+                match flag {
+                    "--frames" => match args[i + 1].parse::<u64>() {
+                        Ok(n) => frames = Some(n),
+                        Err(_) => {
+                            eprintln!(
+                                "i8080: spectrum: --frames needs a number, got '{}'",
+                                args[i + 1]
+                            );
+                            return ExitCode::FAILURE;
+                        }
+                    },
+                    "--screenshot" => screenshot = Some(args[i + 1]),
+                    _ => keys = Some(args[i + 1]),
+                }
+                i += 2;
+            }
+            other => {
+                positional.push(other);
+                i += 1;
+            }
+        }
+    }
+    if graphics && headless {
+        // The pixels need a terminal that speaks the protocol; the headless
+        // proof writes its PNG.
+        eprintln!("i8080: spectrum: --graphics is a terminal option (see i8080 --help)");
+        return ExitCode::FAILURE;
+    }
+    if !headless {
+        if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+            eprintln!(
+                "i8080: spectrum: the session needs a terminal (see i8080 --help for --headless)"
+            );
+            return ExitCode::FAILURE;
+        }
+        // GOAL "How a person uses it": a file argument in the terminal feeds
+        // the tape the way the headless run does; a `.sna`/`.z80` is the
+        // snapshot boot (M5a) — the session starts the machine where it was
+        // saved.
+        let result = match positional.first().copied() {
+            Some(tape) => i8080_cli::spectrum::run_tty_tape(
+                i8080_cli::spectrum::SP48_ROM,
+                std::path::Path::new(tape),
+                graphics,
+            ),
+            None => i8080_cli::spectrum::run_tty(i8080_cli::spectrum::SP48_ROM, graphics),
+        };
+        return match result {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(why) => {
+                eprintln!("i8080: spectrum: {why}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    let (Some(frames), Some(screenshot)) = (frames, screenshot) else {
+        eprintln!(
+            "i8080: spectrum: --headless needs --frames N and --screenshot out.png (see i8080 --help)"
+        );
+        return ExitCode::FAILURE;
+    };
+    // A positional argument is the tape: fed through EAR to the ROM's own
+    // loader with boot autostart (M3a-2) — or, for a `.sna`/`.z80`, the
+    // snapshot boot (M5a): the machine starts where it was saved. Without
+    // one, the scripted-keys run.
+    let result = match positional.first().copied() {
+        Some(file) if i8080_cli::spectrum::is_snapshot_path(std::path::Path::new(file)) => {
+            i8080_cli::spectrum::run_headless_snapshot(
+                i8080_cli::spectrum::SP48_ROM,
+                frames,
+                std::path::Path::new(screenshot),
+                keys.map(std::path::Path::new),
+                std::path::Path::new(file),
+            )
+        }
+        Some(tape) => i8080_cli::spectrum::run_headless_tape(
+            i8080_cli::spectrum::SP48_ROM,
+            frames,
+            std::path::Path::new(screenshot),
+            std::path::Path::new(tape),
+            keys.map(std::path::Path::new),
+        ),
+        None => i8080_cli::spectrum::run_headless(
+            i8080_cli::spectrum::SP48_ROM,
+            frames,
+            std::path::Path::new(screenshot),
+            keys.map(std::path::Path::new),
+        ),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("i8080: spectrum: {why}");
             ExitCode::FAILURE
         }
     }
