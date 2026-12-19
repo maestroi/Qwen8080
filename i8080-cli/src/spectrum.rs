@@ -683,6 +683,25 @@ fn run_tape_machine(
     tune: &TapeTuning,
     keys: Option<&Path>,
 ) -> Result<SpectrumMachine, String> {
+    run_tape_machine_hooked(rom, frames, tape, tune, keys, None)
+}
+
+/// The observation hook `run_tape_machine_hooked` takes: called per 4T chunk
+/// with the machine and the chunk-end T-state; `None` is the product path.
+pub type TapeHook<'a> = Option<&'a mut (dyn FnMut(&mut SpectrumMachine, u64) + 'a)>;
+
+/// [`run_tape_machine`] with a per-4T-chunk observation hook (the machine and
+/// the chunk-end T-state) — the scoped cause-trace means for the Castaway
+/// loader-death window (wiki/Castaway Loader Death.md); `None` is the product
+/// path.
+pub fn run_tape_machine_hooked(
+    rom: &[u8],
+    frames: u64,
+    tape: &Path,
+    tune: &TapeTuning,
+    keys: Option<&Path>,
+    mut hook: TapeHook<'_>,
+) -> Result<SpectrumMachine, String> {
     let tap = std::fs::read(tape).map_err(|e| format!("{}: cannot read: {e}", tape.display()))?;
     let (first_pair, rest) =
         crate::tape_feed::split_tap(&tap, 2).map_err(|e| format!("{}: {e}", tape.display()))?;
@@ -719,6 +738,9 @@ fn run_tape_machine(
             let t = machine.cpu.cycles();
             let pc = machine.cpu.pc();
             pairs.tick(&mut machine, t, pc);
+            if let Some(h) = hook.as_deref_mut() {
+                h(&mut machine, t);
+            }
         }
     }
     Ok(machine)
