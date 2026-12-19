@@ -106,11 +106,44 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
   and the new build (the non-repeat cases are unchanged), so the ZEXALL
   goldens stay hardware-faithful for what they cover.
 
+## ED A2/AA/B2/BA + A3/AB/B3/BB — the block I/O family, verified + fixed 2026-12-19 ((suite ed b2) item)
+- **verified** (reference suite, `~/.cache/openloop/sst/z80/ed {a2,aa,a3,ab,b2,ba,b3,bb}.json`,
+  8000 cases, 0 violations under the rule): one pass per execution — the port byte
+  (read at the ORIGINAL B:C for the IN family, at B-new:C for the OUT family) goes to
+  /comes from (HL), HL steps, B -= 1, C is NOT written back (the generator's WZ quirk);
+  base flags S/Z/N/C/H/P/X/Y from B-new and tmp2 (IN: tmp2 = data + (C±1)&0xFF, OUT:
+  tmp2 = data + L-new, H = C = tmp2 > 255, P = even-parity((tmp2&7) ^ B-new), X/Y =
+  B-new bits 3/5). A repeat that continues (B != 0) freezes PC on the ED prefix, takes
+  X/Y = bits 11/13 of the prefix, and applies the generator's correction: C=1 and N=1 →
+  PV ^= odd-parity((B-1)&7), H = (B&0x0F)==0; C=1 and N=0 → PV ^= odd-parity((B+1)&7),
+  H = (B&0x0F)==0x0F; C=0 → PV ^= odd-parity(B&7), H stays 0. A repeat that terminates
+  (B == 0) advances PC to prefix+2 with X/Y = 0 and the base flags.
+- The rule is the SingleStepTests generator's own model (its `INI`/`IND`/`OUTI`/`OUTD`
+  plus `post_IN_O_R`, the Ares-derived reference the corpus was generated from) — the
+  H/P goldens that no (regs, mem, port, pc) mining rule could reproduce are exactly
+  that correction; the generator source settled what mining could not.
+- Fix: lib.rs's two block-I/O arms — the full loop replaced by one pass + the
+  correction above (`block_io_repeat_correction`); the base `block_io_flags` formula
+  was already right (it is the generator's base). Consequence for running programs:
+  same multi-fetch equivalence as ED B0 — z80_ed.rs's INIR/INDR/OUTIR/OTDR tests pass
+  unchanged (the harness re-steps the frozen prefix until B = 0).
+- Adapter: extended — it parses the case's `"ports"` array and serves those values
+  from `in_port16` (open-bus 0xFF otherwise). That port feed also closes the ED IN
+  r,(C) family (ed 40/48/50/58/60/68/70/78: 8000/8000 after, previously red).
+- TDD: `i8080-core/tests/sst_ed_b2.rs` replays five corpus cases ("ED B2 0000"
+  continue C=1/N=0, "ED B2 0001" continue C=0, "ED B2 0007" continue C=1/N=1,
+  "ED B2 004B" terminate, "ED B2 002D" C-register wrap FF→00) with the corpus's own
+  values incl. the port address read; red pre-fix (4/5: full loop moved PC), green
+  after. Checks: `--op "ed b2"` → 1000/1000; a2/aa/a3/ab/b3/ba/bb → 7000/7000;
+  ed 40..78 (IN r,(C)) → 8000/8000.
+
 ## Still not settable/reportable — adapter gaps, not proven product bugs
-- **theory** (DIRECTION ruling): the port families (`ED IN` 40/48/…/78: the bus
-  supplies no port data, `ports` not reported) fail for this class of reason; the
-  adapter would need a port-feed. The block family (ED a2/aa/b0-bb) sits behind the
-  z80doc wall ruling — see [[Z80doc Stall]].
+- **closed** (2026-12-19, suite ed b2 item): the block I/O family and the ED IN r,(C)
+  port family were adapter gaps for lack of port data — the adapter now serves the
+  case's `"ports"` array and all sixteen files pass (see the two sections above).
+- **theory** (DIRECTION ruling): any remaining port-reading family would need the
+  same port-feed treatment; none is known red anymore. The block family's old
+  z80doc-wall status is superseded by the verified rule above — see [[Z80doc Stall]].
 - **verified** (2026-12-19 update): the iff1/iff2 half of the interrupt-state gap is
   closed (adapter seeds/reports them, above). `ED 57/5F` (LD A,I / LD A,R) remain
   unverifiable: `i`/`r` are neither settable via RegState nor reported (and their

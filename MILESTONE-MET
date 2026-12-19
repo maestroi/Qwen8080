@@ -1,5 +1,5 @@
-fix: (suite ed b0) — check: `cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "ed b0" -- ./target/release/examples/sst_adapter`
+fix: (suite ed b2) — check: `cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "ed b2" -- ./target/release/examples/sst_adapter`
 Real output (this session):
   sst: not compared (the adapter does not report them): ei i im p q r wz
   sst: 1000/1000 cases pass in 1 files, 0 files fail   (rc 0)
-Family: ed b1/b8/b9 also 1000/1000 each (4000/4000); ./verify.sh → verify: OK.
+Family: ed a2/aa/a3/ab/b3/ba/bb also 7000/7000; the ED IN r,(C) files 40/48/50/58/60/68/70/78 also 8000/8000 (the adapter's new port feed); ./verify.sh → verify: OK.
