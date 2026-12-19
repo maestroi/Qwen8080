@@ -160,6 +160,21 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
   0002" → f=0x7D, "CB 56 0000" → f=0x54; red pre-fix f=0x5D). Checks:
   `--op "cb 56"` → 1000/1000; the other seven BIT (HL) files → 7000/7000.
 
+## SCF/CCF under a DD/FD prefix keep the old X/Y (suite fd 37, 2026-12-19)
+**verified** (generator source + corpus, 1000/1000): the SingleStepTests
+generator's `SCF` clears X/Y to 0 only when `Q != 0 && prefix` is not
+DD/FD; under a DD/FD prefix the clear is skipped and it sets
+`X = (F|A) bit 3`, `Y = (F|A) bit 5` — i.e. X = oldX|A3, Y = oldY|A5 —
+with C=1, N=H=0 and S/Z/PV untouched; A/AF' never swap (0x37 is SCF, not
+EX AF,AF', even prefixed). Mined over `fd 37.json`: 0 violations of that
+rule on all 1000 cases (incl. q=0 cases — the prefixed rule ignores Q).
+Core fix: the DD/FD prefix arm handles 0x37 itself (OR-into rule); the
+plain unprefix `37` file stays red as its own item — the unprefix rule
+depends on the generator's internal Q (clear branch), which the core does
+not track. TDD: `i8080-core/tests/sst_fd_37.rs` ("FD 37 0000" → f=0xA9,
+"FD 37 0003" → f=0x4D; red pre-fix f=0xA1). Checks: `--op "fd 37"` and
+`--op "dd 37"` → 1000/1000 each.
+
 ## Still not settable/reportable — adapter gaps, not proven product bugs
 - **closed** (2026-12-19, suite ed b2 item): the block I/O family and the ED IN r,(C)
   port family were adapter gaps for lack of port data — the adapter now serves the
