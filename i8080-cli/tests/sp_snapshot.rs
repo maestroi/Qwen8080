@@ -150,8 +150,11 @@ fn z80_v2_blocks_and_pages_load() {
     // 32 + 23 = 55 (z80format.htm's v2 field span).
     h.extend_from_slice(&[23, 0]);
     h.extend_from_slice(&[0x00, 0x40, 0]);
-    h.extend_from_slice(&[0u8; 19]);
-    let page8 = ram_with(0x4000); // the whole 16K page, program at its base
+    h.extend_from_slice(&[0u8; 20]); // 32 + 23 = 55: blocks start there
+    let mut page8 = vec![0u8; 16384]; // page 8 = 0x4000-0x7FFF, program at its base
+    // Same program, spun back at 0x4000 (the shared PROG's jp target is
+    // 0xC000 — empty here, and the NOP-walk would reach the ROM).
+    page8[0..7].copy_from_slice(&[0x3E, 0x04, 0xD3, 0xFE, 0xC3, 0x00, 0x40]);
     let comp = z80_compress(&page8);
     let mut f = h;
     f.extend_from_slice(&(comp.len() as u16).to_le_bytes());
