@@ -96,6 +96,68 @@ def make_z80(path):
         f.write(bytes([0x00, 0xED, 0xED, 0x00]))
 
 
+def screen_addr(x, y):
+    """GOAL's interleaved screen layout: 0x4000 | (y&0xC0)<<5 | (y&7)<<8 |
+    (y&0x38)<<2 | x (byte column x 0-31, pixel row y 0-191)."""
+    return 0x4000 | ((y & 0xC0) << 5) | ((y & 0x07) << 8) | ((y & 0x38) << 2) | x
+
+
+# The attribute pattern — hand-written intent, the ground truth checks/attrs.py
+# compares against (never read back from the emulator). Per 8x8 cell (row 0-23,
+# col 0-31): ink = col%8 (every ink colour across a row), paper = (row*3+col)%8
+# (every paper colour, varied per row), bright on even rows (so bright black —
+# ink 0 — appears and stays black), flash on (row+col) even (half the cells
+# flash, so the 16-frame ink/paper swap is pinned by the two screenshots).
+def cell_attr(row, col):
+    ink = col % 8
+    paper = (row * 3 + col) % 8
+    bright = 1 if row % 2 == 0 else 0
+    flash = 1 if (row + col) % 2 == 0 else 0
+    return (flash << 7) | (bright << 6) | (paper << 3) | ink
+
+
+def attr_ram_image():
+    """The 48K RAM for the attr fixture: the looping program at 0xC000, the
+    attribute pattern at 0x5800, and a known checkerboard glyph in every cell
+    (row byte 0xAA on even rows, 0x55 on odd — pixel (dx,dy) of the cell is
+    ink when (dx+dy) is even), so both ink and paper show in every cell."""
+    ram = bytearray(49152)
+    ram[PROG_ADDR - 0x4000:PROG_ADDR - 0x4000 + len(PROG)] = PROG
+    for row in range(24):
+        for col in range(32):
+            ram[0x5800 + 32 * row + col - 0x4000] = cell_attr(row, col)
+            for dy in range(8):
+                ram[screen_addr(col, row * 8 + dy) - 0x4000] = (
+                    0xAA if dy % 2 == 0 else 0x55)
+    return ram
+
+
+def make_attr(path, spec_path):
+    """The .sna (same 27-byte header and RETN restart as hello) carrying the
+    attribute pattern, plus the spec file: one line per cell,
+    `row col ink paper bright flash` — the intent attrs.py checks pixels of
+    the two screenshots against."""
+    h = bytearray(27)
+    h[19] = 0x05  # IFF1 + IFF2
+    h[23] = SP & 0xFF
+    h[24] = SP >> 8
+    h[25] = 1  # IM 1
+    h[26] = 0  # border black
+    ram = bytearray(attr_ram_image())
+    ram[SP - 0x4000] = PROG_ADDR & 0xFF
+    ram[SP - 0x4000 + 1] = PROG_ADDR >> 8
+    with open(path, "wb") as f:
+        f.write(h)
+        f.write(ram)
+    with open(spec_path, "w") as f:
+        f.write("# mksnap attr spec: row col ink paper bright flash\n")
+        for row in range(24):
+            for col in range(32):
+                a = cell_attr(row, col)
+                f.write(f"{row} {col} {a & 7} {(a >> 3) & 7} "
+                        f"{(a >> 6) & 1} {(a >> 7) & 1}\n")
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "hello"
     d = os.path.join(os.path.dirname(__file__), "..", "fixtures", "mksnap")
@@ -104,8 +166,11 @@ def main():
         make_sna(os.path.join(d, "hello.sna"))
         make_z80(os.path.join(d, "hello.z80"))
         print("wrote fixtures/mksnap/hello.sna hello.z80")
+    elif mode == "attr":
+        make_attr(os.path.join(d, "attr.sna"), os.path.join(d, "attr.spec"))
+        print("wrote fixtures/mksnap/attr.sna attr.spec")
     else:
-        sys.exit("mksnap: unknown mode (hello)")
+        sys.exit("mksnap: unknown mode (hello|attr)")
 
 
 if __name__ == "__main__":
