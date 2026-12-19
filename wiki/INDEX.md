@@ -1,4 +1,5 @@
 # Wiki index
 
 - [Castaway Loader Death](Castaway%20Loader%20Death.md) — M4c: the DD/FD fallthrough fixes that landed (0x76 no-op, 0xFF IRQ vector, prefix-ignored sub-ops re-executed as plain Z80 opcodes) and did NOT save the game; the death window (9000, 9050] under the fixed build, the stale/inverted fd 62 handoff claim, and what is ruled out.
+- [[Castaway Sp04 Gate]] — the sp04 gate's references: the loading clause repairs to M4a's screen.py-REF method (8666 ≤ 12288 at 1500 frames), the game reaches gameplay under a press/release/press '1' keys file, and the author's screenshot.png is a processed unreachable promo (black screen diffs 38628 < our gameplay's 41357 — any passing tolerance is vacuous).
 - [Z80doc Stall](Z80doc%20Stall.md) — the post-089 freeze on the z80doc tape run: the 65536-iteration self-corrupting LDIR copy, why the corrupted `.continue` cannot continue for either flag value (verified), the counter/shifter schedule divergence (theory, next step recorded), and what is ruled out.
