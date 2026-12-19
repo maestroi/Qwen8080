@@ -2,7 +2,8 @@
 //! .git/openloop-ref/z80-documented.pdf) describes them: a maskable INT is
 //! accepted only while IFF1 is set (the DI/EI flip-flop — EI deferred one
 //! instruction, DI immediate) in every mode (IM 0: the device's restart
-//! opcode on the bus; IM 1: 0038h; IM 2: (I << 8) | vector); acceptance
+//! opcode on the bus; IM 1: 0038h; IM 2: the word read from the vector table
+//! at (I << 8) | vector); acceptance
 //! clears IFF1 (IFF2 kept — LD A,I reports it) and pushes the return
 //! address; the non-maskable interrupt goes to 0066h regardless of IFF1 and
 //! preempts a pending maskable one; R's lower 7 bits increment with every
@@ -78,7 +79,7 @@ fn im1_maskable_accepted_when_enabled() {
 }
 
 #[test]
-fn im2_uses_i_and_the_device_vector() {
+fn im2_calls_to_the_word_in_the_vector_table() {
     // LXI SP; MVI A,42h; LD I,A; IM 2; EI; NOP
     let code = [
         0x31, 0x00, 0xFF, 0x3E, 0x42, 0xED, 0x47, 0xED, 0x5E, 0xFB, 0x00,
@@ -87,12 +88,14 @@ fn im2_uses_i_and_the_device_vector() {
     assert_eq!(cpu.i(), 0x42, "LD I,A stored");
     assert_eq!(cpu.im(), 2);
     assert_eq!(cpu.pc(), 0x000B);
+    // The table entry at (I << 8) | 0x11 = 0x4211 holds the handler word.
+    ram.load(0x4211, &[0x34, 0x12]);
     cpu.request_irq(0x11);
     assert!(cpu.service_irq(&mut ram), "IM 2 interrupt must be accepted");
     assert_eq!(
         cpu.pc(),
-        0x4211,
-        "IM 2 vectors to (I << 8) | vector (UM0080)"
+        0x1234,
+        "IM 2 calls to the word read from the table at (I << 8) | vector (UM0080)"
     );
     assert_eq!(ram.read(SP_AFTER), 0x0B);
     assert_eq!(ram.read(SP_AFTER + 1), 0x00);

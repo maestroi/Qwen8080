@@ -1,9 +1,42 @@
 # Castaway Loader Death
 
 M4c: the 9500-frame headless Castaway run must hold the game with no
-`© 1982 Sinclair Research Ltd` line. The rung landed green; the item
-check still fails — the game dies for a cause not in the recorded
-handoffs.
+`© 1982 Sinclair Research Ltd` line. **M4c-3 pinned and fixed the cause**
+(the Z80 IM 2 word-fetch, next section): the 9500-frame run now holds the
+game with no `©` line (re-checked at 11000/13000 frames), sp01/sp02 PASS,
+`./verify.sh` OK.
+
+## Cause (RESOLVED — M4c-3: the IM 2 word-fetch)
+
+The root divergence was in `i8080-core` `Cpu::service_irq`: the IM 2 arm
+set `pc = (I << 8) | vector` — the vector-table **address** — instead of
+reading the 16-bit word stored there and calling to it. UM0080 (the Z80
+documented manual, `.git/openloop-ref/z80-documented.pdf`, "Interrupt Mode
+2") is explicit: "A call is made to the address read from memory. What
+address is read from is calculated as follows: (I register) × 256 + (value
+on bus). ... Of course a word (two bytes) are read, making the address
+where the call is made to."
+
+The game's own interrupt design (its `int.h` `setup_int`: `memset`
+`D000h-D101h` with `0D1h`, then `JP _isr` at `D1D1h`) only works with the
+word-fetch: the floating-bus vector `0FFh` makes the ack read the word at
+`D0FFh` = `D1D1h` and call it, landing on the `JP _isr`. Without the
+word-fetch the ack landed on `D0FFh` itself and ran the `0D1h` filler as
+code — the three `POP DE`s (the "sled") that consumed the interrupted PC
+the ack had just pushed, so `_isr`'s `RET` popped a stale stack slot
+(`[5DC2]` = `CCB8h`, an empty record region) instead of the game. That is
+the whole "mechanism" below: `RET`→`CCB8` (zeros) → NOP-walk → `CCD0`
+record's `CALL 0036` → the ROM key-scan loop the machine never left, and
+the `©` screen back at f9015. The "handler chain works exactly as the game
+wrote it" reading was the derailment path, not the design.
+
+Fix: `service_irq`'s IM 2 arm reads the word at `(I << 8) | vector`
+(little-endian) and calls to it. TDD: new `i8080-core/tests/z80_im2_table.rs`
+(red on HEAD — ack set `pc` to `0D0FFh`/`4000h`, the table address — green
+with the fix), plus the re-pinned `z80_int.rs` IM 2 case and the reworked
+`sp_irq_pulse.rs` (which now stores distinct handler words in the `0FFh`
+and `038h` slots to observe the floating-bus vector through the word-fetch).
+Ground truth: UM0080's interrupt chapter, not this program's output.
 
 ## What landed (verified)
 

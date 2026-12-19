@@ -756,7 +756,15 @@ impl Cpu {
             let target = match self.im {
                 0 => u16::from(self.int_vector) & 0x0038,
                 1 => 0x0038,
-                _ => ((self.i as u16) << 8) | u16::from(self.int_vector),
+                // IM 2 (UM0080): the vector indexes a table — the address
+                // (I << 8) | vector holds the 16-bit jump target, and the
+                // CPU CALLs to that word (a word, two bytes, are read).
+                _ => {
+                    let addr = ((self.i as u16) << 8) | u16::from(self.int_vector);
+                    let lo = u16::from(bus.read(addr));
+                    let hi = u16::from(bus.read(addr.wrapping_add(1)));
+                    lo | (hi << 8)
+                }
             };
             self.int_ack(bus, target);
             return true;
