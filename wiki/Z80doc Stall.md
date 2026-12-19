@@ -250,3 +250,67 @@ ec3d8ab1 verified against the stored CRC), not a scratch re-derivation:
   post-rotation-byte difference that is neither documented nor sst-verifiable
   from the fixture. No product change this pass; the 090+/Result gate fails
   honestly at 60000 frames; no MILESTONE-MET. verify OK, sp01/sp02 green.
+
+## M3a-2k session (2026-12-19): the fixture's two machine-dependent layers audited
+
+The item's two named layers (outside the schedule, not covered by the ruled-out
+areas) were audited against the emulator. Layer (a) — the `.incheck` gate — was
+a real defect (core fix landed, TDD); layer (b) — the printchr ei window — is
+harmless. Neither is the 089 wall's cause; the wall stands as recorded above.
+
+- **VERIFIED (layer a — defect, core cause landed): our quiet IN(0xFE) read
+  0xFF, the author's machine reads 0xBF.** The gate (main.asm: `xor a;
+  in a,(0xfe); cp 0xbf` — "just MIC bit is zero"; the mismatch path prints
+  "FAILED / IN FE:xx / Expected:BF") requires IN(0xFE)==0xBF at every gate
+  check, else the 9 IN-family tests (tests.asm `db incheck`: IN A,(N), IN R,(C),
+  IN (C), INI/IND/INIR/INDR and the two ->NOP' variants — ALL after 089) are
+  skipped-as-FAILED and `Result: all tests passed.` becomes unreachable
+  (changes.txt 1.1: "Avoid and report any IN related tests if the IN(0xFE)
+  value doesn't match the expected one"). Our `SpectrumBus` defaulted EAR quiet
+  to bit 6 = 1 (IN 0xFE = 0xFF — the "no tape: 1" reading of the 48K
+  reference); the fixture's own source pins the author's quiet value at 0xBF
+  (his suite passed the gate on his real 48K — readme's real-machine claim +
+  the gate's design; the 48K reference's Port 0xfe section says bit 6's value
+  is machine/OUT-dependent — real machines show 191/255 alternating with the
+  last OUT's bits 3/4, ULA pin 28 shared with the MIC/EAR output — and GOAL
+  excludes the speaker circuitry). **Landed (TDD):** core — quiet EAR default
+  bit 6 = 0 (tests/sp_in_fe.rs red on HEAD: 255 vs 191, green after;
+  spectrum_bus.rs `keyboard_in_half_rows` golden re-recorded 0xFF->0xBF idle —
+  the old golden came from this program's own old wrong reading, reference
+  comparison in NOTES).
+- **VERIFIED (dead end — the CLI post-tape quiet regresses the load): the
+  stale tail level after the last segment is a second, unfixed gap.** The
+  tape feed holds the waveform's last level after it retires; under the real
+  specs (leader_edges2=1532 even) z80doc's tail is HIGH, so even with the core
+  fix a gate reached AFTER the suite-body load would read 0xFF. A CLI fix
+  (quiet EAR LOW when PairFeed's LAST segment retires — `clear_ear_feed` +
+  `set_ear(false)` in `tick`) was REJECTED by the reviewer: the 60000-frame
+  run ended on "R Tape loading error, 10:2" (the fixture never loads) where
+  base 227183c shows the suite screen. THEORY (not re-derived): the ROM's
+  loader still decodes trailing bits after the feed's nominal `end_time`, so
+  quiet-LOW at retire changes the level the decoder sees at the tail and the
+  last block's checksum fails; the stale HIGH lets the decode run out as at
+  base. Not landed; the gap stands recorded (a blanket post-end quiet also
+  breaks sp_cast_feed — the inter-segment LD_START anchor needs a HIGH prior
+  level for pulse 0's falling edge, measured in the prior session).
+- **VERIFIED (layer b — harmless, not the 089 cause): the printchr ei window.**
+  main.asm:8 `di` is the suite's first instruction -> the IM1 handler never
+  runs during tests (our emulator matches: `service_irq` requires `int_on`);
+  print.asm's `printchr` (`push iy; ld iy,0x5c3a; ...; ei; rst 0x10; di; ...`)
+  is the only place the handler can run; our EI semantics match (the enable
+  lands after the NEXT instruction); the handler executes the real ROM at
+  0x0038 (the same bytes as the author's machine) and is net-zero on
+  registers/stack/test memory (ROM disassembly, M3a-2j section above). Its
+  only writes: the frame counter 0x5C78 — never read by the suite (grep: no
+  `5c78`/`5c7a` anywhere in the fixture's src) — and (iy+64)=0x5C7A on a
+  65536-frame wrap (the suite runs < 65536 frames — no wrap); the stack is
+  balanced; the registers are preserved. The wiki's earlier blanket "the
+  handler never runs" needed the printchr caveat, but in effect it holds for
+  the schedule.
+- **The 089 wall is unchanged:** the audited layers are not its cause — the
+  gate sits after 089 (the run never reaches it; on our 60000-frame run the
+  screen is the garbled pass-5 state, i.e. the suite loaded and livelocked,
+  matching base — the core-only change does not regress the load) and the
+  print path is net-zero; the Z=1 livelock stands as recorded above (ruled
+  exhausted per DIRECTION — the hunt's space is not re-entered). The
+  60000-frame 090+/Result gate fails honestly; no MILESTONE-MET.
