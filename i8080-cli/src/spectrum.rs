@@ -206,9 +206,12 @@ pub fn block_grid(bus: &SpectrumBus, frame: u64) -> Vec<BlockCell> {
             // bitmap's (bit 1 = ink), the top half rows 0-3, the bottom 4-7,
             // the left half columns 0-1, the right 2-3.
             let mut mask = 0u8;
+            // screen_addr takes the BYTE column (0-31): the cell's pixel
+            // column x0 sits in byte column x0/8, its first pixel at bit
+            // 7-(x0%8) (x0%8 is 0 or 4 — a cell never straddles two bytes).
             let base = u32::from(x0 & 7);
             for dy in 0..8u16 {
-                let g = bus.peek(screen_addr(x0, y0 + dy));
+                let g = bus.peek(screen_addr(x0 >> 3, y0 + dy));
                 for dx in 0..4u16 {
                     if (g >> (7 - base - u32::from(dx))) & 1 == 0 {
                         continue;
