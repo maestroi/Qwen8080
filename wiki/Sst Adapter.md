@@ -196,11 +196,22 @@ Y = oldY|A5 (mined over `dd 3f.json`: 0 violations of X=oldX|A3 and
 Y=oldY|A5 on all 1000 cases incl. q=0), C = ~old C, H = old C, N = 0,
 S/Z/PV untouched, A/AF' never swap, PC +2, r +2. Core fix: the DD/FD
 prefix arm handles 0x3F itself (same OR-into rule as 0x37); the plain
-unprefix `3f` file stays red as its own item (Y differs — the same
-Q-dependency plain `37` had; the `set_q` seed from the suite 37 item is
-the mechanism its fix would use). TDD: `i8080-core/tests/sst_dd_3f.rs`
+unprefix `3f` file stayed red as its own item until the suite 3f item
+below closed it. TDD: `i8080-core/tests/sst_dd_3f.rs`
 ("DD 3F 0001" → f=0x58, "DD 3F 000D" → f=0x2D; red pre-fix f=0x50).
 Check: `--op "dd 3f"` → 1000/1000.
+
+**verified** (corpus, 1000/1000, suite 3f item, 2026-12-19): the
+UNPREFIXED `3f` rule is the same Q-branch as plain `37` — Q != 0 →
+X/Y = A's bits 3/5; Q == 0 → X = oldX|A3, Y = oldY|A5; C = ~old C,
+H = old C, N = 0, S/Z/PV untouched, A/AF' never swap. Mined over
+`3f.json`: 0 violations on all 1000 cases (528 q=0). Core fix: the
+plain 0x3F arm branches on `q` (mirror of the 0x37 arm; the adapter's
+`set_q` seed was already in place). TDD: `i8080-core/tests/sst_3f.rs`
+("3F 0001" q=0 a=0x9E f=0xFC → f=0xED Y kept; "3F 0000" q=244 →
+f=0xC5 clear branch; red pre-fix f=0xCD). Check: `--op "3f"` →
+1000/1000; `37`/`dd 3f`/`dd 37`/`fd 37`/`fb` regress → 1000/1000.
+
 
 ## Still not settable/reportable — adapter gaps, not proven product bugs
 - **closed** (2026-12-19, suite ed b2 item): the block I/O family and the ED IN r,(C)
