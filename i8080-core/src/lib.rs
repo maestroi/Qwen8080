@@ -851,9 +851,13 @@ impl Cpu {
         false
     }
 
-    /// The R register's lower 7 bits increment with every opcode fetch
-    /// (UM0080); bit 7 is untouched. One increment per instruction here —
-    /// the fetch of an instruction's opcode bytes, not of its operands.
+    /// The R register's lower 7 bits increment with every M1 FETCH
+    /// (UM0080); bit 7 is untouched. `step` bumps it for the first
+    /// (leading-byte) fetch; each prefix arm bumps it again for its
+    /// sub-opcode fetch — and each repeated DD/FD prefix — so ED 5F
+    /// (LD A,R) is a 2-fetch instruction and loads (R+2)&0x7F, the
+    /// SingleStepTests corpus rule (a=(r+2)&0x7F, 1000/1000) and the
+    /// real machine's per-M1 refresh. Operand bytes are not M1 fetches.
     fn fetch_r(&mut self) {
         self.r = (self.r & 0x80) | ((self.r.wrapping_add(1)) & 0x7F);
     }
@@ -938,6 +942,7 @@ impl Cpu {
                 // a no-op (8 T-states); it never reaches the 8080 decode.
                 // T-cycles are placeholders until M6.
                 let sub = bus.read(self.pc);
+                self.fetch_r(); // the sub-opcode's own M1 fetch refreshes R
                 match sub {
                     // ---- 16-bit arithmetic ----
                     0x09 | 0x19 | 0x29 | 0x39 => {
@@ -1338,6 +1343,7 @@ impl Cpu {
                 // never C, and S only on bit 7. T-cycles from the common
                 // table (placeholders until M6).
                 let sub = bus.read(self.pc);
+                self.fetch_r(); // the sub-opcode's own M1 fetch refreshes R
                 self.pc = self.pc.wrapping_add(1);
                 let r = sub & 7;
                 let v = self.get_r(bus, r);
@@ -1366,9 +1372,11 @@ impl Cpu {
                 // with it; sst pins the family). T-cycles are placeholders.
                 let iy = op == 0xFD;
                 let mut sub = bus.read(self.pc);
+                self.fetch_r(); // the sub-opcode's own M1 fetch refreshes R
                 while sub == 0xDD || sub == 0xFD {
                     self.pc = self.pc.wrapping_add(1);
                     sub = bus.read(self.pc);
+                    self.fetch_r(); // each repeated prefix is its own fetch
                 }
                 let base = if iy { self.iy } else { self.ix };
                 match sub {
@@ -1650,6 +1658,7 @@ impl Cpu {
                         self.pc = self.pc.wrapping_add(1);
                         let d = self.disp(bus);
                         let sub2 = bus.read(self.pc);
+                        self.fetch_r(); // the op byte's own M1 fetch (DD CB = 3)
                         self.pc = self.pc.wrapping_add(1);
                         let addr = base.wrapping_add(d as i16 as u16);
                         let v = bus.read(addr);

@@ -148,9 +148,13 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
   closed (adapter seeds/reports them, above), and the `i` half is closed too
   (suite ed 57 item): the adapter seeds the case's `i`/`r` (`set_i`/`set_r_reg`)
   and reports `i` back — ED 57 (LD A,I) passes 1000/1000, and ED 47/4F (LD I,A /
-  LD R,A) pass 1000/1000 with it. `ED 5F` (LD A,R) stays red on the generator's
-  R-counter model — **verified** over the corpus (1000/1000): the generator's R
-  is a 7-bit counter incremented per fetch, and LD A,R loads it post-increment
-  (golden a = (seeded r + 2) & 0x7F for the 2-fetch ED 5F; ED 57's goldens carry
-  the same final r) — an R-counter-model item, not this one. RETN/RETI (ED 45/4D): the core implements them and
+  LD R,A) pass 1000/1000 with it. `ED 5F` (LD A,R) — **closed** (suite ed 5f
+  item): the gap was the core's R model, not the adapter. **verified** over the
+  corpus (1000/1000): the generator's R is a 7-bit counter incremented per
+  fetch, and LD A,R loads it post-increment (golden a = (seeded r + 2) & 0x7F
+  for the 2-fetch ED 5F; ED 57's goldens carry the same final r). The core now
+  increments R once per M1 fetch — `step` for the leading byte, each prefix
+  arm for its sub-opcode fetch (and each repeated DD/FD prefix; DD CB = 3) —
+  so ED 5F loads (r+2)&0x7F and `openloop sst --op "ed 5f"` is 1000/1000.
+  RETN/RETI (ED 45/4D): the core implements them and
   iff is now seeded, but their red counts were not re-run this increment — unverified.

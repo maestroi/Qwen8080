@@ -194,19 +194,20 @@ fn i_roundtrip_and_iff2_reporting() {
 #[test]
 fn r_increments_per_fetch_with_bit7_kept() {
     // LXI SP; MVI A,80h; LD R,A; 3 NOPs; LD A,R — after the store, the 3
-    // NOP fetches and the ED 5F fetch itself each bump R once (UM0080:
-    // incremented on opcode fetches); bit 7 is untouched.
+    // NOP fetches and the ED 5F's TWO fetches (prefix + opcode) each bump
+    // R once (UM0080: incremented on M1 fetches); bit 7 is untouched.
     let code = [
         0x31, 0x00, 0xFF, 0x3E, 0x80, 0xED, 0x4F, 0x00, 0x00, 0x00, 0xED, 0x5F,
     ];
     let (cpu, _) = run(&code, 5);
     assert_eq!(cpu.r(), 0x82, "0x80 + the two NOP fetches so far");
     let (cpu, _) = run(&code, 7);
-    assert_eq!(cpu.a(), 0x84, "0x80 + 4 fetches (3 NOPs + the load's own)");
-    // Wrap: 0FFh stores lower-7 = 7Fh; one NOP and the load wrap to 81h.
+    assert_eq!(cpu.a(), 0x85, "0x80 + 5 fetches (3 NOPs + the load's two)");
+    // Wrap: 0FFh stores lower-7 = 7Fh; one NOP and the load's two fetches
+    // wrap to 82h.
     let code = [0x31, 0x00, 0xFF, 0x3E, 0xFF, 0xED, 0x4F, 0x00, 0xED, 0x5F];
     let (cpu, _) = run(&code, 4);
     assert_eq!(cpu.r(), 0x80, "lower 7 bits wrapped, bit 7 kept");
     let (cpu, _) = run(&code, 5);
-    assert_eq!(cpu.a(), 0x81);
+    assert_eq!(cpu.a(), 0x82);
 }
