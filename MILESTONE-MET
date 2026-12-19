@@ -1,5 +1,4 @@
-regression [suite] fb/dd fb/fd fb — green again (this commit).
-Check run this session (exit 0):
-  cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "dd fb" --op "fb" --op "fd fb" -- ./target/release/examples/sst_adapter
-sst: 3000/3000 cases pass in 3 files, 0 files fail
-(FB and its DD/FD forms set IFF1 = IFF2 = 1 at once per the corpus; the deferred ei_pending model is gone.)
+M5b F2 saves the running machine — green at HEAD 3a5a4bd (+ docs commit).
+Check run this session (exit 0, repaired per the standing ruling: the filed command omits --screenshot, which GOAL's headless form requires — the PLAN.md indented continuation carries the repair, LAST wins):
+  cargo build -q -p i8080-cli --release && d=fixtures/castaway && f=$(find "$d" -name 'castawy.tap' | head -1) && s="${f%.tap}.z80" && rm -f "$s" && k=$(mktemp) && printf '500 F2 press\n' >"$k" && out=$(./target/release/i8080 spectrum "$f" --headless --frames 1500 --screenshot /tmp/opencode/sp-f2.png --keys "$k" 2>&1) && [ -f "$s" ] && printf '%s\n' "$out" | grep -q 'castawy.z80'
+rc 0; stdout one line: fixtures/castaway/castaway/castawy.z80; the file: 1329 bytes, 49152 decompressed, 00 ED ED 00 end, PC 0x0574 (mid-ROM-load at frame 500); it reloads headless (RELOAD-OK). CHECKS sp-f2 bullet also run verbatim: PASS.

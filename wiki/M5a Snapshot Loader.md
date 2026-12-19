@@ -39,6 +39,12 @@ starts the machine where it was saved, headless and terminal.
 
 ## Product (our build: verified by checks/mksnap + sp_snapshot)
 
+- Fix (M5b, 2026-12-19): `load_z80` read B,C from bytes 17-18 — the DE' slot —
+  while the spec's BC is bytes 2-3 (C first); fixed (`b: h[3], c: h[2]`) with
+  IM masked to byte 29's bits 0-1, pinned by `i8080-cli/tests/sp_z80_bc.rs`
+  (crafted file with BC distinct from DE'). The earlier "offsets match
+  bit-for-bit" QA claim was wrong on that one slot.
+
 - `i8080-cli/src/spectrum.rs`: `load_snapshot` (extension dispatch),
   `load_sna`/`load_z80`, `z80_decompress` (v1 marker / v2-v3 page limit),
   `run_headless_snapshot`, `is_snapshot_path`; `run_tty_inner` takes the same
@@ -52,4 +58,4 @@ starts the machine where it was saved, headless and terminal.
   `ld a,4; out (0xFE),a; jp self` at 0xC000; the border pixel (checks/px.py)
   reading `0 215 0` proves it ran. M6a will add the `attr` mode.
 
-Related: [[Terminal Tape Feed]], [[Castaway Sp04 Gate]].
+Related: [[Terminal Tape Feed]], [[Castaway Sp04 Gate]], [[M5b F2 Snapshot Save]].
