@@ -176,3 +176,49 @@ ec3d8ab1 verified against the stored CRC), not a scratch re-derivation:
   the hardware's per-pass data to drive a CRC-anchored final-state solve.
   Residual recorded per the item's own fallback; no MILESTONE-MET (the 090+
   gate fails honestly at 60000 frames). verify OK, sp01/sp02 PASS at HEAD.
+
+## M3a-2j session (2026-12-19): the count audit, the BC=4/5 escape, and the rotation divergence
+
+- **VERIFIED — the count is NOT the cause; the faithfulness gap is restored.** The
+  item's named unaudited layer (the fixture's ACTUAL runner) was decoded from the
+  tap: `.opcode`=0x832F, `.continue`=0x8333 (`ed 73 0e 88` + `31 0c 88`), `.jump`
+  stub 0x8810=`03 c3 33 83`, data 0x8800-0x880F. A faithful run cannot complete
+  089 under EITHER count: BC=0@65536 does a full rotation at pass 5 (`.continue`
+  ← `c0 03 c3 33 83`, Z=1 → RET-NZ/INC-BC/JP livelock); 0-iteration dies at pass
+  544 (BC=9, same shape). The stored ef3c3c61 is unreachable by the 1.2a binary
+  on our machine; the count is a faithfulness gap, restored to the documented
+  65536 (06b4788, TDD: tests/z80_blockmove_bc0.rs red on HEAD; the sweep
+  overwrites the observation code and a 0000h sled would trip run_cpm's 0005h
+  BDOS trap, so the tests step manually past the repeat). 087/088 pass under
+  65536 because DE=HL makes their sweep a no-op.
+- **VERIFIED — the BC=4/5 escape (tools/trace512.py).** The BC=4/5 passes write
+  only 0x8333-0x8334 (`c0 03` from data.sp-hi + .jump[0]); RET-NZ falls (Z=1,
+  F_in=0xff everywhere) → INC BC → `0e 88` = LD C,0x88 (original bytes 2-3 of
+  `ed 73 0e 88`) → BC=0x0088 → `31 0c 88` = LD SP,0x880C → the rest of
+  `.continue` runs → capture → pass survives. This reproduces the real
+  machine's BC=0x0088 captures in real089.txt and must appear in its fold too.
+  Pure-schedule BC distribution: {0×240, 1×240, 2..17×16, 32..32769×16}; first
+  BC≥4 at idx 512 (escapable), first BC≥6/≥8 at idx 544 (BC=9, fatal), 416
+  fatal passes; DE/HL/SP constant 0x8330/0x880c/0xc000 across all 960.
+- **THEORY (the next rung's cause) — the pass-5 rotation rewrites the schedule.**
+  The BC=0@65536 pass rotates the WHOLE memory, including the data region
+  (0x8800-0x8813) the counter/shifter schedule reads: on hardware the schedule
+  from pass 5 on is NOT pure960, so the fatal BC≥8 passes may never recur —
+  that is how the real machine completes 960 and prints ef3c3c61. Our emulator
+  livelocks because the post-rotation `.continue` (`c0 03 c3 33 83`, Z=1)
+  livelocks BEFORE any later pass can run. The hardware escape must therefore
+  avoid that livelock: candidates are the fork's F/Z (the recorded F_in=0xff is
+  a model/emulator fact — hardware's pass-5 F is unobserved) and the fork's
+  [SP]/data[15] (the escape analysis's SP=0xC000, [0xC000]=0 were verified only
+  on our machine). The BC=4/5 escape's `LD SP,0x880C` + push-group overwrite of
+  the data region (the recorded data[0..1] suspect) is the mechanism by which
+  hardware's post-escape data could differ from the model's.
+- **RULED OUT (this session).** The "last iteration (65535)" source-byte
+  discriminator: a full rotation overwrites sources before they are read
+  (safe windows: LDIR i < 65536-0x4DC, LDDR i < 0x4DC) — the discriminators
+  used are iter-0 + mid-sweep + register-wrap (wrap pins count ≡ 0 mod 65536,
+  iter-0 byte pins k=1). run_cpm-based observation of a sweep (0005h sled trips
+  the BDOS trap, which rewrites DE). The count-as-cause hypothesis (re-verified
+  above: neither count completes 089). The 60000-frame screen with the restored
+  count is garbled from ~pass 5 (the rotation sweeps the screen buffer too) —
+  the 090+/Result gate fails honestly; no MILESTONE-MET.
