@@ -1,5 +1,5 @@
-openloop sst --set z80 --op "ed 7d" -- ./target/release/examples/sst_adapter
-pre-fix: FAIL ed 7d case "ED 7D 0000" (0 cases passed before it): pc want 0xc062 got 0xaa08, sp want 0xe2e4 got 0xe2e2, iff1 want 1 got 0
-post-fix: sst: 1000/1000 cases pass in 1 files, 0 files fail
-cargo test -q -p i8080-core --test sst_ed_7d: 2 passed; 0 failed
-./verify.sh: verify: OK
+fix: (suite ed b0) — check: `cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "ed b0" -- ./target/release/examples/sst_adapter`
+Real output (this session):
+  sst: not compared (the adapter does not report them): ei i im p q r wz
+  sst: 1000/1000 cases pass in 1 files, 0 files fail   (rc 0)
+Family: ed b1/b8/b9 also 1000/1000 each (4000/4000); ./verify.sh → verify: OK.

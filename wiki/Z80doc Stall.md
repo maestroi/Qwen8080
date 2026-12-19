@@ -1,5 +1,24 @@
 # Z80doc stall — the post-089 freeze on the z80doc tape run
 
+## Suite override — the repeat family is one pass per execution (2026-12-19, (suite ed b0) item)
+
+- **verified** (reference suite, `~/.cache/openloop/sst/z80/ed b0.json` +
+  ed b1/b8/b9: 4000 cases, 0 violations under the rule below; see [[Sst
+  Adapter]]): LDIR/LDDR/CPIR/CPDR execute ONE pass per execution; while the
+  repeat continues (BC != 0 after the decrement for moves; no match for
+  compares) PC stays on the ED prefix and X/Y = bits 11/13 of the PC; a
+  match terminates a compare repeat (PC+2, X/Y = 0). The claim below —
+  "BC=0 LDIR runs 65536 iterations inside one instruction" — is SUPERSEDED:
+  a running program re-fetches the frozen prefix, so a sweep completes across
+  fetches (multi-fetch equivalence: the same final registers/RAM as hardware,
+  X/Y aside), EXCEPT that a BC=0 sweep overwrites the instruction's own code
+  bytes around pass ~0xE000 and self-destructs mid-run — the hardware
+  completes it inside one instruction. The wall's 089 self-destruct shape
+  stands; the "faithful baseline = 65536 in one instruction" claim no longer
+  describes this build. tests/z80_blockmove{,_bc0}.rs re-pinned to single-pass
+  semantics; the m10 groups dropped their repeat inc-bit (ZEXALL repeat X/Y
+  superseded by the suite).
+
 ## M3a-2j — the IRQ/ROM-handler hypothesis is RULED OUT (2026-12-18)
 
 - **verified** (ROM disassembly, roms/48.rom): the IM1 handler at 0x0038 is
@@ -78,7 +97,9 @@ regression [ci] line. This article records what is established about it.
 - Test 089 `.ldir_nop` (tests.asm): vec1 = `ed b0` (LDIR), `bc=0x0000`,
   `de=self+1` (=0x8330, test.opcode+1), `hl=mem` (=0x880c, data.mem).
   LDIR with BC=0 runs 65536 iterations: dest[X] = src[X+0x4DC] — the whole
-  memory shifts by 0x4DC bytes. Verified byte-consistent against probe dumps
+  memory shifts by 0x4DC bytes. (**superseded by the suite override above**:
+  one pass per fetch; the sweep self-destructs when it overwrites the
+  instruction's own code around pass ~0xE000.) Verified byte-consistent against probe dumps
   (e.g. post-copy 0x8333 ← pre-copy 0x880F = `c0`, the .sp high byte;
   0x8334-0x8337 ← the `.jump` stub `03 c3 33 83` = `inc bc; jp test.continue`).
 - The test self-corrupts: `.continue` (0x8333) is overwritten by `.sp`-high +
@@ -189,7 +210,11 @@ ec3d8ab1 verified against the stored CRC), not a scratch re-derivation:
   on our machine; the count is a faithfulness gap, restored to the documented
   65536 (06b4788, TDD: tests/z80_blockmove_bc0.rs red on HEAD; the sweep
   overwrites the observation code and a 0000h sled would trip run_cpm's 0005h
-  BDOS trap, so the tests step manually past the repeat). 087/088 pass under
+  BDOS trap, so the tests step manually past the repeat) — **superseded by
+  the suite override at the top of this article**: the repeats are one pass
+  per execution ((suite ed b0) item) and the BC=0 sweep self-destructs when
+  it overwrites its own code; z80_blockmove_bc0.rs re-pinned to single-pass
+  semantics. 087/088 pass under
   65536 because DE=HL makes their sweep a no-op.
 - **VERIFIED — the BC=4/5 escape (tools/trace512.py).** The BC=4/5 passes write
   only 0x8333-0x8334 (`c0 03` from data.sp-hi + .jump[0]); RET-NZ falls (Z=1,
