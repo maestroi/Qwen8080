@@ -282,6 +282,18 @@ impl Cpu {
         self.int_on = on;
         self.ei_pending = false;
     }
+    /// The inverse of [`Cpu::set_shadow`]: the shadow set as A<<8|F etc.,
+    /// F in the `psw()` encoding (the SingleStepTests adapter reports it as
+    /// `af_`/`bc_`/`de_`/`hl_`).
+    pub fn shadow_regs(&self) -> (u16, u16, u16, u16) {
+        let w = |h: u8, l: u8| ((h as u16) << 8) | l as u16;
+        (
+            w(self.a2, self.f2),
+            w(self.b2, self.c2),
+            w(self.d2, self.e2),
+            w(self.h2, self.l2),
+        )
+    }
     pub fn set_shadow(&mut self, af: u16, bc: u16, de: u16, hl: u16) {
         self.a2 = (af >> 8) as u8;
         self.f2 = af as u8;

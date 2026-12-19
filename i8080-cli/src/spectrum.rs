@@ -591,7 +591,8 @@ fn load_sna(rom: &[u8], path: &Path, d: &[u8]) -> Result<SpectrumMachine, String
         ix: le16(h, 17),
         iy: le16(h, 15),
     });
-    m.cpu.set_shadow(le16(h, 7), le16(h, 5), le16(h, 3), le16(h, 1));
+    m.cpu
+        .set_shadow(le16(h, 7), le16(h, 5), le16(h, 3), le16(h, 1));
     m.cpu.set_i(h[0]);
     m.cpu.set_r_reg(h[20]);
     m.cpu.set_im(h[25]);
@@ -640,7 +641,13 @@ fn load_z80(rom: &[u8], path: &Path, d: &[u8]) -> Result<SpectrumMachine, String
         // Version 1: the 48K follows the header — compressed (flags bit 5,
         // ended by 00 ED ED 00) or plain.
         if flags & 0x20 != 0 {
-            z80_decompress(&d[30..], &mut m.bus, 0x4000, 49152, Some(&[0x00, 0xED, 0xED, 0x00]))?;
+            z80_decompress(
+                &d[30..],
+                &mut m.bus,
+                0x4000,
+                49152,
+                Some(&[0x00, 0xED, 0xED, 0x00]),
+            )?;
         } else {
             if d.len() < 30 + 49152 {
                 return Err(truncated(path, d.len(), 30 + 49152));
@@ -1226,8 +1233,8 @@ fn run_tty_inner(rom: &[u8], tape: Option<&Path>, out: &mut std::io::Stdout) -> 
             let tune = TapeTuning::default();
             let tap =
                 std::fs::read(tape).map_err(|e| format!("{}: cannot read: {e}", tape.display()))?;
-            let (first_pair, rest) =
-                crate::tape_feed::split_tap(&tap, 2).map_err(|e| format!("{}: {e}", tape.display()))?;
+            let (first_pair, rest) = crate::tape_feed::split_tap(&tap, 2)
+                .map_err(|e| format!("{}: {e}", tape.display()))?;
             let specs = tape_specs(&tune);
             pairs = Some(PairFeed::new(&rest, specs, tune.block_hold)?);
             let start1 = tune.feed_start_frame * SP_FRAME_TSTATES;
