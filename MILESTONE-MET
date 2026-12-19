@@ -1,4 +1,5 @@
-M5a — snapshots start where they were saved (code commit c955591; docs follow).
+suite ed 55 — the reference suite's ED 55 cases pass (commit 66f0d78).
 Check run this session (exit 0):
-  cargo build -q -p i8080-cli --release && python3 checks/mksnap.py && ./target/release/i8080 spectrum fixtures/mksnap/hello.sna --headless --frames 100 --screenshot /tmp/opencode/sp-sna.png && python3 checks/px.py /tmp/opencode/sp-sna.png 1 1 | grep -qx '0 215 0' && ./target/release/i8080 spectrum fixtures/mksnap/hello.z80 --headless --frames 100 --screenshot /tmp/opencode/sp-z80.png && python3 checks/px.py /tmp/opencode/sp-z80.png 1 1 | grep -qx '0 215 0'
-Both border pixels read `0 215 0` (green) — the saved programs ran.
+  cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "ed 55" -- ./target/release/examples/sst_adapter
+sst: 1000/1000 cases pass in 1 files, 0 files fail
+(iff1/iff2 now seeded+compared and pass; ED 55 = pop PC from (SP), SP += 2, IFF1 ← IFF2.)

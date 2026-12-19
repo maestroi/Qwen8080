@@ -16,9 +16,30 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
   green; expected values from the suite's case "08 0000"). After: `--op 08` → 1000/1000,
   `--op d9` (EXX) → 1000/1000 (our build, against the reference suite).
 
+## ED 55 — verified, fixed 2026-12-19 (suite ed 55 item)
+- **verified** (reference suite, `~/.cache/openloop/sst/z80/ed 55.json`): ED 55 is a
+  RETN-family return — pop PC from (SP) little-endian, SP += 2, IFF1 ← IFF2, every
+  other register/flag/memory byte untouched. All 1000 cases agree (0 violations under
+  that rule; 514 cases have iff1 ≠ iff2, pinning the copy direction both ways). The
+  old build fell it to the ED catch-all no-op (pc += 1, first case "ED 55 0000":
+  pc 0xCE49 vs the golden's 0x3C41). Fix: 0x55 joins the 0x45|0x4D RETN/RETI arm.
+- Adapter extended: seeds iff1/iff2 from the case keys (`set_int_on`/`set_iff2`) and
+  reports them (`int_enabled()`/`iff2()`) — they leave the not-compared list, so the
+  suite verifies the IFF half of ED 55 too.
+- TDD: `i8080-core/tests/sst_ed_55.rs` replays corpus cases "ED 55 0000" (iff1 1→0)
+  and "ED 55 0006" (iff1 0→1); red on the old build, green after. Check
+  `--op "ed 55"` → 1000/1000, 0 files fail.
+- The ≡5-mod-8 siblings 5D/65/6D/75/7D obey the same rule (verified: 0 violations
+  each over their 1000 cases) but are NOT fixed here — the item scoped ED 55; they
+  await their own items.
+
 ## Still not settable/reportable — adapter gaps, not proven product bugs
-- **theory** (DIRECTION ruling, unchanged): the port families (`ED IN` 40/48/…/78: the bus
-  supplies no port data, `ports` not reported) and the interrupt-state families (RETN/RETI,
-  `ED 57/5f`: `im/iff1/iff2/ei` neither settable via RegState nor reported) fail for the same
-  class of reason; the adapter would need a port-feed and interrupt-state keys. The block
-  family (ED a2/aa/b0-bb) sits behind the z80doc wall ruling — see [[Z80doc Stall]].
+- **theory** (DIRECTION ruling): the port families (`ED IN` 40/48/…/78: the bus
+  supplies no port data, `ports` not reported) fail for this class of reason; the
+  adapter would need a port-feed. The block family (ED a2/aa/b0-bb) sits behind the
+  z80doc wall ruling — see [[Z80doc Stall]].
+- **verified** (2026-12-19 update): the iff1/iff2 half of the interrupt-state gap is
+  closed (adapter seeds/reports them, above). `ED 57/5F` (LD A,I / LD A,R) remain
+  unverifiable: `i`/`r` are neither settable via RegState nor reported (and their
+  P/V = IFF2, `p` not reported). RETN/RETI (ED 45/4D): the core implements them and
+  iff is now seeded, but their red counts were not re-run this increment — unverified.
