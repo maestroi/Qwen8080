@@ -1,3 +1,5 @@
-fix: (suite ed 75) — command: cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "ed 75" -- ./target/release/examples/sst_adapter
-output: sst: 1000/1000 cases pass in 1 files, 0 files fail (exit 0)
-Pre-fix: FAIL ed 75 case "ED 75 0000" — pc want 0x8024 got 0x10b8, sp want 0x51b got 0x519, iff1 want 0x1 got 0x0 (ED catch-all no-op). Fix: 0x75 added to the 0x45|0x4D|0x55|0x5D|0x65|0x6D arm in i8080-core/src/lib.rs. TDD i8080-core/tests/sst_ed_75.rs red pre-fix, green after; ./verify.sh -> verify: OK. Commit 15d48a9.
+openloop sst --set z80 --op "ed 7d" -- ./target/release/examples/sst_adapter
+pre-fix: FAIL ed 7d case "ED 7D 0000" (0 cases passed before it): pc want 0xc062 got 0xaa08, sp want 0xe2e4 got 0xe2e2, iff1 want 1 got 0
+post-fix: sst: 1000/1000 cases pass in 1 files, 0 files fail
+cargo test -q -p i8080-core --test sst_ed_7d: 2 passed; 0 failed
+./verify.sh: verify: OK
