@@ -1029,12 +1029,12 @@ impl Cpu {
                         self.n = true;
                         Some(8)
                     }
-                    0x45 | 0x4D | 0x55 => {
-                        // RETN/RETI (and ED 55, the reference suite's
-                        // hardware-corpus return — sst ed 55's 1000 cases
-                        // all pop PC, SP += 2 and copy IFF2 to IFF1 with no
-                        // other effect): pop PC, IFF1 <- IFF2 (no flag
-                        // effect).
+                    0x45 | 0x4D | 0x55 | 0x5D => {
+                        // RETN/RETI (and ED 55/ED 5D, the reference suite's
+                        // hardware-corpus returns — sst ed 55 and ed 5d's
+                        // 1000 cases each all pop PC, SP += 2 and copy IFF2
+                        // to IFF1 with no other effect): pop PC,
+                        // IFF1 <- IFF2 (no flag effect).
                         self.pc = self.pc.wrapping_add(1);
                         let lo = bus.read(self.sp);
                         let hi = bus.read(self.sp.wrapping_add(1));
