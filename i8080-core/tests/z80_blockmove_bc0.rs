@@ -1,26 +1,31 @@
-//! M3a-2j + (suite ed b0) — the BC=0 repeat rule.
+//! M3a-2j — restore the documented BC=0 repeat count (65536 iterations).
 //!
-//! History: the documented Z80 behaviour for LDIR/LDDR with BC=0 is 65536
-//! iterations (the repeat runs until BC wraps to 0, sweeping the whole
-//! 64K). M3a-2i (e0207b4) changed the count to 0 for the z80doc 089
-//! freeze; M3a-2j restored 65536 after auditing the fixture's runner and
-//! proving the count was NOT 089's cause (089's schedule self-destructs
-//! at its first BC>=8 pass on any faithful machine — wiki/Z80doc Stall).
+//! The documented Z80 behaviour for LDIR/LDDR with BC=0 is 65536 iterations:
+//! the repeat runs until BC wraps back to 0, so BC=0 sweeps the whole 64K.
+//! M3a-2i (e0207b4) changed the count to BC (=0 iterations) as the "fix" for
+//! the z80doc 089 freeze. The M3a-2j audit of the fixture's ACTUAL runner
+//! (wiki/Z80doc Stall) proved the count is NOT 089's residual cause:
 //!
-//! The (suite ed b0) item supersedes both: the reference suite's rule
-//! (ED B0/B8 corpora, 2000 cases, 0 violations under it; see wiki/Sst
-//! Adapter and tests/sst_ed_b0.rs) is ONE pass per execution — while the
-//! repeat continues (BC != 0 after the decrement) PC stays on the ED
-//! prefix, so a running program re-fetches the prefix and BC=0 sweeps
-//! across 65536 fetches (multi-fetch equivalence) — EXCEPT that the sweep
-//! overwrites the instruction's own code bytes around pass ~0xE000 with
-//! this geometry, so a BC=0 sweep self-destructs mid-run (the hardware
-//! sweep completes inside one instruction; the suite's model re-fetches).
-//! A single step past the prefix is therefore exactly one pass, which is
-//! what these tests pin.
+//! - 087/088 pass under either count — their DE=HL makes the 65536 sweep a
+//!   no-op (self-copy), so they complete and match their doc CRCs (anchored).
+//! - 089's schedule deterministically self-destructs at its first BC>=8 pass
+//!   (index 544, BC=9..32769): the LDIR writes `.continue` (0x8333) <-
+//!   `c0 03 c3 33 83` (data.sp high + the .jump stub at 0x8810), and with
+//!   Z=1 (F_in=0xff is preserved by the repeat) that is an unescapable
+//!   RET-NZ/INC-BC/JP-0x8333 livelock on ANY faithful machine. The BC=4/5
+//!   passes DO escape (the sweep leaves `0e 88` = LD C,0x88 / `31 0c 88` =
+//!   LD SP,0x880C of the original `ed 73 0e 88`, so the capture still runs —
+//!   the real machine's BC=0x0088 captures), but BC>=8 overwrites 0x8335 with
+//!   `c3` and dies. No faithful run completes 089; the stored ef3c3c61 is
+//!   unreachable by the 1.2a binary. The count is a faithfulness gap, not the
+//!   cause.
 //!
-//! Runner note: the tests step exactly up to the repeat and one step past
-//! it — they never execute the swept-over garbage.
+//! This file restores the faithful baseline: LDIR/LDDR BC=0 rotates the whole
+//! memory (65536 iterations). RED on HEAD (0 iterations moved nothing).
+//!
+//! Runner note: a 65536-iteration sweep rewrites the ENTIRE memory, including
+//! the code after the repeat, so these tests step exactly up to the repeat and
+//! one step past it — they never execute the swept-over garbage.
 
 use i8080_core::{Bus, CpmBus, Cpu, CpuKind};
 
@@ -54,10 +59,10 @@ fn build(ed: u8, pokes: &[(u16, u8)]) -> (Vec<u8>, u16) {
     (code, ed_addr)
 }
 
-/// Run the setup up to (and including) ONE step past the repeat, then
-/// stop — one pass of the repeat, PC frozen on the prefix while it
-/// continues.
-fn run(ed: u8, pokes: &[(u16, u8)]) -> (Cpu, CpmBus, u16) {
+/// Run the setup up to (and including) the repeat, then stop — the sweep
+/// corrupts everything after it, so the garbage is never executed. The
+/// code's own `LXI SP,0FF00h` sets the stack (no field writes needed).
+fn run(ed: u8, pokes: &[(u16, u8)]) -> (Cpu, CpmBus) {
     let (code, ed_addr) = build(ed, pokes);
     let mut bus = CpmBus::default();
     bus.load(&code);
@@ -69,79 +74,88 @@ fn run(ed: u8, pokes: &[(u16, u8)]) -> (Cpu, CpmBus, u16) {
         n += 1;
     }
     assert_eq!(cpu.pc(), ed_addr, "setup never reached the repeat");
-    cpu.step(&mut bus); // one pass of the repeat
-    (cpu, bus, ed_addr)
+    cpu.step(&mut bus); // the repeat: 65536 iterations internally on BC=0
+    (cpu, bus)
 }
 
-/// LDIR BC=0: one pass — mem[DST] <- mem[SRC] (the iteration-0 byte);
-/// the second poked byte (SRC+0x4000) stays put (its pass is 0x4000
-/// fetches away); HL/DE step +1; BC wraps 0 -> 0xFFFF (the repeat
-/// continues); P/V = 1; PC stays on the ED prefix.
+/// LDIR BC=0 iterates 65536 times: the whole memory rotates by SRC-DST=0x4DC.
+/// Iteration 0 writes mem[DST] <- mem[SRC]; iteration 0x4000 writes
+/// mem[DST+0x4000] <- mem[SRC+0x4000]. HL/DE/BC all wrap back, which pins
+/// the count to a multiple of 65536; the iteration-0 byte (a k=2 double
+/// rotation would read mem[SRC+0x4DC], unpoked, instead) pins k=1 — so the
+/// count is exactly 65536. P/V = 0 (BC == 0). RED on HEAD (the 0-iteration
+/// count moves nothing, so mem[DST] stays 0).
+///
+/// Source-integrity note: an upward rotation reads each source byte at
+/// iteration i and overwrites it at iteration i+0x4DC, so iterations
+/// below 65536-0x4DC read intact sources; the observed iterations (0 and
+/// 0x4000) are inside the safe window.
 #[test]
-fn ldir_bc0_moves_one_byte() {
+fn ldir_bc0_rotates_65536() {
     let pokes = [(SRC, 0x5A), (SRC + 0x4000, 0xC3)];
-    let (cpu, mut bus, ed_addr) = run(0xB0, &pokes);
+    let (cpu, mut bus) = run(0xB0, &pokes);
     assert_eq!(
         bus.read(DST),
         0x5A,
-        "LDIR BC=0 pass 0: mem[DST] <- mem[SRC]"
+        "LDIR BC=0 iter 0: mem[DST] <- mem[SRC] (65536-count, red on 0-count)"
     );
     assert_eq!(
         bus.read(DST + 0x4000),
-        0x00,
-        "the mid-sweep byte is one pass away, not moved"
+        0xC3,
+        "LDIR BC=0 mid-sweep (iter 0x4000) moved the byte — count > 0x4000"
     );
     assert_eq!(
         ((cpu.h() as u16) << 8) | cpu.l() as u16,
-        SRC.wrapping_add(1),
-        "HL stepped +1"
+        SRC,
+        "HL wrapped back to SRC"
     );
     assert_eq!(
         ((cpu.d() as u16) << 8) | cpu.e() as u16,
-        DST.wrapping_add(1),
-        "DE stepped +1"
+        DST,
+        "DE wrapped back to DST"
     );
     assert_eq!(
         ((cpu.b() as u16) << 8) | cpu.c() as u16,
-        0xFFFF,
-        "BC 0 -> 0xFFFF (the repeat continues)"
+        0,
+        "BC wrapped to 0"
     );
-    assert_eq!(cpu.pc(), ed_addr, "PC stays on the ED prefix");
-    assert_ne!(cpu.get_state().f & 0x04, 0, "P/V = 1 (BC != 0)");
+    assert_eq!(cpu.get_state().f & 0x04, 0, "P/V = 0 (BC == 0)");
 }
 
-/// LDDR BC=0: one pass downward — mem[DST] <- mem[SRC]; the second poked
-/// byte (SRC-0x200) stays put; HL/DE step -1; BC wraps to 0xFFFF; P/V =
-/// 1; PC frozen on the prefix.
+/// LDDR BC=0 iterates 65536 times (downward): mem[DST] <- mem[SRC] at
+/// iteration 0, mem[DST-0x200] <- mem[SRC-0x200] at iteration 0x200 (the
+/// downward rotation's safe window is the first 0x4DC iterations — after
+/// that, sources are overwritten before being read). Registers wrap and
+/// the iteration-0 byte pins k=1, so the count is exactly 65536. P/V = 0.
+/// RED on HEAD.
 #[test]
-fn lddr_bc0_moves_one_byte_downward() {
+fn lddr_bc0_rotates_65536() {
     let pokes = [(SRC, 0x5A), (SRC.wrapping_sub(0x200), 0xA5)];
-    let (cpu, mut bus, ed_addr) = run(0xB8, &pokes);
+    let (cpu, mut bus) = run(0xB8, &pokes);
     assert_eq!(
         bus.read(DST),
         0x5A,
-        "LDDR BC=0 pass 0: mem[DST] <- mem[SRC]"
+        "LDDR BC=0 iter 0: mem[DST] <- mem[SRC] (red on 0-count)"
     );
     assert_eq!(
         bus.read(DST.wrapping_sub(0x200)),
-        0x00,
-        "the later-pass byte is not moved"
+        0xA5,
+        "LDDR BC=0 (iter 0x200) moved the byte — count > 0x200"
     );
     assert_eq!(
         ((cpu.h() as u16) << 8) | cpu.l() as u16,
-        SRC.wrapping_sub(1),
-        "HL stepped -1"
+        SRC,
+        "HL wrapped back to SRC"
     );
     assert_eq!(
         ((cpu.d() as u16) << 8) | cpu.e() as u16,
-        DST.wrapping_sub(1),
-        "DE stepped -1"
+        DST,
+        "DE wrapped back to DST"
     );
     assert_eq!(
         ((cpu.b() as u16) << 8) | cpu.c() as u16,
-        0xFFFF,
-        "BC 0 -> 0xFFFF (the repeat continues)"
+        0,
+        "BC wrapped to 0"
     );
-    assert_eq!(cpu.pc(), ed_addr, "PC stays on the ED prefix");
-    assert_ne!(cpu.get_state().f & 0x04, 0, "P/V = 1 (BC != 0)");
+    assert_eq!(cpu.get_state().f & 0x04, 0, "P/V = 0 (BC == 0)");
 }

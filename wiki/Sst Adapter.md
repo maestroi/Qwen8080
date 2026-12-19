@@ -69,42 +69,37 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
   `dd fb`/`fd fb` files red (the corpus pins FB as an immediate IFF-setter) —
   see [[FB Immediate EI]]; fixed, 3000/3000.
 
-## ED B0/B1/B8/B9 — the repeat family, verified + fixed 2026-12-19 ((suite ed b0) item)
+## ED B0/B1/B8/B9 — the repeat family: corpora are a dataset artifact; the product runs the hardware loop (corrected 2026-12-19, regression [ci] item)
 - **verified** (reference suite, `~/.cache/openloop/sst/z80/ed b0.json` +
-  ed b1/b8/b9, 4000 cases, 0 violations under the rule): a repeat executes
-  ONE pass per execution (DE/HL step by one, BC -= 1, the byte moved/copied);
-  while it continues (BC != 0 after the decrement; no match for compares) PC
-  stays on the ED prefix and X/Y = bit 11 / bit 13 of the PC; a match
-  terminates a compare repeat (PC+2, X/Y = 0 — the 3 ED B1 match cases). A
-  BC=0 end of a move and a BC=0 end of a compare never appear in the corpora
-  (the model's BC=0 LDDR case wraps to 0xFFFF and continues).
-- Mining trail: the golden's single-pass deltas were uniform, but X/Y matched
-  no rule of (A, M) — bits 3/1 of A+M (the hardware/LDI rule) fit ~50%, and
-  (A, M, F_in) was consistent only because 1000 random samples rarely collide.
-  The rule fell to a per-register bit correlation: X = pc bit 11, Y = pc bit 13
-  (1000/1000 on b0/b8/b9; the 3 b1 match cases are (0,0) = the ~Z mask).
-  The LDI/LDD/CPI/CPD corpora (ed a0/a1/a8/a9) keep the hardware X/Y (bits 3/1
-  of A+byte / r-H) — 4000/4000 before and after the fix.
-- Fix: lib.rs's block-move arms — repeats do one pass; PC frozen on the prefix
-  while continuing (X/Y from the PC bits); LDI/LDD untouched. Consequence for
-  running programs: the frozen prefix is re-fetched, so block ops complete
-  across fetches with the hardware's final state (multi-fetch equivalence —
-  z80_ed.rs's LDIR/LDDR/CPIR/CPDR tests and z80_mini.rs pass unchanged), EXCEPT
-  a BC=0 sweep self-destructs when it overwrites its own code around pass
-  ~0xE000 ([[Z80doc Stall]] override note).
-- Adapter: no change needed (the compared surface already covers everything
-  the rule touches).
-- TDD: `i8080-core/tests/sst_ed_b0.rs` replays corpus cases "ED B0 0000" /
-  "ED B0 0001" (continue: PC frozen, BC -= 1, X/Y = pc bits) and "ED B1 026F"
-  (match: PC+2, X/Y = 0) with the corpus's own values; red pre-fix (pc 0x2D27
-  vs 0x2D25, BC 0, DE 0xF43E), green after. Check `--op "ed b0"` → 1000/1000;
-  b1/b8/b9 → 1000/1000 each.
-- Project tests re-pinned to the new rule (the suite is outside truth):
-  z80_blockmove.rs / z80_blockmove_bc0.rs (single-pass assertions, PC frozen);
-  z80_m10.rs's ldi1/ldi2/ldd2/cpi1/cpd1 groups dropped their repeat inc-bit
-  (byte 1, 0x10) and re-chained their CRCs — verified invariant under the old
-  and the new build (the non-repeat cases are unchanged), so the ZEXALL
-  goldens stay hardware-faithful for what they cover.
+  ed b1/b8/b9, 4000 cases): the corpora encode the generator's ONE-iteration
+  model — every case expects DE/HL ±1, BC -= 1, PC on/near the prefix,
+  X/Y = pc bits 11/13 (the 3 ED B1 match cases: PC+2, X/Y = 0). M10 ruled
+  this a dataset artifact ("not hardware; a correct full-run emulator can
+  never pass them") — RE-CONFIRMED by the regression below.
+- The (suite ed b0) item (4192454, 2026-12-19) implemented that rule in the
+  core (one pass per execution, PC frozen on the prefix) and re-pinned
+  z80_m10's ldi1/ldi2/ldd2/cpi1/cpd1 CRCs away from the ROM's own values.
+  **ruled out** as product behavior: it is a live old-goal regression — the
+  real ZEXALL ROM's group CRCs pin the hardware FULL run: `cpd<r>` wants
+  134b622d, `cpi<r>` 2da42d19, `ldd<r> (1)` 94f42769, `ldi<r> (2)`
+  e9ead0ae (the pre-one-pass m10 goldens match the first two exactly).
+  Evidence: the pre-one-pass build (4192454~1) runs ZEXALL 67/67 OK +
+  Tests complete; the one-pass build fails those 4 groups (63 OK).
+- Fix (regression [ci] item, 2026-12-19): lib.rs's block-move/compare arms
+  restored to the hardware loop — repeats iterate until BC wraps (BC=0 →
+  65536) or a compare matches; X/Y = bits 3/1 of A+last byte (LDI/LDD) /
+  (A−M)−H_new (CPI/CPD); the pre-one-pass goldens restored (z80_m10 11/11,
+  z80_blockmove{,_bc0}); tests/sst_ed_b0.rs retired with its premise. The
+  ed b0/b1/b8/b9 corpus files stay accepted-red (0/1000, 3/1000 — the 3
+  matches are where hardware == corpus), like the ed 4c golden; the
+  non-repeat corpora ed a0/a1/a8/a9 stay 4000/4000 green.
+- The multi-fetch-equivalence argument ("the frozen prefix is re-fetched, so
+  running programs complete block ops") does NOT hold for the exerciser's
+  harness: it executes each case's instruction once and folds the state —
+  one pass leaves DE/HL/BC/flags mid-block, the ROM's CRC has the full-run
+  state. The BC=0 sweep self-destruct note ([[Z80doc Stall]]) stands: the
+  full-run BC=0 sweep overwrites its own code (unchanged by the revert —
+  the wall stalled under this model too).
 
 ## ED A2/AA/B2/BA + A3/AB/B3/BB — the block I/O family, verified + fixed 2026-12-19 ((suite ed b2) item)
 - **verified** (reference suite, `~/.cache/openloop/sst/z80/ed {a2,aa,a3,ab,b2,ba,b3,bb}.json`,

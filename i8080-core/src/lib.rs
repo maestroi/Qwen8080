@@ -1170,106 +1170,109 @@ impl Cpu {
                         // LDI/LDD (+ LDIR/LDDR): (DE) <- (HL), HL/DE step,
                         // BC--; H = 0, N = 0 (hardwired), P/V = BC != 0
                         // after the decrement, S/Z/C untouched. LDI/LDD
-                        // always move one byte (BC = 0 wraps to 0xFFFF).
+                        // always move one byte (BC = 0 wraps to 0xFFFF);
+                        // the repeats iterate until BC wraps, so BC = 0
+                        // copies 65536 bytes, as on hardware. M3a-2i had
+                        // changed this to 0 iterations as the "fix" for the
+                        // z80doc 089 freeze; the M3a-2j audit of the
+                        // fixture's actual runner proved the count is NOT
+                        // the cause (089's schedule self-destructs at its
+                        // first BC>=8 pass on ANY faithful machine —
+                        // wiki/Z80doc Stall), so the documented count is
+                        // restored here (tests/z80_blockmove_bc0.rs).
                         //
-                        // The repeats take the reference suite's rule
-                        // (ED B0/B8 corpora, 2000 cases, 0 violations
-                        // under it - see wiki/Sst Adapter): ONE pass per
-                        // execution; while the repeat continues (BC != 0
-                        // after the decrement) PC stays on the ED prefix
-                        // and X/Y = bits 11/13 of the final PC; when the
-                        // pass terminates the repeat (BC = 0 - never
-                        // observed in the corpora) PC advances to
-                        // prefix+2. This supersedes the hardware full
-                        // loop (and the M3a-2i/2j BC=0 count debate it
-                        // fed): the suite is this project's conformance
-                        // truth for these opcodes ((suite ed b0) item).
+                        // The (suite ed b0) one-pass rule (PC frozen on
+                        // the prefix, X/Y = pc bits 11/13) is REVERTED:
+                        // it answered the SingleStepTests ed b0/b1/b8/b9
+                        // corpora's one-iteration model, which M10 ruled a
+                        // dataset artifact ("not hardware; a correct
+                        // full-run emulator can never pass them") — and
+                        // the real ZEXALL ROM's group CRCs (the old-goal
+                        // regression the regression [ci] item carries)
+                        // pin the hardware full run: the pre-one-pass
+                        // build passes ZEXALL 67/67, the one-pass build
+                        // fails cpd/cpi/ldd(1)/ldi(2) (2026-12-19). The
+                        // corpora stay accepted-red like the ed 4c
+                        // golden; tests/sst_ed_b0.rs is retired with it.
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
-                        let repeat = sub >= 0xB0;
-                        let step = if dec { 0xFFFF } else { 1 };
-                        let v = bus.read(self.hl());
-                        let de = self.get_rp(1);
-                        bus.write(de, v);
-                        self.set_rp(2, self.hl().wrapping_add(step));
-                        self.set_rp(1, de.wrapping_add(step));
-                        self.set_rp(0, self.get_rp(0).wrapping_sub(1));
-                        if repeat && self.get_rp(0) != 0 {
-                            // continues: undo this arm's +1 and the
-                            // prefix's +1 - PC stays on the ED prefix
-                            self.pc = self.pc.wrapping_sub(2);
-                        }
-                        // X/Y: LDI/LDD = bits 3/1 of n = A + the byte
-                        // moved (Young's 4.2, pinned by the ED A0/A8
-                        // corpora); the repeats = bits 11/13 of the
-                        // final PC (the prefix while continuing).
-                        if repeat {
-                            self.x = (self.pc >> 11) & 1 != 0;
-                            self.y = (self.pc >> 13) & 1 != 0;
+                        let count = if sub >= 0xB0 {
+                            let bc = self.get_rp(0);
+                            if bc == 0 {
+                                65_536u32
+                            } else {
+                                u32::from(bc)
+                            }
                         } else {
-                            let n = self.a.wrapping_add(v);
-                            self.x = n & 0x08 != 0;
-                            self.y = n & 0x02 != 0;
+                            1
+                        };
+                        let step = if dec { 0xFFFF } else { 1 };
+                        let mut last = 0u8;
+                        for _ in 0..count {
+                            let v = bus.read(self.hl());
+                            let de = self.get_rp(1);
+                            bus.write(de, v);
+                            last = v;
+                            self.set_rp(2, self.hl().wrapping_add(step));
+                            self.set_rp(1, de.wrapping_add(step));
+                            self.set_rp(0, self.get_rp(0).wrapping_sub(1));
                         }
+                        // X/Y = bits 3/1 of n = A + the last byte moved
+                        // (Young's §4.2: XF = bit 3 of n, YF = bit 1 of
+                        // n; z80_m10's ldi/ldd groups pin it — ZEXDOC's
+                        // C7h mask left bits 3/5 unchecked).
+                        let n = self.a.wrapping_add(last);
+                        self.x = n & 0x08 != 0;
+                        self.y = n & 0x02 != 0;
                         self.ac = false;
                         self.p = self.get_rp(0) != 0;
                         self.n = false;
-                        Some(if repeat { 21 } else { 16 })
+                        Some(if sub >= 0xB0 {
+                            u8::try_from(5 + 16 * count).unwrap_or(u8::MAX)
+                        } else {
+                            16
+                        })
                     }
                     0xA1 | 0xA9 | 0xB1 | 0xB9 => {
                         // CPI/CPD (+ CPIR/CPDR): tmp = A-(HL) -> S/Z/H
                         // (the core's no-borrow AC model, as for CMP),
-                        // N = 1 (M7), P/V = BC != 0 after the decrement,
-                        // C untouched; HL steps, BC--. The repeats take
-                        // the reference suite's rule (ED B1/B9 corpora,
-                        // 2000 cases, 0 violations under it - see wiki/
-                        // Sst Adapter): ONE pass per execution; a match
-                        // (Z) terminates it (PC advances to prefix+2,
-                        // X/Y = 0 - the 3 ED B1 match cases); otherwise
-                        // the repeat continues and PC stays on the ED
-                        // prefix with X/Y = bits 11/13 of the prefix
-                        // address (a BC = 0 end without a match never
-                        // appears in the corpora). CPI/CPD keep the
-                        // hardware X/Y (bits 3/1 of r - H_new, the
-                        // z80_m10 cpi1/cpd1 ruling; the ED A1/A9
-                        // corpora pin it).
+                        // N = 1 (M7), P/V = BC != 0 after the
+                        // decrement, C untouched; HL steps, BC--; the
+                        // repeats stop on a match or BC = 0, as on
+                        // hardware. The (suite ed b0) one-pass rule is
+                        // REVERTED here too — see the LDI/LDD arm's
+                        // note: the ed b1/b9 corpora's one-iteration
+                        // model is a dataset artifact (M10), and the
+                        // real ZEXALL ROM's cpi/cpd group CRCs pin the
+                        // hardware run (the regression [ci] item).
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
                         let repeat = sub >= 0xB1;
                         let step = if dec { 0xFFFF } else { 1 };
-                        let (a, m) = (self.a, bus.read(self.hl()));
-                        let r = a.wrapping_sub(m);
-                        self.flags_szp(r);
-                        // Z80: H = the borrow out of bit 3 (the hardware
-                        // rule ZEXDOC's cpi/cpd crc pins, the same as
-                        // `sub`/`cmp`).
-                        self.ac = (a & 0xF) < (m & 0xF);
-                        self.n = true;
-                        let s = r.wrapping_sub(self.ac as u8);
-                        self.x = s & 0x08 != 0;
-                        self.y = s & 0x02 != 0;
-                        self.set_rp(2, self.hl().wrapping_add(step));
-                        self.set_rp(0, self.get_rp(0).wrapping_sub(1));
-                        self.p = self.get_rp(0) != 0;
-                        if repeat {
-                            // pc is prefix+2 here (prefix's +1 from
-                            // execute(), this arm's +1)
-                            let prefix = self.pc.wrapping_sub(2);
-                            if self.z {
-                                // a match terminates: X/Y = 0, PC at
-                                // prefix+2 (this arm's +1 already)
-                                self.x = false;
-                                self.y = false;
-                            } else {
-                                self.x = (prefix >> 11) & 1 != 0;
-                                self.y = (prefix >> 13) & 1 != 0;
-                                if self.get_rp(0) != 0 {
-                                    // continues: PC stays on the prefix
-                                    self.pc = self.pc.wrapping_sub(2);
-                                }
+                        let mut passes = 1u32;
+                        loop {
+                            let (a, m) = (self.a, bus.read(self.hl()));
+                            let r = a.wrapping_sub(m);
+                            self.flags_szp(r);
+                            // Z80: H = the borrow out of bit 3 (the
+                            // hardware rule ZEXDOC's cpi/cpd crc pins,
+                            // the same as `sub`/`cmp`).
+                            self.ac = (a & 0xF) < (m & 0xF);
+                            self.n = true;
+                            // X/Y = bits 3/1 of self = (A−M) − H_new
+                            // (the z80_m10 cpi1/cpd1 ruling).
+                            let s = r.wrapping_sub(self.ac as u8);
+                            self.x = s & 0x08 != 0;
+                            self.y = s & 0x02 != 0;
+                            self.set_rp(2, self.hl().wrapping_add(step));
+                            self.set_rp(0, self.get_rp(0).wrapping_sub(1));
+                            self.p = self.get_rp(0) != 0;
+                            if !repeat || self.get_rp(0) == 0 || self.z {
+                                break;
                             }
+                            passes += 1;
                         }
-                        Some(if repeat { 21 } else { 16 })
+                        Some(if passes > 1 { 21 } else { 16 })
                     }
                     // ---- block I/O ----
                     0xA2 | 0xAA | 0xB2 | 0xBA => {

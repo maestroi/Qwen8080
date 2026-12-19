@@ -1,24 +1,26 @@
-//! M3a-2i/2j + (suite ed b0) — the block-move repeat rule.
+//! M3a-2i/2j — the block-move BC=0 count.
 //!
-//! History: M3a-2i (e0207b4) changed LDIR/LDDR BC=0 from the documented
-//! 65536 iterations to 0 for the z80doc 089 freeze; M3a-2j restored 65536
-//! (the M3a-2j audit showed the count was NOT 089's cause — its schedule
-//! self-destructs at its first BC>=8 pass on any faithful machine, wiki/
-//! Z80doc Stall).
+//! M3a-2i (e0207b4) changed LDIR/LDDR BC=0 from the documented 65536
+//! iterations to 0, believing the 65536 sweep corrupted the z80doc
+//! harness's `.continue` at 0x8333 and froze test 089 (.ldir_nop: LDIR
+//! with BC=0, DE=self+1, HL=mem). The M3a-2j audit of the fixture's
+//! ACTUAL runner (wiki/Z80doc Stall) proved the count is NOT the cause:
+//! 089's schedule self-destructs at its first BC>=8 pass on ANY faithful
+//! machine (the sweep writes `.continue` <- `c0 03 c3 33 83`, an
+//! unescapable RET-NZ/INC-BC/JP livelock; the BC=4/5 passes escape via
+//! the `0e 88`/`31 0c 88` leftovers, the real machine's BC=0x0088
+//! captures). The count is a faithfulness gap, not the freeze's cause.
 //!
-//! The (suite ed b0) item supersedes both: the reference suite's rule for
-//! the repeats (ED B0/B8 corpora, 2000 cases, 0 violations under it; see
-//! wiki/Sst Adapter and tests/sst_ed_b0.rs) is ONE pass per execution —
-//! while the repeat continues (BC != 0 after the decrement) PC stays on
-//! the ED prefix and X/Y = bits 11/13 of the PC, so a running program
-//! re-fetches the prefix and the block completes across fetches with the
-//! hardware's final state (multi-fetch equivalence); a single step past
-//! the prefix shows exactly one pass. LDI/LDD always move one byte
-//! (BC = 0 wraps to 0xFFFF) and keep the hardware X/Y (bits 3/1 of
-//! A + byte) — the ED A0/A8 corpora pin them.
+//! So M3a-2j restored the documented count (BC=0 -> 65536, lib.rs's
+//! block-move arm; the sweep rotates every address, so 087/088 pass
+//! under it — their DE=HL makes the sweep a no-op) and pins it here:
+//! LDI/LDD always move exactly one byte (BC=0 wraps to 0xFFFF);
+//! LDIR/LDDR BC=0 sweeps the whole 64K. The full-count discriminators
+//! (mid-sweep + last-iteration bytes) live in tests/z80_blockmove_bc0.rs.
 //!
-//! The sweep discriminator (SRC = DST + 0x4DC, test 089's geometry): the
-//! first pass writes mem[DST] <- mem[SRC].
+//! The sweep discriminator: with SRC = DST + 0x4DC (test 089's own
+//! geometry), the 65536-copy loop writes mem[DST] <- mem[SRC] on its
+//! first iteration.
 
 use i8080_core::{run_cpm, Bus, CpmBus, Cpu, CpuKind};
 
@@ -62,7 +64,7 @@ fn push_psw() -> Vec<u8> {
 
 /// LDI with BC=0 still moves exactly one byte: (DE)<-(HL), HL/DE step,
 /// BC wraps 0 -> 0xFFFF, P/V = 1. Green on the old code too (LDI was
-/// never on the repeat branch) — a regression pin.
+/// never on the 65536 branch) — a regression pin.
 #[test]
 fn ldi_bc0_moves_one_byte() {
     let mut setup = vec![0x3E, 0xFF, 0xC6, 0x01]; // p1: f=0x51 (Z,H,C)
@@ -90,13 +92,14 @@ fn ldi_bc0_moves_one_byte() {
     assert_eq!(bus.read(F1) & F_MASK, 0x45, "LDI flags (H=0, P/V=1)");
 }
 
-/// Run the setup up to (and including) ONE step past the repeat. The
-/// repeat no longer sweeps inside one instruction: a single step is one
-/// pass, and while it continues (BC != 0 after the decrement) PC stays on
-/// the ED prefix — a running program re-fetches and the sweep completes
-/// across fetches (multi-fetch equivalence; the first pass still writes
-/// mem[DST] <- mem[SRC]).
-fn run_one_pass(ed: u8, pokes: &[(u16, u8)]) -> (Cpu, CpmBus, u16) {
+/// LDIR with BC=0 iterates 65536 times (the documented count, restored
+/// by M3a-2j): the whole memory rotates by SRC-DST. Iteration 0 writes
+/// mem[DST] <- mem[SRC]; HL/DE/BC all wrap back; P/V = 0. The sweep
+/// overwrites the observation code (and the JMP 0000h terminator), so
+/// the run stops one step past the repeat — the sled to 0000h would
+/// pass 0005h and trip run_cpm's BDOS trap (which rewrites DE), so the
+/// manual stepper is the only clean observation point.
+fn run_sweep(ed: u8, pokes: &[(u16, u8)]) -> (Cpu, CpmBus) {
     let mut code = vec![0x31, 0x00, 0xFF]; // LXI SP,0FF00h
     code.extend_from_slice(&[0x3E, 0xFF, 0xC6, 0x01]); // p1: f=0x51 (Z,H,C)
     for &(a, v) in pokes {
@@ -117,66 +120,60 @@ fn run_one_pass(ed: u8, pokes: &[(u16, u8)]) -> (Cpu, CpmBus, u16) {
         n += 1;
     }
     assert_eq!(cpu.pc(), ed_addr, "setup never reached the repeat");
-    cpu.step(&mut bus); // one pass of the repeat
-    (cpu, bus, ed_addr)
+    cpu.step(&mut bus); // the repeat: 65536 iterations internally on BC=0
+    (cpu, bus)
 }
 
-/// LDIR with BC=0: one pass — mem[DST] <- mem[SRC], HL/DE step +1, BC
-/// wraps 0 -> 0xFFFF (the repeat continues), P/V = 1, PC stays on the ED
-/// prefix, X/Y = bits 11/13 of the prefix (0 here). f: H=0, N=0, Z/C
-/// kept from 0x51.
 #[test]
-fn ldir_bc0_moves_one_byte_and_freezes_pc() {
-    let (cpu, mut bus, ed_addr) = run_one_pass(0xB0, &[(SRC, 0x5A)]);
+fn ldir_bc0_sweeps_65536() {
+    let (cpu, mut bus) = run_sweep(0xB0, &[(SRC, 0x5A)]);
     assert_eq!(
         bus.read(DST),
         0x5A,
-        "LDIR BC=0 pass 0: mem[DST] <- mem[SRC]"
+        "LDIR BC=0 iter 0: mem[DST] <- mem[SRC]"
     );
     assert_eq!(
         ((cpu.h() as u16) << 8) | cpu.l() as u16,
-        SRC.wrapping_add(1),
-        "HL stepped +1 (one pass)"
+        SRC,
+        "HL wrapped back to SRC"
     );
     assert_eq!(
         ((cpu.d() as u16) << 8) | cpu.e() as u16,
-        DST.wrapping_add(1),
-        "DE stepped +1"
+        DST,
+        "DE wrapped back to DST"
     );
     assert_eq!(
         ((cpu.b() as u16) << 8) | cpu.c() as u16,
-        0xFFFF,
-        "BC 0 -> 0xFFFF (the repeat continues)"
+        0,
+        "BC wrapped to 0"
     );
-    assert_eq!(cpu.pc(), ed_addr, "PC stays on the ED prefix");
-    assert_eq!(cpu.get_state().f, 0x45, "Z,C kept; H=N=0; P/V=1; X=Y=0");
+    assert_eq!(cpu.get_state().f & 0x04, 0, "P/V = 0 (BC == 0)");
 }
 
-/// LDDR with BC=0: one pass downward — mem[DST] <- mem[SRC], HL/DE step
-/// -1, BC wraps to 0xFFFF, P/V = 1, PC frozen on the prefix.
+/// LDDR with BC=0 iterates 65536 times downward: mem[DST] <- mem[SRC]
+/// on iteration 0 (HL/DE step -1), registers wrap, P/V = 0.
 #[test]
-fn lddr_bc0_moves_one_byte_downward() {
-    let (cpu, mut bus, ed_addr) = run_one_pass(0xB8, &[(SRC, 0x5A)]);
+fn lddr_bc0_sweeps_65536() {
+    let (cpu, mut bus) = run_sweep(0xB8, &[(SRC, 0x5A)]);
     assert_eq!(
         bus.read(DST),
         0x5A,
-        "LDDR BC=0 pass 0: mem[DST] <- mem[SRC]"
+        "LDDR BC=0 iter 0: mem[DST] <- mem[SRC]"
     );
     assert_eq!(
         ((cpu.h() as u16) << 8) | cpu.l() as u16,
-        SRC.wrapping_sub(1),
-        "HL stepped -1 (one pass)"
+        SRC,
+        "HL wrapped back to SRC"
     );
     assert_eq!(
         ((cpu.d() as u16) << 8) | cpu.e() as u16,
-        DST.wrapping_sub(1),
-        "DE stepped -1"
+        DST,
+        "DE wrapped back to DST"
     );
     assert_eq!(
         ((cpu.b() as u16) << 8) | cpu.c() as u16,
-        0xFFFF,
-        "BC 0 -> 0xFFFF (the repeat continues)"
+        0,
+        "BC wrapped to 0"
     );
-    assert_eq!(cpu.pc(), ed_addr, "PC stays on the ED prefix");
-    assert_eq!(cpu.get_state().f, 0x45, "Z,C kept; H=N=0; P/V=1; X=Y=0");
+    assert_eq!(cpu.get_state().f & 0x04, 0, "P/V = 0 (BC == 0)");
 }
