@@ -137,6 +137,29 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
   after. Checks: `--op "ed b2"` → 1000/1000; a2/aa/a3/ab/b3/ba/bb → 7000/7000;
   ed 40..78 (IN r,(C)) → 8000/8000.
 
+## CB BIT b,(HL) — the WZH rule, verified + fixed 2026-12-19 ((suite cb 56) item)
+
+- **verified** (generator source, `SingleStepTests/z80` `generation/z80_test_generator.js`,
+  fetched 2026-12-19): the generator's `BIT(bit, x)` sets X/Y from the operand
+  (`setXY(x)`), but the memory forms `BIT_o_irr`/`BIT_o_irr_r` then OVERWRITE
+  X/Y with `setXY(readreg('WZH'))` — the WZ high byte. For a plain CB BIT b,(HL)
+  WZ is never updated (the instruction does not touch the address latch), so
+  X/Y = the seeded `wz`'s high-byte bits 3/5; for DD/FD CB, WZ = the effective
+  address (IX/IY+d), so X/Y = that address's high-byte bits 3/5 — the old
+  "plain CB uses H" split was wrong (the z80_m10 bitz80 ruling is superseded).
+- **verified** over the corpora: the rule holds 8000/8000 across cb
+  46/4e/56/5e/66/6e/76/7e (X/Y were the ONLY differing bits in all 6001
+  pre-fix failures — S/Z/H/P/N/C always matched). Mining dead ends on the
+  way: operand-bits 3/5 (~26%), H-register bits (~18%), preservation of the
+  initial X/Y (~25%) — all random-looking because the real source is `wz`,
+  which the first sweeps never included as a candidate; the corpus's `q` key
+  is an alias of `f` (q==f in 8000/8000 finals), not an independent source.
+- **fix**: the core carries a `wz: u16` field (`set_wz`; reset clears it),
+  `cb_calc`'s BIT (HL) path reads `(self.wz >> 8)`, and the adapter seeds the
+  case's `wz` key. TDD: `i8080-core/tests/sst_cb_56.rs` (corpus cases "CB 56
+  0002" → f=0x7D, "CB 56 0000" → f=0x54; red pre-fix f=0x5D). Checks:
+  `--op "cb 56"` → 1000/1000; the other seven BIT (HL) files → 7000/7000.
+
 ## Still not settable/reportable — adapter gaps, not proven product bugs
 - **closed** (2026-12-19, suite ed b2 item): the block I/O family and the ED IN r,(C)
   port family were adapter gaps for lack of port data — the adapter now serves the

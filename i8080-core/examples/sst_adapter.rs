@@ -207,6 +207,9 @@ fn main() {
         // R-counter model is not a plain increment.
         cpu.set_i(g8("i"));
         cpu.set_r_reg(g8("r"));
+        // The WZ key: CB BIT b,(HL)'s X/Y flags are the WZ high byte's
+        // bits 3/5 (the generator's BIT_o_irr setXY(WZH) quirk).
+        cpu.set_wz(g("wz"));
         cpu.step(&mut bus);
         let writes = std::mem::take(&mut bus.writes);
         drop(bus);

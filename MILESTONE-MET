@@ -1,2 +1,8 @@
-cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "ed 5f" -- ./target/release/examples/sst_adapter
+fix: suite cb 56 — CB BIT b,(HL)'s X/Y come from the WZ high byte (the generator's BIT_o_irr setXY(readreg('WZH')) quirk; WZ never updated for plain CB BIT b,(HL)). Core carries a `wz` field (set_wz), cb_calc's BIT (HL) path reads its high byte, the adapter seeds the case's `wz`. Verified 8000/8000 over cb 46/4e/56/5e/66/6e/76/7e (X/Y were the only differing bits in all 6001 pre-fix failures).
+
+Command: cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "cb 56" -- ./target/release/examples/sst_adapter
+Output:
+sst: not compared (the adapter does not report them): ei im p q r wz
 sst: 1000/1000 cases pass in 1 files, 0 files fail
+rc=0
+Family: --op cb 46/4e/5e/66/6e/76/7e → "sst: 7000/7000 cases pass in 7 files, 0 files fail".

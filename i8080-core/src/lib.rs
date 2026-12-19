@@ -133,6 +133,13 @@ pub struct Cpu {
     /// (M5: ED 47/4F store, ED 57/5F load; M9 consumes them).
     i: u8,
     r: u8,
+    /// The generator's WZ (address-latch) register, modelled only for the
+    /// SingleStepTests CB BIT b,(HL) golden: its `BIT_o_irr` sets X/Y from
+    /// `readreg('WZH')` after the operand's X/Y, and a plain CB BIT b,(HL)
+    /// never updates WZ — so X/Y are the seeded `wz`'s high-byte bits 3/5
+    /// (verified 8000/8000 over the cb 46..7e corpora). DD/FD CB use the
+    /// effective address's high byte instead (cb_calc's `addr_hi`).
+    wz: u16,
     /// IFF2 (M5): DI clears it at once, EI sets it with IFF1 after the next
     /// instruction; RETN/RETI copy it to IFF1 and LD A,I/R report it via
     /// P/V. The 8080 path never touches it.
@@ -276,6 +283,11 @@ impl Cpu {
     }
     pub fn set_r_reg(&mut self, v: u8) {
         self.r = v;
+    }
+    /// The WZ seed for the sst adapter: CB BIT b,(HL)'s X/Y flags are the
+    /// WZ high byte's bits 3/5 (the generator never updates WZ for it).
+    pub fn set_wz(&mut self, v: u16) {
+        self.wz = v;
     }
     pub fn set_im(&mut self, v: u8) {
         self.im = v & 3;
@@ -474,15 +486,17 @@ impl Cpu {
                 // resets" split was wrong).
                 self.s = (sub >> 3) & 7 == 7 && bit != 0;
                 // X/Y = the operand's bits 3/5 for register operands; the
-                // (rr) memory forms reflect the ADDRESS register's high
-                // byte instead: plain CB BIT b,(HL) uses H (z80_m10's
-                // bitz80 ruling: op35_r6hl is the unique byte-5 option),
-                // DD/FD CB uses the effective address IX+d/IY+d's high
-                // byte (SingleStepTests dd/fd cb: addrhi 0 mismatches in
-                // 4000 cases, the operand ~50%).
+                // (rr) memory forms reflect the generator's WZ quirk
+                // instead: plain CB BIT b,(HL) takes X/Y from the WZ
+                // high byte's bits 3/5 — the generator's BIT_o_irr does
+                // setXY(readreg('WZH')) after the operand's setXY, and a
+                // plain CB BIT b,(HL) never updates WZ (the cb 46..7e
+                // corpora, 8000/8000 under this rule); DD/FD CB uses the
+                // effective address IX+d/IY+d's high byte (the same
+                // WZH read, with WZ = the displaced address).
                 let src = match addr_hi {
                     Some(h) => h,
-                    None if (sub & 7) == 6 => (self.hl() >> 8) as u8,
+                    None if (sub & 7) == 6 => (self.wz >> 8) as u8,
                     None => v,
                 };
                 self.x = src & 0x08 != 0;
