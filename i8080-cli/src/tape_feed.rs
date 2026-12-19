@@ -200,6 +200,18 @@ impl TapeFeed {
             if i == nblocks - 1 {
                 level = !level;
                 edges.push((t, level));
+                // M3a-2k: if the measurement edge left the wire HIGH, drop
+                // it one pulse later to the quiet level (bit 6 = 0) so a
+                // post-tape IN(0xFE) reads the z80doc gate's 0xBF without
+                // any mid-decode quiet (the CLI-quiet variant fired while
+                // the ROM was still decoding — pc 0x05F5 at retire — and
+                // gave `R Tape loading error, 10:2`). The edge is one pulse
+                // PAST the measurement edge, so the ROM's last-bit decode
+                // (its 05F5 loop) never sees a mid-decode flip.
+                if level {
+                    level = false;
+                    edges.push((t + BIT_RESET_PULSE, level));
+                }
             }
         }
         Ok(TapeFeed {

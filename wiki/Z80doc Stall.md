@@ -314,3 +314,46 @@ harmless. Neither is the 089 wall's cause; the wall stands as recorded above.
   print path is net-zero; the Z=1 livelock stands as recorded above (ruled
   exhausted per DIRECTION — the hunt's space is not re-entered). The
   60000-frame 090+/Result gate fails honestly; no MILESTONE-MET.
+
+## M3a-2k follow-up (2026-12-19, second pass): feed tail edge landed; NMI ruled out
+
+- **LANDED (TDD) — the feed's conditional quiet-low tail edge (layer a, second
+  half).** The z80doc code pair's measurement edge can leave the wire HIGH
+  (leader_edges2=1532 even → sync edge low → last-bit end low → measurement
+  edge flips HIGH), so a post-tape IN(0xFE) read 0xFF ≠ the gate's 0xBF even
+  with the core quiet default fixed. `TapeFeed::new_blocks` now drops the wire
+  to quiet-low (bit 6 = 0) one pulse (BIT_RESET_PULSE) PAST the measurement
+  edge when that edge left it HIGH — one pulse past, so the ROM's last-bit
+  decode (its 05F5 loop) never sees a mid-decode flip (the CLI retire-quiet
+  variant fired at retire with the ROM still decoding → tape error 10:2; that
+  dead end stands). TDD: i8080-cli/tests/sp_feed_tail.rs red on HEAD (tail sat
+  high), green after; tape_feed/sp_tape_decode/sp_tape_corrupt/sp_cast_feed
+  green; workspace green; verify OK; sp01/sp02 PASS. Effect: post-tape
+  IN(0xFE) = 0xBF at every gate check — the `.incheck` gate defect is now fully
+  landed (core quiet default + feed tail). The gate sits after 089: this fixes
+  `Result: all tests passed.` (M3a-2c's concern), NOT the 089 wall.
+- **RULED OUT (new audit this pass — the only machine-level handler not
+  previously ruled): NMI.** di does not mask NMI, so the handler could run
+  every frame of the suite — the wiki's earlier blanket "the handler never
+  runs" only ever covered the IM1 vector. The ROM's NMI handler at 0x0066
+  (roms/48.rom, disassembled this pass): `push af; push hl; ld hl,(5cb0);
+  ld a,h; or l; jr nz,+1; jp (hl); pop hl; pop af; reti` — [5CB0]≠0 →
+  POP/RETN net-zero (registers, stack, test memory and IY untouched);
+  [5CB0]==0 → JP 0x0000 → ROM reset. The ROM never initializes 5CB0 (its only
+  reference in the whole ROM is the read at 0x68 — no `22 b0 5c` write
+  anywhere), so on real hardware it is power-on RAM state. The author's
+  machine completed 089 and printed ef3c3c61 → NMI did not reset mid-run →
+  [5CB0]≠0 there → NMI net-zero throughout his suite (verified from the
+  fixture's own result). Our emulator never raises NMI during a spectrum run
+  (i8080-cli/src/spectrum.rs raises only `request_irq`; nothing calls
+  `request_nmi`) → no NMI effect on our runs either (our build: verified by
+  grep). Either way NMI is not a divergence source for the 089 wall.
+  (Fidelity finding, recorded not fixed: our machine never sees NMI during
+  spectrum runs; real machines see net-zero NMI every frame — no observable
+  effect on the suite; outside this item's scope.)
+- **The 089 wall stands:** both named layers are now fully dispositioned
+  (a: landed defect — gate, after 089; b: harmless) and NMI is ruled out; no
+  machine-dependent interaction outside the schedule remains unaudited. The
+  recorded contradiction (ef3c3c61 vs the deterministic Z=1 livelock) stands
+  per DIRECTION's ruling; the 60000-frame 090+/Result gate fails honestly;
+  no MILESTONE-MET.
