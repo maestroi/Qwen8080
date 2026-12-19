@@ -165,16 +165,27 @@ pub fn render_frame(bus: &SpectrumBus, frame: u64) -> Vec<u8> {
     out
 }
 
+/// A terminal key the machine itself acts on, not a Spectrum matrix key the
+/// keyboard scan sees (GOAL "How a person uses it": F2 saves a .z80
+/// snapshot).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HostKey {
+    /// F2 — save the running machine as a .z80 (version 1) snapshot.
+    Save,
+}
+
 /// One scripted key event from a keys.txt file: `<frame> <key> <press|
 /// release>` — a key stays pressed until its release (the terminal's
 /// auto-repeat holds it down, GOAL "Conventions"). A chord key expands to
-/// one event per key, modifier first.
+/// one event per key, modifier first. `host` carries a terminal key the
+/// machine intercepts (F2); a matrix key leaves it `None`.
 #[derive(Debug)]
 pub struct KeyEvent {
     pub frame: u64,
     pub row: u8,
     pub bit: u8,
     pub pressed: bool,
+    pub host: Option<HostKey>,
 }
 
 /// Frames a chord stays held (M2, GOAL "Conventions"): the sp02 cadence's
@@ -398,8 +409,17 @@ pub fn parse_keys(path: &Path) -> Result<Vec<KeyEvent>, String> {
         let frame: u64 = fields[0]
             .parse()
             .map_err(|_| bad(format!("bad frame number '{}'", fields[0])))?;
-        let positions =
-            key_positions(fields[1]).ok_or_else(|| bad(format!("unknown key '{}'", fields[1])))?;
+        // F2 is the snapshot save (GOAL): a host key the machine acts on,
+        // not a matrix key.
+        let (host, positions) = if fields[1].eq_ignore_ascii_case("f2") {
+            (Some(HostKey::Save), vec![(0u8, 0u8)])
+        } else {
+            (
+                None,
+                key_positions(fields[1])
+                    .ok_or_else(|| bad(format!("unknown key '{}'", fields[1])))?,
+            )
+        };
         let pressed = match fields[2].to_ascii_lowercase().as_str() {
             "press" => true,
             "release" => false,
@@ -411,6 +431,7 @@ pub fn parse_keys(path: &Path) -> Result<Vec<KeyEvent>, String> {
                 row,
                 bit,
                 pressed,
+                host,
             });
         }
     }
@@ -434,9 +455,7 @@ pub fn run_headless(
     };
     let mut machine = SpectrumMachine::new(rom);
     for frame in 1..=frames {
-        for ev in events.iter().filter(|e| e.frame == frame) {
-            machine.bus.set_key(ev.row, ev.bit, ev.pressed);
-        }
+        apply_key_events(&mut machine, &events, frame, None);
         machine.frame();
     }
     let pixels = render_frame(&machine.bus, frames);
@@ -615,8 +634,8 @@ fn load_z80(rom: &[u8], path: &Path, d: &[u8]) -> Result<SpectrumMachine, String
         sp: le16(h, 8),
         a: h[0],
         f: h[1],
-        b: h[17],
-        c: h[18],
+        b: h[3],
+        c: h[2],
         d: h[13],
         e: h[14],
         h: h[4],
@@ -632,7 +651,7 @@ fn load_z80(rom: &[u8], path: &Path, d: &[u8]) -> Result<SpectrumMachine, String
     );
     m.cpu.set_i(h[10]);
     m.cpu.set_r_reg(h[11] | ((flags & 1) << 7));
-    m.cpu.set_im(h[29]);
+    m.cpu.set_im(h[29] & 3); // bits 0-1: interrupt mode (z80format.htm)
     m.cpu.set_iff2(h[28] != 0);
     m.cpu.set_int_on(h[27] != 0);
     m.bus.set_border((flags >> 1) & 7);
@@ -726,14 +745,148 @@ pub fn run_headless_snapshot(
     };
     let mut machine = load_snapshot(rom, file)?;
     for frame in 1..=frames {
-        for ev in events.iter().filter(|e| e.frame == frame) {
-            machine.bus.set_key(ev.row, ev.bit, ev.pressed);
-        }
+        apply_key_events(&mut machine, &events, frame, Some(file));
         machine.frame();
     }
     let pixels = render_frame(&machine.bus, frames);
     png_rgb(screenshot, FRAME_W, FRAME_H, &pixels)
         .map_err(|e| format!("{}: cannot write: {e}", screenshot.display()))
+}
+
+/// The path F2 saves to (GOAL "How a person uses it": next to the loaded
+/// file, or in the current directory): the loaded file's stem with a `.z80`
+/// extension, else `snapshot.z80` in the cwd.
+pub fn snapshot_save_path(loaded: Option<&Path>) -> std::path::PathBuf {
+    loaded
+        .map(|p| p.with_extension("z80"))
+        .unwrap_or_else(|| std::path::PathBuf::from("snapshot.z80"))
+}
+
+/// The v1 compressor (z80format.htm): runs of at least five equal bytes are
+/// coded `ED ED xx yy` ("byte yy repeated xx times"); ED runs of two or more
+/// are coded `ED ED 02 ED`; a literal ED directly before a coded run keeps
+/// one byte of the run literal (the spec's `ED 6*00` -> `ED 00 ED ED 05 00`),
+/// because the decoder reads `ED ED` as the code prefix.
+fn z80_compress(data: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = 0;
+    let mut prev_ed = false;
+    while i < data.len() {
+        let mut n = 1;
+        while i + n < data.len() && data[i + n] == data[i] {
+            n += 1;
+        }
+        let v = data[i];
+        if v == 0xED && n >= 2 {
+            let mut left = n;
+            while left > 0 {
+                let c = left.min(255) as u8;
+                out.extend_from_slice(&[0xED, 0xED, c, 0xED]);
+                left -= c as usize;
+            }
+            i += n;
+            prev_ed = true;
+            continue;
+        }
+        if n >= 5 && !(prev_ed && n < 6) {
+            let mut left = if prev_ed { n - 1 } else { n };
+            if prev_ed {
+                out.push(v); // break the ED-ED adjacency
+            }
+            while left >= 5 {
+                let c = left.min(255) as u8;
+                out.extend_from_slice(&[0xED, 0xED, c, v]);
+                left -= c as usize;
+            }
+            for _ in 0..left {
+                out.push(v);
+            }
+            i += n;
+            prev_ed = false;
+            continue;
+        }
+        out.push(v);
+        prev_ed = v == 0xED;
+        i += 1;
+    }
+    out
+}
+
+/// Save the running machine as a .z80 version 1 snapshot (GOAL "How a person
+/// uses it": F2 writes it and shows its name; z80format.htm's header — A, F,
+/// BC, HL, PC at 6-7, SP, I, R with bit 7 in the flags' bit 0, flags with
+/// the border in bits 1-3 and the compressed bit 5, DE, BC', DE', HL', A',
+/// F', IY, IX, IFF1, IFF2, IM — then the 48K compressed and ended
+/// `00 ED ED 00`). Errors are strings for the CLI's one-line report.
+pub fn save_z80_v1(machine: &SpectrumMachine, path: &Path) -> Result<(), String> {
+    let st = machine.cpu.get_state();
+    let (af2, bc2, de2, hl2) = machine.cpu.shadow_regs();
+    let r = machine.cpu.r();
+    let mut h = [0u8; 30];
+    h[0] = st.a;
+    h[1] = st.f;
+    h[2] = st.c; // BC, LSB (C) first
+    h[3] = st.b;
+    h[4] = st.h;
+    h[5] = st.l;
+    h[6] = st.pc as u8;
+    h[7] = (st.pc >> 8) as u8;
+    h[8] = st.sp as u8;
+    h[9] = (st.sp >> 8) as u8;
+    h[10] = machine.cpu.i();
+    h[11] = r & 0x7f; // R's bit 7 is not significant here
+    h[12] = (r >> 7) | ((machine.bus.border() & 7) << 1) | 0x20; // bit 0 = R7, bits 1-3 border, bit 5 compressed
+    h[13] = st.d;
+    h[14] = st.e;
+    h[15] = bc2 as u8;
+    h[16] = (bc2 >> 8) as u8;
+    h[17] = de2 as u8;
+    h[18] = (de2 >> 8) as u8;
+    h[19] = hl2 as u8;
+    h[20] = (hl2 >> 8) as u8;
+    h[21] = (af2 >> 8) as u8; // A'
+    h[22] = af2 as u8; // F'
+    h[23] = st.iy as u8;
+    h[24] = (st.iy >> 8) as u8;
+    h[25] = st.ix as u8;
+    h[26] = (st.ix >> 8) as u8;
+    h[27] = u8::from(machine.cpu.int_enabled()); // 0 = DI, otherwise EI
+    h[28] = u8::from(machine.cpu.iff2());
+    h[29] = machine.cpu.im() & 3; // bits 0-1: interrupt mode
+    let mut ram = vec![0u8; 49152];
+    for (i, b) in ram.iter_mut().enumerate() {
+        *b = machine.bus.peek(0x4000 + i as u16);
+    }
+    let mut out = Vec::with_capacity(30 + 49152 + 4);
+    out.extend_from_slice(&h);
+    out.extend_from_slice(&z80_compress(&ram));
+    out.extend_from_slice(&[0x00, 0xED, 0xED, 0x00]);
+    std::fs::write(path, &out).map_err(|e| format!("{}: cannot write: {e}", path.display()))
+}
+
+/// One frame's key events: matrix keys to the keyboard, the F2 host key to
+/// the snapshot save (GOAL: F2 writes the .z80 next to the loaded file and
+/// shows its name on one line; a failed save reports one line and the run
+/// goes on).
+fn apply_key_events(
+    machine: &mut SpectrumMachine,
+    events: &[KeyEvent],
+    frame: u64,
+    loaded: Option<&Path>,
+) {
+    for ev in events.iter().filter(|e| e.frame == frame) {
+        if ev.host == Some(HostKey::Save) {
+            if ev.pressed {
+                let path = snapshot_save_path(loaded);
+                match save_z80_v1(machine, &path) {
+                    Ok(()) => println!("{}", path.display()),
+                    Err(e) => println!("{e}"),
+                }
+            }
+            continue;
+        }
+        machine.bus.set_key(ev.row, ev.bit, ev.pressed);
+    }
 }
 
 /// M3a-2 autostart/feed tuning, swept against the real loader (NOTES's M3a-2
@@ -830,6 +983,7 @@ pub fn autostart_events(load_frame: u64, run_frame: u64) -> Vec<KeyEvent> {
             row: k.0,
             bit: k.1,
             pressed,
+            host: None,
         });
         *x += STEP;
     };
@@ -1013,9 +1167,7 @@ pub fn run_tape_machine_hooked(
         events.extend(parse_keys(p)?);
     }
     for frame in 1..=frames {
-        for ev in events.iter().filter(|e| e.frame == frame) {
-            machine.bus.set_key(ev.row, ev.bit, ev.pressed);
-        }
+        apply_key_events(&mut machine, &events, frame, Some(tape));
         if frame == run_frame {
             pairs.armed = true;
             // M3a-2c-r2e: from the autostart's RUN frame the bus holds the
@@ -1285,9 +1437,7 @@ fn run_tty_inner(rom: &[u8], tape: Option<&Path>, out: &mut std::io::Stdout) -> 
         // The autostart's keys and the pair feed arm exactly as the headless
         // tape run applies them (run_tape_machine_hooked): events on their
         // frame, the pair feed armed and the SCR-CT held off from RUN.
-        for ev in events.iter().filter(|e| e.frame == frame) {
-            machine.bus.set_key(ev.row, ev.bit, ev.pressed);
-        }
+        apply_key_events(&mut machine, &events, frame, tape);
         if frame == run_frame {
             if let Some(p) = pairs.as_mut() {
                 p.armed = true;
@@ -1342,6 +1492,19 @@ fn run_tty_inner(rom: &[u8], tape: Option<&Path>, out: &mut std::io::Stdout) -> 
             };
             if is_quit_key(&k) {
                 return Ok(());
+            }
+            // F2 (GOAL "How a person uses it"): save the running machine,
+            // its name on one line — the same act as the headless runs'
+            // F2 host key.
+            if matches!(k.code, KeyCode::F(2)) {
+                if !matches!(k.kind, KeyEventKind::Release) {
+                    let path = snapshot_save_path(tape);
+                    match save_z80_v1(&machine, &path) {
+                        Ok(()) => println!("{}", path.display()),
+                        Err(e) => println!("{e}"),
+                    }
+                }
+                continue;
             }
             // A letter buffers into the word (it flushes on the next
             // non-letter or on idle); its release is a no-op while it buffers
