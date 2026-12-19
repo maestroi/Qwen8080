@@ -2,9 +2,11 @@
 
 The M4 sp04 gate's two reference comparisons and what the author's reference
 pictures actually are. Established 2026-12-19 (premise-false attempt; the rung
-was re-filed with the screenshot clause unsatisfiable).
+was re-filed with the screenshot clause unsatisfiable), then REPAIRED and GREEN
+the same day (the re-filed rung's parameter repair landed: `./checks/sp04.sh`
+→ `sp04: PASS`, evidence `.git/openloop-evidence/sp04.txt`).
 
-## The loading clause is repairable (verified)
+## The loading clause (verified, green at 12288)
 
 The old sp04.sh compared the whole 352x288 shot against the 800x600 reference
 centre-sample (`cmp_ref`) at tolerance 2048 — the M4a-superseded method; at
@@ -15,7 +17,7 @@ downscale of the author's (80,60)-(720,540) region + `checks/png.py diff` — at
 build: `./target/release/i8080 spectrum castawy.tap --headless --frames 1500
 --screenshot …` → screen.py both sides → `png.py diff` → 8666 ≤ 12288). The
 loading screen itself matches the author's loading.png part by part (M4a QA:
-"palette/dither only" delta).
+"palette/dither only" delta). This is the clause sp04 now gates at.
 
 ## The game reaches gameplay under a keys file (verified, our build)
 
@@ -60,15 +62,30 @@ is what we draw (the CPU is faithful: the game runs, reacts, music stops on
 key), and our gameplay screen shows the game's own room-0 layout (score HUD,
 ground band) in the same positions as the reference's HUD.
 
-## What a satisfiable sp04 would gate (theory, for the re-filed rung)
+## The screenshot clause stays palette-loose — the gate tunes it, the [ux] item proves it (verified)
 
-Per the standing ruling the milestone's human check is the [ux] play ("the
-`[ux]` item below is the person's proof" — GOAL's "in play it looks like
-screenshot.png" is a person's judgment of a processed promo image). The headless
-proxy can gate: loading vs loading.png (screen.py-REF, 12288, measured 8666),
-a play run inside the live game window with the O-hold vs no-keys diff > 0
-(the keys file must press/release/press to reach run_play), and the SP04_TAP
-corruption probe failing the gate — plus the `! ©` floor where it belongs.
+The repair keeps the clause (DIRECTION: sp04 stays the gate, the session tunes
+tolerances — LAST wins) at **40960**, the faithful-frame measurement 39098
+(title screen at 9000) plus palette headroom. The unsatisfiability above is
+unchanged by the method swap: black still measures 38628 < 39098 under
+screen.py-REF too (re-measured this pass), so the clause alone cannot exclude
+a black screen; the gate's teeth are the loading clause (black diffs 15634 >
+12288 there), the O-hold-vs-no-keys diff (a frozen product diffs 0), and the
+SP04_TAP probe (blk5 first data byte XOR 0xFF at file offset 489 →
+`sp04: FAIL: loading screen differs … 15634 (> 12288)` rc 1 — seen failing,
+this pass; a truncated tape fails at the CLI's own check, rc 1).
+
+## The live game window, retuned (verified, our build)
+
+After M4c-3's IM 2 fix the game survives: holding O from frame 500 puts the
+game's own screen up from ~8960; the no-keys run reaches it ~9250. The
+O-hold-vs-no-keys diff is non-zero on the window **(8955,9250)** — 4394 px at
+9000 (measured this pass: 0 at 8950, 430 at 8960, 4394 at 8970-9200, 0 at
+9250+; the old 8956-8963/54-56 px window was the dying build's). sp04 captures
+the play run at **9000**. At 9500+ both runs converge (the menu/idle-wrap
+redraws erase the key difference), and the deepest a simple keys file reaches
+is the menu-options screen (41357 from screenshot.png — the room-0 gameplay
+number above is the same screen family); the hero walk is [ux] territory.
 
 Related: [[Castaway Loader Death]] (the M4c-3 IM 2 word-fetch fix this builds
 on).
