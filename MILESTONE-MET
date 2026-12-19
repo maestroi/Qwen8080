@@ -1,3 +1,4 @@
-$ cargo build --release -p i8080-core --example sst_adapter && /home/openloop/.local/bin/openloop sst --set z80 --op "dd 3f" -- ./target/release/examples/sst_adapter
-sst: 1000/1000 cases pass in 1 files, 0 files fail
-(check rc 0; regressions dd 37 / fd 37 → 1000/1000 each; ./verify.sh → verify: OK)
+fix: suite 37 — `cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "37" -- ./target/release/examples/sst_adapter`
+
+    sst: not compared (the adapter does not report them): ei im p q r wz
+    sst: 1000/1000 cases pass in 1 files, 0 files fail   (rc 0)

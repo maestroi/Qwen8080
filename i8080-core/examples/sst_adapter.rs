@@ -210,6 +210,9 @@ fn main() {
         // The WZ key: CB BIT b,(HL)'s X/Y flags are the WZ high byte's
         // bits 3/5 (the generator's BIT_o_irr setXY(WZH) quirk).
         cpu.set_wz(g("wz"));
+        // The Q key: the generator's SCF clears X/Y only when Q != 0, so
+        // the unprefix 37's X/Y rule depends on it (suite 37 item).
+        cpu.set_q(g8("q"));
         cpu.step(&mut bus);
         let writes = std::mem::take(&mut bus.writes);
         drop(bus);

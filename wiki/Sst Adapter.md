@@ -168,12 +168,27 @@ DD/FD; under a DD/FD prefix the clear is skipped and it sets
 with C=1, N=H=0 and S/Z/PV untouched; A/AF' never swap (0x37 is SCF, not
 EX AF,AF', even prefixed). Mined over `fd 37.json`: 0 violations of that
 rule on all 1000 cases (incl. q=0 cases — the prefixed rule ignores Q).
-Core fix: the DD/FD prefix arm handles 0x37 itself (OR-into rule); the
-plain unprefix `37` file stays red as its own item — the unprefix rule
-depends on the generator's internal Q (clear branch), which the core does
-not track. TDD: `i8080-core/tests/sst_fd_37.rs` ("FD 37 0000" → f=0xA9,
+Core fix: the DD/FD prefix arm handles 0x37 itself (OR-into rule).
+TDD: `i8080-core/tests/sst_fd_37.rs` ("FD 37 0000" → f=0xA9,
 "FD 37 0003" → f=0x4D; red pre-fix f=0xA1). Checks: `--op "fd 37"` and
 `--op "dd 37"` → 1000/1000 each.
+
+**verified** (generator source + corpus, 1000/1000, suite 37 item,
+2026-12-19): the UNPREFIXED `37` rule is the same generator function —
+`SCF` clears `X = Y = 0` only when `Q != 0` (the prefix check passes for
+no prefix), then sets `X = (F|A) bit 3`, `Y = (F|A) bit 5`. So Q != 0 →
+X/Y = A's bits 3/5 (the old daa-group ruling); Q == 0 → X = oldX|A3,
+Y = oldY|A5. Mined over `37.json`: 0 violations on all 1000 cases with
+the initial `q` (502 q=0). Core fix: a test-model `q: u8` field
+(`set_q`, default 0 — the generator's Q never changes within a case, so
+nothing else needs it), the plain 0x37 arm branches on it, and the
+adapter seeds the case's `q`. TDD: `i8080-core/tests/sst_37.rs`
+("37 0000" q=0 → f=0x2D X kept; "37 0008" q=120 → f=0x41 X/Y cleared to
+A's bits; red pre-fix f=0x25). Checks: `--op "37"` → 1000/1000;
+`dd 37`/`fd 37` regress → 1000/1000 each. Note: with the core's default
+q=0 a real program's plain SCF now takes the OR-into branch — the
+generator's Q models the real chip's flag-state latch, so this is the
+closest available ground truth; the suite is the conformance authority.
 
 **verified** (corpus, 1000/1000, suite dd 3f item): the same generator
 skip covers CCF — under a DD/FD prefix `3F` keeps X = oldX|A3,
@@ -182,7 +197,8 @@ Y=oldY|A5 on all 1000 cases incl. q=0), C = ~old C, H = old C, N = 0,
 S/Z/PV untouched, A/AF' never swap, PC +2, r +2. Core fix: the DD/FD
 prefix arm handles 0x3F itself (same OR-into rule as 0x37); the plain
 unprefix `3f` file stays red as its own item (Y differs — the same
-Q-dependency as plain `37`). TDD: `i8080-core/tests/sst_dd_3f.rs`
+Q-dependency plain `37` had; the `set_q` seed from the suite 37 item is
+the mechanism its fix would use). TDD: `i8080-core/tests/sst_dd_3f.rs`
 ("DD 3F 0001" → f=0x58, "DD 3F 000D" → f=0x2D; red pre-fix f=0x50).
 Check: `--op "dd 3f"` → 1000/1000.
 

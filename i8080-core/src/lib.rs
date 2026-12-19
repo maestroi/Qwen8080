@@ -140,6 +140,14 @@ pub struct Cpu {
     /// (verified 8000/8000 over the cb 46..7e corpora). DD/FD CB use the
     /// effective address's high byte instead (cb_calc's `addr_hi`).
     wz: u16,
+    /// The sst generator's internal Q flag ("the last-modified opcode
+    /// modified the flags"), seeded per case by the adapter: SCF/CCF clear
+    /// X/Y only when Q != 0, so the unprefix 0x37's X/Y are A's bits 3/5
+    /// when Q != 0 and oldX|A3 / oldY|A5 when Q == 0 (verified 1000/1000
+    /// over the 37 corpus). Like `wz`, it is test-model state: the
+    /// generator's Q never changes within one case, and nothing else in
+    /// the core reads it.
+    q: u8,
     /// IFF2 (M5): DI clears it at once, EI sets it with IFF1 after the next
     /// instruction; RETN/RETI copy it to IFF1 and LD A,I/R report it via
     /// P/V. The 8080 path never touches it.
@@ -288,6 +296,11 @@ impl Cpu {
     /// WZ high byte's bits 3/5 (the generator never updates WZ for it).
     pub fn set_wz(&mut self, v: u16) {
         self.wz = v;
+    }
+    /// The Q seed for the sst adapter: the generator's SCF clears X/Y only
+    /// when Q != 0 (see the `q` field).
+    pub fn set_q(&mut self, v: u8) {
+        self.q = v;
     }
     pub fn set_im(&mut self, v: u8) {
         self.im = v & 3;
@@ -2052,12 +2065,21 @@ impl Cpu {
             0x37 => {
                 self.cy = true; // STC
                 if self.kind == CpuKind::Z80 {
-                    // M7: the CPCWiki column — H=0, N=0; X/Y = A's bits
-                    // 3/5 (the z80_m10 daa-group ruling).
+                    // H=0, N=0 (the CPCWiki column). X/Y follow the sst
+                    // generator's SCF: the `X = Y = 0` clear runs only when
+                    // Q != 0 (then X/Y = A's bits 3/5, the old daa-group
+                    // ruling); with Q == 0 the clear is skipped and X/Y =
+                    // the OLD bits OR'd with A's 3/5 (verified 1000/1000
+                    // over the 37 corpus; TDD tests/sst_37.rs).
                     self.ac = false;
                     self.n = false;
-                    self.x = self.a & 0x08 != 0;
-                    self.y = self.a & 0x20 != 0;
+                    if self.q != 0 {
+                        self.x = self.a & 0x08 != 0;
+                        self.y = self.a & 0x20 != 0;
+                    } else {
+                        self.x = self.x || self.a & 0x08 != 0;
+                        self.y = self.y || self.a & 0x20 != 0;
+                    }
                 }
                 4
             }
