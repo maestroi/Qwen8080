@@ -2648,7 +2648,10 @@ pub const SP_FRAME_TSTATES: u64 = 69_888;
 ///   of A8-A15 (the Z80's IN A,(n) takes the high byte from A; IN r,(C)
 ///   from B): bits 0-4 = that row's five keys, 0 = pressed; several rows
 ///   selected reads the logical AND of them (48K reference, Port 0xfe);
-///   bit 6 = the EAR tape input (no tape: 1), bits 5 and 7 read 1;
+///   bit 6 = the EAR tape input (quiet reads 0 — the z80doc fixture's
+///   author read 0xBF at the suite's `.incheck` gate; the 48K reference's
+///   bit-6 value is machine/OUT-dependent, GOAL excludes the speaker
+///   circuitry), bits 5 and 7 read 1;
 /// - odd ports: the open bus (0xFF);
 /// - one IM1 maskable interrupt per 69888-T-state frame.
 pub struct SpectrumBus {
@@ -2674,7 +2677,12 @@ pub struct SpectrumBus {
 
 impl SpectrumBus {
     /// A machine with `rom` loaded at 0000h (zero-padded up to 16K), RAM
-    /// zeroed, border black, no keys, EAR quiet (reads 1).
+    /// zeroed, border black, no keys, EAR quiet (bit 6 reads 0 — the
+    /// z80doc fixture's author read 0xBF at the suite's `.incheck` gate on
+    /// his real 48K; main.asm `cp 0xbf` / "Expected:BF", changes.txt 1.1.
+    /// The 48K reference's bit-6 value is machine/OUT-dependent — GOAL
+    /// excludes the MIC/EAR speaker circuitry — so the quiet state pins the
+    /// fixture's observed value).
     pub fn new(rom: &[u8]) -> SpectrumBus {
         assert!(rom.len() <= 0x4000, "ROM image overflows 0000-3FFF");
         let mut bus = SpectrumBus {
@@ -2683,7 +2691,7 @@ impl SpectrumBus {
             border: 0,
             keys: [0; 8],
             saw_key: false,
-            ear: true,
+            ear: false,
             seen: 0,
             irq_pending: None,
             scr_hold: false,
@@ -2796,7 +2804,9 @@ impl Bus for SpectrumBus {
             }
         }
         // bits 0-4: 0 where any selected row has the key pressed (the AND
-        // of the rows); bit 5 and 7 always 1; bit 6 = EAR; bits 8+ unused.
+        // of the rows); bit 5 and 7 always 1; bit 6 = EAR (quiet reads 0 —
+        // the z80doc author's 48K read 0xBF at the `.incheck` gate);
+        // bits 8+ unused.
         (0x1F & !pressed_any) | 0x80 | 0x20 | (u8::from(self.ear) << 6)
     }
 

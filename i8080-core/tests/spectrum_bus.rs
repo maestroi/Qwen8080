@@ -40,30 +40,37 @@ fn border_out_even_ports() {
 #[test]
 fn keyboard_in_half_rows() {
     let mut b = bus();
-    // No keys, no tape: bits 0-4 = 1, bits 5/7 = 1, EAR (bit 6) = 1.
-    // The 48K reference's own example reads 0xFF/0xBF with no key down.
-    assert_eq!(b.in_port16(0xFEFE), 0xFF);
-    assert_eq!(b.in_port16(0x7FFE), 0xFF);
+    // No keys, no tape: bits 0-4 = 1, bits 5/7 = 1, EAR (bit 6) = 0 —
+    // the quiet IN reads 0xBF, the z80doc fixture's author read at every
+    // `.incheck` gate on his real 48K (main.asm `cp 0xbf`/"Expected:BF",
+    // changes.txt 1.1). The 48K reference's Port 0xfe section says the
+    // bit-6 value is machine/OUT-dependent (real machines show 191/255
+    // alternating with the last OUT's bits 3/4 — the shared ULA pin 28);
+    // GOAL excludes the MIC/EAR speaker circuitry, so the quiet state pins
+    // the fixture's observed 0xBF (re-recorded from the old 0xFF idle,
+    // which came from the "no tape: 1" reading of the same reference).
+    assert_eq!(b.in_port16(0xFEFE), 0xBF);
+    assert_eq!(b.in_port16(0x7FFE), 0xBF);
     // Odd port: open bus.
     assert_eq!(b.in_port16(0x00FF), 0xFF);
     // Z pressed: row A8 (high byte 0xFE), bit 1 -> bit 1 reads 0.
     b.set_key(0, 1, true);
-    assert_eq!(b.in_port16(0xFEFE), !0x02);
+    assert_eq!(b.in_port16(0xFEFE), 0xBF & !0x02);
     // ... and only that row sees it (AND semantics need the row selected).
-    assert_eq!(b.in_port16(0xFDFE), 0xFF);
+    assert_eq!(b.in_port16(0xFDFE), 0xBF);
     b.set_key(0, 1, false);
-    assert_eq!(b.in_port16(0xFEFE), 0xFF);
+    assert_eq!(b.in_port16(0xFEFE), 0xBF);
     // SPACE on row A15 (high byte 0x7F), bit 0.
     b.set_key(7, 0, true);
-    assert_eq!(b.in_port16(0x7FFE), !0x01);
+    assert_eq!(b.in_port16(0x7FFE), 0xBF & !0x01);
     // High byte 0x00 selects every row: the AND shows the pressed key
-    // (the 48K reference's "XOR A/IN A,(FE)" example).
-    assert_eq!(b.in_port16(0x00FE), !0x01);
-    // EAR quiet reads 1; a tape pulling it reads 0.
-    b.set_ear(false);
-    assert_eq!(b.in_port16(0xFEFE) & 0x40, 0);
+    // (the 48K reference's "XOR A/IN A,(FE)" example — the gate's read).
+    assert_eq!(b.in_port16(0x00FE), 0xBF & !0x01);
+    // EAR quiet is the default (0xBF); a tape pulling it high reads 0xFF.
     b.set_ear(true);
     assert_eq!(b.in_port16(0xFEFE), 0xFF);
+    b.set_ear(false);
+    assert_eq!(b.in_port16(0xFEFE) & 0x40, 0);
 }
 
 #[test]
