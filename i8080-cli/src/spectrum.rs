@@ -1224,6 +1224,18 @@ fn run_tape_machine(
     run_tape_machine_hooked(rom, frames, tape, tune, keys, None)
 }
 
+/// The tuned tape pipeline's machine after `frames` frames — the state the
+/// headless screenshot is drawn from, kept in hand for the tests that compare
+/// the renderers against the bitmap (the CLI's own path writes the file and
+/// drops the machine).
+pub fn run_tape_to_machine(
+    rom: &[u8],
+    frames: u64,
+    tape: &Path,
+) -> Result<SpectrumMachine, String> {
+    run_tape_machine(rom, frames, tape, &TapeTuning::default(), None)
+}
+
 /// The observation hook `run_tape_machine_hooked` takes: called per 4T chunk
 /// with the machine and the chunk-end T-state; `None` is the product path.
 pub type TapeHook<'a> = Option<&'a mut (dyn FnMut(&mut SpectrumMachine, u64) + 'a)>;

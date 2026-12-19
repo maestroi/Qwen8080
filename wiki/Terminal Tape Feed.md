@@ -35,12 +35,19 @@ re-capture**: it passed the cell's PIXEL column (cx*4) where `screen_addr`
 wants the BYTE column (0-31), so every cell cx>=1 read the wrong memory —
 a static repeating-tile texture, not the machine's screen (the `grep
 '[▀▄█]'` needle passed on garbage). Fix: `screen_addr(x0 >> 3, …)` (a 4-px
-cell never straddles two bytes). **Verified** (our build): the 8 s play
-capture vs `--headless --frames 400 --screenshot` cell-diff 1536/1536
-(100%), and a 25 s capture matches a genuinely blank headless frame 1250 —
-the tty picture tracks the machine; `sp_blocks_map.rs` pins the mapping
-(byte-column-1 pattern lands in cells cx=2/3) and the cell-by-cell
-render_frame agreement (159/1536 cells mismatched pre-fix). Consequence:
+cell never straddles two bytes). **Verified** (our build): the tty machine's
+state matches the headless machine at every dumped frame (0..6500, every 50
+and 250 frames, pixel-diff 0 — the picture tracks the machine, no longer a
+frozen texture); `sp_blocks_map.rs` pins the mapping (byte-column-1 pattern
+lands in cells cx=2/3; the cell-by-cell render_frame agreement on the boot
+screen, 159/1536 cells mismatched pre-fix) and `sp_blocks_title.rs` pins the
+title screen at block resolution (frame 2250: every glyph = the quadrant OR
+of the bitmap's ink pixels, render_frame's pixels = the bits in the attr
+colours). The residual per-pixel gap on the title (6697/49152 px, 13.6%) is
+the coarseness block glyphs carry — the logo's checkerboard bytes (0x55/0xaa)
+are sub-quadrant detail; ink==paper cells make bitmap bits invisible in the
+picture (a dominant-colour pixel heuristic misreads them — compare renderers
+against the bitmap, not against recollected pixels). Consequence:
 the tty tests' text needles ("Sinclair Research"/"HELLO") are gone —
 verdict strings are pixels now; sp_tty_input.rs (charset decoded from
 machine memory) and sp02 carry that machine-side proof.
