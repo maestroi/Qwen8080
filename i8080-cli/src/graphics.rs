@@ -224,7 +224,7 @@ pub fn spectrum_sixel_frame(rgb: &[u8], w: u32, h: u32, cols: u16, rows: u16) ->
         rle(&mut out, b'~', w);
         out.push(b'$');
         // One plane per colour register.
-        for reg in 1..regs.len() {
+        for (reg, _) in regs.iter().enumerate().skip(1) {
             out.extend_from_slice(format!("#{reg}").as_bytes());
             let mut x = 0;
             while x < w {
