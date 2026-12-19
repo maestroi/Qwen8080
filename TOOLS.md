@@ -37,6 +37,7 @@ Scratch tools (kept under `tools/`, one line each):
 
 - `tools/crcmodel.py LOG` — folds z80doc SWEEP_LOG traces (V/D dumps; hook documented in its docstring) into the harness's raw reflected CRC-32 and prints the 011/012 doc-CRC comparison. Used to pin z80doc test 012's divergence (M3a-2c-r3).
 - `tools/tty_ptycap.py SECONDS OUT prog...` — runs an i8080 terminal session on a pty for SECONDS (Ctrl-] at SECONDS), saves OUT.raw plus OUT: the replayed 64x24 cell grid (glyph + truecolor fg/bg RGB). The tty-vs-headless picture/pace evidence means.
+- `tools/tty_ptykeys.py SECONDS MARKS OUT prog...` — like tty_ptycap, but sends keys at PTYKEYS="t:hexbytes,..." wall-clock seconds and replays the stream into OUT.mark<k> grids at MARKS (comma-separated seconds) — the tty key-response evidence means (compare marks: a key answer changes the glyphs).
 - `tools/tty_cellcmp.py GRID SHOT.png...` — cell-diff of a tty_ptycap grid (glyph + colour) against headless screenshot PNGs: mismatched px per shot, 0 = the capture is that frame's picture, colours included.
 
 ## verify.sh
