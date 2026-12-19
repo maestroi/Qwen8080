@@ -35,19 +35,48 @@ f9100, f9200, f9250, f9500. Death ∈ (9000, 9050]. Pre-fix the
 reappearance sat between 8990 and 9020 — the fixes did not make it
 worse, and did not save the game either.
 
-## Cause (unverified — next rung's work)
+## Cause (settled this pass: BOTH named candidates refuted; mechanism found, root divergence NOT pinned)
 
-The pre-fix deep trace (NOTES 2026-12-18, probe now reverted) found
-the game entering the ROM key-wait via `CALL 0x0036` at f8936,
-timing out, and the epilogue's extra POP AF eating the return
-address so RET jumped to [0x5DC2] = 0x0000 → ROM boot re-runs →
-copyright back. That chain was recorded on the PRE-fallthrough-fix
-build; under the fixed build the death window moved to (9000, 9050]
-and the chain has NOT been re-verified. Do not assume it carries over.
-A re-run of the transition/stack trace at the new window is the next
-step — the handoff's warning stands: deep traces killed prior
-sessions' context; bracket the window first (this article's method),
-trace narrowly.
+M4c-2 scoped the window (9014, 9015] (death frame bracketed by
+screenshot: f9014 no `©`, f9015 `©` back) and re-traced it on the
+fixed build (lead=0 baseline; the IRQ-lead experiment was reverted).
+Findings, each with the command in NOTES.md:
+
+- **Candidate (a) IRQ ask position — REFUTED as a fix.** Sweeping the
+  IRQ from the frame boundary backwards (`I8080_IRQ_LEAD` T-states,
+  temporary note_cycles change, since reverted): the `! ©` check goes
+  vacuously green at lead ≥ ~1920, but the surviving screens are
+  `R Tape loading error, 0:1` / BASIC-editor garbage, NOT the game —
+  moving the IRQ breaks the loader's own timing. No IRQ position both
+  loads and survives, so (a) cannot be landed without a vacuous pass
+  (DIRECTION/wiki: a dead screen passes the check; do not weaken it).
+- **Candidate (b) `[5dc2]` slot value — REFUTED.** At the CALL 0x0036
+  (t=624520241, f8936.02, sp=5DC2) the slot holds `B8 CC` (the correct
+  return 0xCCB8), re-confirming the handoff. The slot is not diverged.
+- **Mechanism (verified, our build):** the machine enters the ROM at
+  f8936.02 via `CALL 0x0036` and never returns to game code (no
+  ROM→game transition through f9016). The handoff's chain shows why:
+  the game's `6ae3` RETs to `ccb8`, but `ccb8` is NOPs. A sampled
+  region timeline (tests/sp_cast_zero.rs, since removed) pins it:
+  CCB0 is zero at EVERY sample f500…f8934 — it was NEVER code — while
+  B9F0 turns into code between f6000 and f8000 (`D5 11 B3 BA EB FD 6B
+  FD …`) and D0F0 between f8900 and f8934 (`D1 D1 …`). So the game
+  writes those regions late in its run, and its RET target `ccb8`
+  points at a region that never held code. The machine NOP-walks the
+  zeros into the ROM's 15DE dispatch loop, whose fill (0x11DD `ld
+  (hl),02`) then zeroes B9F0/D0F0 outright by f8994-f9000; `[5DC2]`
+  ends 0x0000 and the terminal RET-to-0 matches the pre-fix chain's
+  end state (not its pre-fix cause).
+
+So the death is real and our bug, but the named causes are wrong: the
+divergence is the game's control flow RETing into the never-written
+`ccb8` (and the late B9F0/D0F0 writes). **Why ccb8 is zero / why the
+game RETs there is NOT established** — next rung: trace what writes
+B9F0/D0F0 (the game's late code generation) and whether a write to the
+ccb8 region was dropped or the stack/control flow diverged, scoped
+before f8936 (deep traces killed prior sessions). The pre-fix "extra
+POP AF" chain does NOT carry over (the slot is correct at the CALL;
+ccb8 was never code, not zeroed-after).
 
 ## Ruled out
 
