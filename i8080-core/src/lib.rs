@@ -2085,14 +2085,24 @@ impl Cpu {
             }
             0x3F => {
                 if self.kind == CpuKind::Z80 {
-                    // M7: H := old C, C := ~C, N=0 (the CPCWiki row);
-                    // X/Y = A's bits 3/5 (the daa-group ruling).
+                    // M7: H := old C, C := ~C, N=0 (the CPCWiki row). X/Y
+                    // follow the sst generator's CCF: the `X = Y = 0`
+                    // clear runs only when Q != 0 (then X/Y = A's bits
+                    // 3/5); with Q == 0 the clear is skipped and X/Y = the
+                    // OLD bits OR'd with A's 3/5 (verified 1000/1000 over
+                    // the 3f corpus; same Q rule as the 0x37 arm; TDD
+                    // tests/sst_3f.rs).
                     let old = self.cy;
                     self.ac = old;
                     self.cy = !old;
                     self.n = false;
-                    self.x = self.a & 0x08 != 0;
-                    self.y = self.a & 0x20 != 0;
+                    if self.q != 0 {
+                        self.x = self.a & 0x08 != 0;
+                        self.y = self.a & 0x20 != 0;
+                    } else {
+                        self.x = self.x || self.a & 0x08 != 0;
+                        self.y = self.y || self.a & 0x20 != 0;
+                    }
                 } else {
                     self.cy = !self.cy; // CMC
                 }
