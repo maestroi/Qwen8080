@@ -32,6 +32,9 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
 - The ≡5-mod-8 siblings 5D/65/6D/75/7D obey the same rule (verified: 0 violations
   each over their 1000 cases) but are NOT fixed here — the item scoped ED 55; they
   await their own items.
+- Follow-on (2026-12-19): reporting iff1/iff2 for every file turned the `fb`/
+  `dd fb`/`fd fb` files red (the corpus pins FB as an immediate IFF-setter) —
+  see [[FB Immediate EI]]; fixed, 3000/3000.
 
 ## Still not settable/reportable — adapter gaps, not proven product bugs
 - **theory** (DIRECTION ruling): the port families (`ED IN` 40/48/…/78: the bus

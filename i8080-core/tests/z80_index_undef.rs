@@ -337,8 +337,9 @@ fn dd_80_is_add_a_b_z80_flags() {
     assert_eq!(st.f, 137, "the golden's Z80 flag byte");
 }
 
-/// sst "DD FB 0000": EI under the prefix — pc+2 (the enable itself
-/// rides the core's deferred EI; the golden pins only pc).
+/// sst "DD FB 0000": EI under the prefix — pc+2 (the enable itself sets
+/// IFF1 = IFF2 = 1 at once, per the corpus; tests/sst_fb_ei.rs pins the
+/// flip-flops — this test pins the two-byte length).
 #[test]
 fn dd_fb_is_ei() {
     let (cpu, _ram) = step_case(

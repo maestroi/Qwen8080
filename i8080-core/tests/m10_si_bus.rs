@@ -138,9 +138,12 @@ impl Bus for ProgBus {
 }
 
 #[test]
-fn di_disables_ei_enables_after_the_next_instruction() {
-    // Intel manual: DI clears the interrupt-enable flip-flop at once; EI sets
-    // it only after the next instruction has executed.
+fn di_disables_and_fb_enables_at_once() {
+    // The sst `fb`/`dd fb`/`fd fb` goldens (1000 cases each, all ending
+    // iff1 = iff2 = 1 whatever the initial flip-flops were — see
+    // tests/sst_fb_ei.rs): FB sets IFF1 = IFF2 = 1 in its own instruction;
+    // DI clears both at once. (The old deferred-enable model came from the
+    // Intel manual's EI; the corpus overrides it for this core's FB.)
     let mut bus = ProgBus { mem: [0; 0x100] };
     bus.mem[0] = 0xFB; // EI
     bus.mem[1] = 0x00; // NOP
@@ -148,14 +151,13 @@ fn di_disables_ei_enables_after_the_next_instruction() {
     let mut cpu = Cpu::new();
     assert!(!cpu.int_enabled(), "power-on: interrupts disabled");
     cpu.step(&mut bus); // EI
-    assert!(
-        !cpu.int_enabled(),
-        "EI alone: the enable lands after the NEXT instruction"
-    );
+    assert!(cpu.int_enabled(), "EI: IFF1 = 1 at once");
+    assert!(cpu.iff2(), "EI: IFF2 = 1 at once");
     cpu.step(&mut bus); // NOP
-    assert!(cpu.int_enabled(), "EI then one instruction: interrupts on");
+    assert!(cpu.int_enabled(), "NOP keeps them on");
     cpu.step(&mut bus); // DI
     assert!(!cpu.int_enabled(), "DI turns them off at once");
+    assert!(!cpu.iff2(), "DI clears IFF2 at once");
 }
 
 #[test]

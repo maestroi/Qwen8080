@@ -1,7 +1,8 @@
 //! M9 — interrupts as UM0080 (the Z80 Programmer's Manual, in
 //! .git/openloop-ref/z80-documented.pdf) describes them: a maskable INT is
-//! accepted only while IFF1 is set (the DI/EI flip-flop — EI deferred one
-//! instruction, DI immediate) in every mode (IM 0: the device's restart
+//! accepted only while IFF1 is set (the DI/EI flip-flop — FB (EI) sets
+//! IFF1 = IFF2 = 1 at once per the sst corpus, overriding UM0080's
+//! deferred-EI model for this core; DI immediate) in every mode (IM 0: the device's restart
 //! opcode on the bus; IM 1: 0038h; IM 2: the word read from the vector table
 //! at (I << 8) | vector); acceptance
 //! clears IFF1 (IFF2 kept — LD A,I reports it) and pushes the return
@@ -55,12 +56,9 @@ const SP_AFTER: u16 = SP_INIT.wrapping_sub(2);
 
 #[test]
 fn im1_maskable_accepted_when_enabled() {
-    // LXI SP,0FF00h; IM 1; EI; NOP — the enable lands after the NOP.
+    // LXI SP,0FF00h; IM 1; FB; NOP — FB enabled at once (sst corpus).
     let (mut cpu, mut ram) = run(&[0x31, 0x00, 0xFF, 0xED, 0x56, 0xFB, 0x00], 4);
-    assert!(
-        cpu.int_enabled(),
-        "EI's enable landed after the next instruction"
-    );
+    assert!(cpu.int_enabled(), "FB enabled at once (sst corpus)");
     assert_eq!(cpu.pc(), 0x0007);
     assert_eq!(cpu.sp(), SP_INIT);
     cpu.request_irq(0x00);
@@ -115,7 +113,7 @@ fn im0_accepts_the_devices_restart_opcode() {
 }
 
 #[test]
-fn maskable_ei_deferred_one_instruction_di_immediate() {
+fn maskable_fb_enables_at_once_di_immediate() {
     // Power-on IFF1 = 0: a request stays pending, nothing is accepted.
     let (mut cpu, mut ram) = run(&[0x31, 0x00, 0xFF], 1);
     assert!(!cpu.int_enabled());
@@ -123,22 +121,18 @@ fn maskable_ei_deferred_one_instruction_di_immediate() {
     assert!(!cpu.service_irq(&mut ram), "disabled: not accepted");
     assert!(cpu.irq_pending(), "the request stays pending");
     assert_eq!(cpu.pc(), 0x0003);
-    // EI alone: the enable has NOT landed — still rejected.
+    // FB (EI) sets IFF1 = IFF2 = 1 in its own instruction — the sst
+    // fb/dd fb/fd fb goldens (tests/sst_fb_ei.rs) override UM0080's
+    // deferred-EI model for this core: the request is accepted right away.
     let (mut cpu, mut ram) = run(&[0x31, 0x00, 0xFF, 0xED, 0x56, 0xFB], 3);
-    assert!(!cpu.int_enabled(), "EI defers the enable one instruction");
+    assert!(cpu.int_enabled(), "FB enables at once");
+    assert!(cpu.iff2(), "FB sets IFF2 at once");
     cpu.request_irq(0xCF);
-    assert!(
-        !cpu.service_irq(&mut ram),
-        "no interrupt before EI's one-instruction delay has passed"
-    );
-    // ...and it lands after exactly one more instruction.
-    cpu.step(&mut ram);
-    assert!(cpu.int_enabled());
-    assert!(cpu.service_irq(&mut ram));
+    assert!(cpu.service_irq(&mut ram), "enabled: accepted");
     assert_eq!(cpu.pc(), 0x0038, "IM 1");
-    // EI followed by DI: the pending EI is cancelled, still rejected.
+    // FB then DI: DI clears both at once, still rejected.
     let (mut cpu, mut ram) = run(&[0x31, 0x00, 0xFF, 0xED, 0x56, 0xFB, 0xF3], 4);
-    assert!(!cpu.int_enabled(), "DI cancels a pending EI");
+    assert!(!cpu.int_enabled(), "DI turns them off at once");
     cpu.request_irq(0xCF);
     assert!(!cpu.service_irq(&mut ram));
     assert!(cpu.irq_pending());
@@ -183,8 +177,8 @@ fn i_roundtrip_and_iff2_reporting() {
     assert_eq!(cpu.a(), 0x11, "LD A,I loaded");
     assert_eq!(ram.read(SP_AFTER), 0x00, "P/V = IFF2 = 0 after power-on");
     assert_eq!(ram.read(SP_AFTER + 1), 0x11);
-    cpu.step(&mut ram); // EI
-    cpu.step(&mut ram); // NOP — the enable lands
+    cpu.step(&mut ram); // EI — IFF1 = IFF2 = 1 at once
+    cpu.step(&mut ram); // NOP
     assert!(cpu.int_enabled());
     cpu.step(&mut ram); // LD A,I
     cpu.step(&mut ram); // PUSH AF

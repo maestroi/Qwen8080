@@ -134,11 +134,11 @@ pub struct Cpu {
     im: u8,
     /// Set by HLT; `run_cpm` stops the program when it is true.
     halted: bool,
-    /// Interrupt-enable flip-flop (DI/EI); power-on is disabled.
+    /// Interrupt-enable flip-flop (DI/EI); power-on is disabled. FB (EI)
+    /// sets it — and IFF2 — at once: the sst `fb`/`dd fb`/`fd fb` goldens
+    /// (1000 cases each) all end iff1 = iff2 = 1 whatever the initial
+    /// flip-flops were.
     int_on: bool,
-    /// EI seen: the enable lands only after the NEXT instruction executes
-    /// (Intel manual), so `step` defers it by one.
-    ei_pending: bool,
     /// Maskable interrupt request line (M9): stays asserted until an
     /// interrupt is accepted (`service_irq`).
     irq_pending: bool,
@@ -277,10 +277,9 @@ impl Cpu {
         self.iff2 = on;
     }
     /// IFF1 at load time (a snapshot restores the saved interrupt-enable
-    /// flip-flop; no EI delay is pending after a boot).
+    /// flip-flop).
     pub fn set_int_on(&mut self, on: bool) {
         self.int_on = on;
-        self.ei_pending = false;
     }
     /// The inverse of [`Cpu::set_shadow`]: the shadow set as A<<8|F etc.,
     /// F in the `psw()` encoding (the SingleStepTests adapter reports it as
@@ -834,23 +833,10 @@ impl Cpu {
     /// undefined / 8085-only opcodes are no-ops, so `step` never panics.
     /// Every call bumps the instruction/cycle counters.
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8 {
-        // Peek the opcode: EI's enable must land only after the NEXT
-        // instruction has executed (Intel manual), and `execute` re-reads it.
         self.fetch_r(); // the opcode fetch refreshes R (UM0080)
-        let op = bus.read(self.pc);
-        let ei_before = self.ei_pending;
         let cyc = self.execute(bus);
         self.instrs += 1;
         self.cycles += u64::from(cyc);
-        // The enable lands (CPCWiki: EI sets "iff1 := 1, iff2 := 1
-        // after the next instruction") — `ei_before` excludes the EI
-        // (or a DD/FD-prefixed EI, whose `op` is the prefix byte) that
-        // just ran, so a prefixed EI defers exactly like a plain one.
-        if self.ei_pending && ei_before && op != 0xFB {
-            self.int_on = true;
-            self.iff2 = true;
-            self.ei_pending = false;
-        }
         cyc
     }
 
@@ -2262,16 +2248,16 @@ impl Cpu {
             }
             // ---- machine control (Intel 8080 manual) ----
             0xF3 => {
-                // DI: interrupts off at once, and a pending EI is cancelled
-                // (CPCWiki: "iff1 := 0, iff2 := 0").
+                // DI: interrupts off at once (CPCWiki: "iff1 := 0, iff2 := 0").
                 self.int_on = false;
                 self.iff2 = false;
-                self.ei_pending = false;
                 4
             }
             0xFB => {
-                // EI: interrupts on after the next instruction (see `step`).
-                self.ei_pending = true;
+                // EI: IFF1 = IFF2 = 1 at once (sst fb/dd fb/fd fb goldens —
+                // tests/sst_fb_ei.rs pins the corpus cases).
+                self.int_on = true;
+                self.iff2 = true;
                 4
             }
             // Undefined on the 8080 / 8085-only (RIM SIM): no-op.
