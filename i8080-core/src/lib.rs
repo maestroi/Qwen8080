@@ -1060,14 +1060,26 @@ impl Cpu {
                         // BC--; H = 0, N = 0 (hardwired), P/V = BC != 0
                         // after the decrement, S/Z/C untouched. LDI/LDD
                         // always move one byte (BC = 0 wraps to 0xFFFF);
-                        // the repeats iterate BC times, so BC = 0 iterates
-                        // zero times (the old BC=0 -> 65536 branch swept
-                        // memory and froze the z80doc tape at 089 —
-                        // M3a-2i, tests/z80_blockmove.rs).
+                        // the repeats iterate until BC wraps, so BC = 0
+                        // copies 65536 bytes, as on hardware. M3a-2i had
+                        // changed this to 0 iterations as the "fix" for the
+                        // z80doc 089 freeze; the M3a-2j audit of the
+                        // fixture's actual runner proved the count is NOT
+                        // the cause (089's schedule self-destructs at its
+                        // first BC>=8 pass on ANY faithful machine —
+                        // wiki/Z80doc Stall), so the documented count is
+                        // restored here (tests/z80_blockmove_bc0.rs);
+                        // z80_blockmove.rs's ldir/lddr_bc0_transfers_nothing
+                        // flip with it.
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
                         let count = if sub >= 0xB0 {
-                            u32::from(self.get_rp(0))
+                            let bc = self.get_rp(0);
+                            if bc == 0 {
+                                65_536u32
+                            } else {
+                                u32::from(bc)
+                            }
                         } else {
                             1
                         };

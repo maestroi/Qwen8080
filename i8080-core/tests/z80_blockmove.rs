@@ -1,21 +1,26 @@
-//! M3a-2i — the block-move BC=0 count fix (the z80doc freeze's cause).
+//! M3a-2i/2j — the block-move BC=0 count.
 //!
-//! The core's LDI/LDD/LDIR/LDDR arm ran 65536 copies when BC = 0 on a
-//! repeat ("as on hardware") — that claim is wrong and it froze the
-//! z80doc tape at test 089 (.ldir_nop: LDIR with BC=0, DE=self+1,
-//! HL=mem): the whole-memory sweep rotated every address, corrupting the
-//! harness's `.continue` at 0x8333 into `c0 03 c3 33 83` (RET NZ / INC
-//! BC / JP 0x8333), which self-destructs for either flag value (NOTES
-//! 2026-12-18 handoffs; wiki/Z80doc Stall). Real behaviour: LDI/LDD
-//! always move exactly one byte (BC=0 wraps to 0xFFFF); LDIR/LDDR
-//! iterate BC times, so BC=0 iterates zero times and moves nothing
-//! (z80doc test 089 is the ground-truth case: with the fix 085-088 pass
-//! and 089's stall is gone).
+//! M3a-2i (e0207b4) changed LDIR/LDDR BC=0 from the documented 65536
+//! iterations to 0, believing the 65536 sweep corrupted the z80doc
+//! harness's `.continue` at 0x8333 and froze test 089 (.ldir_nop: LDIR
+//! with BC=0, DE=self+1, HL=mem). The M3a-2j audit of the fixture's
+//! ACTUAL runner (wiki/Z80doc Stall) proved the count is NOT the cause:
+//! 089's schedule self-destructs at its first BC>=8 pass on ANY faithful
+//! machine (the sweep writes `.continue` <- `c0 03 c3 33 83`, an
+//! unescapable RET-NZ/INC-BC/JP livelock; the BC=4/5 passes escape via
+//! the `0e 88`/`31 0c 88` leftovers, the real machine's BC=0x0088
+//! captures). The count is a faithfulness gap, not the freeze's cause.
+//!
+//! So M3a-2j restored the documented count (BC=0 -> 65536, lib.rs's
+//! block-move arm; the sweep rotates every address, so 087/088 pass
+//! under it — their DE=HL makes the sweep a no-op) and pins it here:
+//! LDI/LDD always move exactly one byte (BC=0 wraps to 0xFFFF);
+//! LDIR/LDDR BC=0 sweeps the whole 64K. The full-count discriminators
+//! (mid-sweep + last-iteration bytes) live in tests/z80_blockmove_bc0.rs.
 //!
 //! The sweep discriminator: with SRC = DST + 0x4DC (test 089's own
-//! geometry), the old 65536-copy loop writes mem[DST] <- mem[SRC] on
-//! its first iteration, so "DST untouched" is red on the old code and
-//! green on the fix.
+//! geometry), the 65536-copy loop writes mem[DST] <- mem[SRC] on its
+//! first iteration.
 
 use i8080_core::{run_cpm, Bus, CpmBus, Cpu, CpuKind};
 
@@ -87,55 +92,88 @@ fn ldi_bc0_moves_one_byte() {
     assert_eq!(bus.read(F1) & F_MASK, 0x45, "LDI flags (H=0, P/V=1)");
 }
 
-/// LDIR with BC=0 iterates zero times: nothing moves, no register
-/// changes, P/V = 0. RED on the old code — its 65536-copy sweep writes
-/// mem[DST] <- mem[DST+0x4DC] = the SRC sentinel on the first pass.
-#[test]
-fn ldir_bc0_transfers_nothing() {
-    let mut setup = vec![0x3E, 0xFF, 0xC6, 0x01]; // p1: f=0x51 (Z,H,C)
-    setup.extend_from_slice(&poke(SRC, 0x5A));
-    setup.extend_from_slice(&lxi(2, SRC));
-    setup.extend_from_slice(&lxi(1, DST));
-    setup.extend_from_slice(&lxi(0, 0));
-    let (cpu, mut bus) = run_cpu(&setup, &[0xED, 0xB0], &push_psw());
-    assert_eq!(bus.read(DST), 0x00, "LDIR BC=0 moved nothing");
-    assert_eq!(bus.read(SRC), 0x5A, "the source byte is intact");
-    assert_eq!(
-        ((cpu.h() as u16) << 8) | cpu.l() as u16,
-        SRC,
-        "HL unchanged"
-    );
-    assert_eq!(
-        ((cpu.d() as u16) << 8) | cpu.e() as u16,
-        DST,
-        "DE unchanged"
-    );
-    assert_eq!(((cpu.b() as u16) << 8) | cpu.c() as u16, 0, "BC stays 0");
-    assert_eq!(bus.read(F1) & F_MASK, 0x41, "LDIR flags (P/V=0)");
+/// LDIR with BC=0 iterates 65536 times (the documented count, restored
+/// by M3a-2j): the whole memory rotates by SRC-DST. Iteration 0 writes
+/// mem[DST] <- mem[SRC]; HL/DE/BC all wrap back; P/V = 0. The sweep
+/// overwrites the observation code (and the JMP 0000h terminator), so
+/// the run stops one step past the repeat — the sled to 0000h would
+/// pass 0005h and trip run_cpm's BDOS trap (which rewrites DE), so the
+/// manual stepper is the only clean observation point.
+fn run_sweep(ed: u8, pokes: &[(u16, u8)]) -> (Cpu, CpmBus) {
+    let mut code = vec![0x31, 0x00, 0xFF]; // LXI SP,0FF00h
+    code.extend_from_slice(&[0x3E, 0xFF, 0xC6, 0x01]); // p1: f=0x51 (Z,H,C)
+    for &(a, v) in pokes {
+        code.extend_from_slice(&poke(a, v));
+    }
+    code.extend_from_slice(&lxi(2, SRC));
+    code.extend_from_slice(&lxi(1, DST));
+    code.extend_from_slice(&lxi(0, 0));
+    let ed_addr = 0x0100 + code.len() as u16;
+    code.extend_from_slice(&[0xED, ed]);
+    let mut bus = CpmBus::default();
+    bus.load(&code);
+    let mut cpu = Cpu::with_kind(CpuKind::Z80);
+    cpu.set_pc(0x0100);
+    let mut n = 0u32;
+    while cpu.pc() != ed_addr && n < 4096 {
+        cpu.step(&mut bus);
+        n += 1;
+    }
+    assert_eq!(cpu.pc(), ed_addr, "setup never reached the repeat");
+    cpu.step(&mut bus); // the repeat: 65536 iterations internally on BC=0
+    (cpu, bus)
 }
 
-/// LDDR with BC=0 iterates zero times: nothing moves, no register
-/// changes, P/V = 0. RED on the old code for the same sweep reason.
 #[test]
-fn lddr_bc0_transfers_nothing() {
-    let mut setup = vec![0x3E, 0xFF, 0xC6, 0x01]; // p1: f=0x51 (Z,H,C)
-    setup.extend_from_slice(&poke(SRC, 0x5A));
-    setup.extend_from_slice(&lxi(2, SRC));
-    setup.extend_from_slice(&lxi(1, DST));
-    setup.extend_from_slice(&lxi(0, 0));
-    let (cpu, mut bus) = run_cpu(&setup, &[0xED, 0xB8], &push_psw());
-    assert_eq!(bus.read(DST), 0x00, "LDDR BC=0 moved nothing");
-    assert_eq!(bus.read(SRC), 0x5A, "the source byte is intact");
+fn ldir_bc0_sweeps_65536() {
+    let (cpu, mut bus) = run_sweep(0xB0, &[(SRC, 0x5A)]);
+    assert_eq!(
+        bus.read(DST),
+        0x5A,
+        "LDIR BC=0 iter 0: mem[DST] <- mem[SRC]"
+    );
     assert_eq!(
         ((cpu.h() as u16) << 8) | cpu.l() as u16,
         SRC,
-        "HL unchanged"
+        "HL wrapped back to SRC"
     );
     assert_eq!(
         ((cpu.d() as u16) << 8) | cpu.e() as u16,
         DST,
-        "DE unchanged"
+        "DE wrapped back to DST"
     );
-    assert_eq!(((cpu.b() as u16) << 8) | cpu.c() as u16, 0, "BC stays 0");
-    assert_eq!(bus.read(F1) & F_MASK, 0x41, "LDDR flags (P/V=0)");
+    assert_eq!(
+        ((cpu.b() as u16) << 8) | cpu.c() as u16,
+        0,
+        "BC wrapped to 0"
+    );
+    assert_eq!(cpu.get_state().f & 0x04, 0, "P/V = 0 (BC == 0)");
+}
+
+/// LDDR with BC=0 iterates 65536 times downward: mem[DST] <- mem[SRC]
+/// on iteration 0 (HL/DE step -1), registers wrap, P/V = 0.
+#[test]
+fn lddr_bc0_sweeps_65536() {
+    let (cpu, mut bus) = run_sweep(0xB8, &[(SRC, 0x5A)]);
+    assert_eq!(
+        bus.read(DST),
+        0x5A,
+        "LDDR BC=0 iter 0: mem[DST] <- mem[SRC]"
+    );
+    assert_eq!(
+        ((cpu.h() as u16) << 8) | cpu.l() as u16,
+        SRC,
+        "HL wrapped back to SRC"
+    );
+    assert_eq!(
+        ((cpu.d() as u16) << 8) | cpu.e() as u16,
+        DST,
+        "DE wrapped back to DST"
+    );
+    assert_eq!(
+        ((cpu.b() as u16) << 8) | cpu.c() as u16,
+        0,
+        "BC wrapped to 0"
+    );
+    assert_eq!(cpu.get_state().f & 0x04, 0, "P/V = 0 (BC == 0)");
 }
