@@ -1,3 +1,4 @@
-fix: (suite 3f) — openloop sst --set z80 --op "3f" -- ./target/release/examples/sst_adapter
-sst: 1000/1000 cases pass in 1 files, 0 files fail
-TDD i8080-core/tests/sst_3f.rs: red pre-fix (f=0xCD vs golden 0xED), green after; ./verify.sh -> verify: OK
+fix: (ux) terminal spectrum session draws coloured text blocks — 2026-12-19.
+
+printf 'sleep 8\nscreen /tmp/opencode/uxfix-a.txt\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 -- ./target/release/i8080 spectrum fixtures/castaway/castaway/castawy.tap && grep -q '[▀▄█]' /tmp/opencode/uxfix-a.txt
+→ play: 4 steps passed; grep rc 0 (ITEM-CHECK-PASS); 0 blocks before the fix.

@@ -23,6 +23,21 @@ the pty capture — **verified** about our build):
 - The item check (`openloop play` + castawy.tap) captures the copyright line
   at 3 s (~frame 150, before the 200-frame autostart) and exits 0 on Ctrl-].
 
+The terminal rendering (fix item, 2026-12-19, commit 29b7ba4): `run_tty`'s
+`redraw` used to draw the DISPLAY FILE's codes as charset characters, so a
+game that draws its picture into the 0x4000 bitmap showed a blank terminal
+(the ux report's M4/M6 gap). It now draws the machine's real picture via
+`block_grid` (spectrum.rs, pub): 64x24 cells of 4x8 px, one block glyph each
+(quadrant/half/full), attr ink/paper/bright + the 16-frame flash swap — the
+same pixels `render_frame` makes headless. **Verified** (our build): the
+item check's 8 s capture holds `▀▄█` (0 before), a 200 s capture shows the
+gameplay pattern (`grep -c '[▀▄█▘▗▖▙▚▞▌▐]' /tmp/opencode/uxfix-title.txt`
+→ 20 lines); `cargo test -p i8080-cli --test sp_blocks` pins glyphs/colours
+against GOAL's documented layout. Consequence: the tty tests' text needles
+("Sinclair Research"/"HELLO") are gone — verdict strings are pixels now;
+sp_tty_input.rs (charset decoded from machine memory) and sp02 carry that
+machine-side proof.
+
 TDD: `i8080-cli/tests/sp_tty_tape.rs` (pty_drive, skips unfetched fixture) —
 red on pre-fix code (rc 1, refusal), green after. Related:
 [[Castaway Loader Death]], [[Castaway Sp04 Gate]].
