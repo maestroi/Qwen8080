@@ -100,6 +100,23 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
   state. The BC=0 sweep self-destruct note ([[Z80doc Stall]]) stands: the
   full-run BC=0 sweep overwrites its own code (unchanged by the revert —
   the wall stalled under this model too).
+- Re-verified 2026-12-19 when the loop queued "regression [suite]" (30b3710)
+  asking to restore ed b0/b1/b8/b9 — **verified** at HEAD 30b3710: the item
+  check is rc 1 (`FAIL ed b0 case "ED B0 0000"` — golden BC 0x98ea→0x98e9,
+  PC frozen 0x2d25, X/Y = pc bits 11/13, P=1; the product runs 39146
+  iterations, BC→0, P=0, X/Y = A+last-byte bits 3/1); corpus sweep: 4000/4000
+  cases golden BC = initial−1, 3997/4000 X/Y = pc bits 11/13. At 579f367 the
+  check passes (4000/4000, rc 0) and the only i8080-core commit in
+  579f367..15808cc is this revert (cores identical 579f367 == 149eabf). The
+  contradiction is proven both ways on the same core: 149eabf (one-pass)
+  passes the item check but fails z04 (`ldd<r> (1)` ERROR crc
+  expected:94f42769 found:8c8ba1c9, `ldi<r> (2)` expected:e9ead0ae
+  found:8814ca2e, 63 OK); HEAD passes z04 (rc 0) and fails the item check.
+  The generated corpus and the real ZEXALL ROM's CRCs conflict on pass count
+  + X/Y + P for the same opcodes; GOAL's "everything keeps working" + the
+  QA-passed M10 ruling keep the hardware loop — the item's check can never
+  pass on a ROM-correct product (premise false, recorded in NOTES; the item
+  stays unchecked for the loop's ruling).
 
 ## ED A2/AA/B2/BA + A3/AB/B3/BB — the block I/O family, verified + fixed 2026-12-19 ((suite ed b2) item)
 - **verified** (reference suite, `~/.cache/openloop/sst/z80/ed {a2,aa,a3,ab,b2,ba,b3,bb}.json`,
