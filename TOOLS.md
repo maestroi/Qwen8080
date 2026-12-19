@@ -59,6 +59,7 @@ It deliberately does **not** contain the goal's acceptance checks (running TST80
 - Run (build first: `cargo build --release -p i8080-core --example sst_adapter`):
   `/home/openloop/.local/bin/openloop sst --set z80 --all --op "ed 4a" -- ./target/release/examples/sst_adapter`
   (`--op` names an opcode file or prefix; `--all` reports each failing file's pass count instead of stopping at the first failing case; exit 0 = all pass.)
+- `tools/sstcorpus.py` — corpus rule-mining over the sst corpus (`~/.cache/openloop/sst/z80/<op>.json`): `python3 tools/sstcorpus.py "ed 55" --rule retn` checks every case's golden `final` against a built-in final-state rule (retn = pc←[sp] little-endian, sp+=2, iff1←iff2; compared fields are the real machine's — generator-state keys i/r/ei/p/q/wz excluded; cases whose ram does not cover the rule's reads print as skipped, never as agreement) and prints the violation count + first violating case's fields; `--adapter BIN` additionally runs the sst_adapter per case printing golden-vs-actual first-diff fields. The suite verdict itself stays `openloop sst --op NAME --all`. Tests: `python3 tools/test_sstcorpus.py`.
 
 ## Gotchas
 

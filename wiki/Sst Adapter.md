@@ -233,4 +233,13 @@ f=0xC5 clear branch; red pre-fix f=0xCD). Check: `--op "3f"` →
   arm for its sub-opcode fetch (and each repeated DD/FD prefix; DD CB = 3) —
   so ED 5F loads (r+2)&0x7F and `openloop sst --op "ed 5f"` is 1000/1000.
   RETN/RETI (ED 45/4D): the core implements them and
-  iff is now seeded, but their red counts were not re-run this increment — unverified.
+  iff is now seeded; the ed 55 golden corpus agrees with the RETN-family rule
+  (pc←[sp] LE, sp+=2, iff1←iff2, nothing else touched) on all 1000 cases with
+  0 violations (tools/sstcorpus.py --rule retn, 2026-12-19 — our build, corpus
+  goldens) and the adapter runs 0/1000 mismatches on it.
+- tools/sstcorpus.py (2026-12-19): the corpus rule-mining job committed —
+  `python3 tools/sstcorpus.py "<op>" --rule retn [--adapter BIN]` checks the
+  corpus goldens against a built-in final-state rule (or the adapter per
+  case) and prints violations/first-diff fields; generator-state keys
+  (i/r/ei/p/q/wz) are excluded from comparison and unreadable-ram cases print
+  as skipped, never as agreement. The suite verdict stays `openloop sst`.
