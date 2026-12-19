@@ -1693,6 +1693,17 @@ fn run_tty_inner(rom: &[u8], tape: Option<&Path>, out: &mut std::io::Stdout) -> 
     }
 }
 
+/// The cell's SGR: the palette RGB as truecolor (`38;2`/`48;2`), the machine's
+/// own colours on any terminal that carries them. 16-colour SGR indices ride
+/// the terminal's xterm-order palette instead — QA 2026-12-19: the red planet
+/// rendered green and the magenta dome yellow in tmux.
+pub fn cell_sgr(cell: &BlockCell) -> String {
+    let pal = if cell.bright { PALETTE_BRIGHT } else { PALETTE };
+    let (ir, ig, ib) = pal[usize::from(cell.ink)];
+    let (pr, pg, pb) = pal[usize::from(cell.paper)];
+    format!("\x1b[0;38;2;{ir};{ig};{ib};48;2;{pr};{pg};{pb}m")
+}
+
 /// Emit the cells whose picture changed (glyph, ink, paper, bright): one
 /// cursor positioning plus one colour per cell. The picture is the machine's
 /// real screen — the bitmap's pixels in the attribute colours — as coloured
@@ -1715,19 +1726,10 @@ fn redraw(
             continue;
         }
         shown[idx] = key;
-        let fg = if cell.bright {
-            90 + cell.ink
-        } else {
-            30 + cell.ink
-        };
-        let bg = if cell.bright {
-            100 + cell.paper
-        } else {
-            40 + cell.paper
-        };
         let cy = idx / BLOCK_COLS;
         let cx = idx % BLOCK_COLS;
-        buf.push_str(&format!("\x1b[{};{}H\x1b[0;{fg};{bg}m", cy + 1, cx + 1));
+        buf.push_str(&format!("\x1b[{};{}H", cy + 1, cx + 1));
+        buf.push_str(&cell_sgr(cell));
         buf.push(cell.glyph);
     }
     if buf.is_empty() {
