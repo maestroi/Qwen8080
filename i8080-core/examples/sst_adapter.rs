@@ -17,10 +17,12 @@ struct Ram(Vec<u8>);
 
 /// RAM bus that records every write, so the answer can report memory the
 /// instruction changed (LDI/LDD write to (DE)) even when the case's
-/// initial.ram does not list that address.
+/// initial.ram does not list that address. `ports` is the case's
+/// `"ports"` array — the values IN must return (the block I/O family).
 struct LogBus<'a> {
     ram: &'a mut Ram,
     writes: BTreeMap<u16, u8>,
+    ports: &'a BTreeMap<u16, u8>,
 }
 
 impl Bus for LogBus<'_> {
@@ -30,6 +32,9 @@ impl Bus for LogBus<'_> {
     fn write(&mut self, addr: u16, v: u8) {
         self.writes.insert(addr, v);
         self.ram.0[addr as usize] = v;
+    }
+    fn in_port16(&mut self, port: u16) -> u8 {
+        self.ports.get(&port).copied().unwrap_or(0xFF)
     }
 }
 
@@ -98,6 +103,54 @@ fn ram_pairs(s: &str) -> Vec<(u16, u8)> {
         .collect()
 }
 
+/// Every `[addr,val,...]` pair of the `"ports": [...]` array (the third
+/// element is the direction letter `"r"`/`"w"`; the tool's case line
+/// lists the values IN must return — the block I/O family's port data).
+fn port_triples(s: &str) -> Vec<(u16, u8)> {
+    let Some(start) = s
+        .find("\"ports\"")
+        .and_then(|k| s[k..].find('[').map(|b| k + b))
+    else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let mut nums: Vec<i64> = Vec::new();
+    let mut cur = String::new();
+    let mut depth = 0i32;
+    let mut in_str = false;
+    for c in s[start..].chars() {
+        match c {
+            '"' if depth > 0 => in_str = !in_str,
+            '[' if !in_str => depth += 1,
+            ']' if !in_str => {
+                depth -= 1;
+                if !cur.is_empty() {
+                    nums.push(cur.parse().unwrap_or(0));
+                    cur.clear();
+                }
+                if depth == 1 && nums.len() >= 2 {
+                    // one [addr,val,"r"] triple closed
+                    out.push((nums[0] as u16, nums[1] as u8));
+                    nums.clear();
+                } else if depth == 0 {
+                    break;
+                }
+            }
+            ',' | ' ' if !in_str => {
+                if !cur.is_empty() {
+                    nums.push(cur.parse().unwrap_or(0));
+                    cur.clear();
+                }
+            }
+            _ if !in_str && (c.is_ascii_digit() || c == '-') => {
+                cur.push(c);
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 fn main() {
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -130,9 +183,13 @@ fn main() {
         for (addr, v) in ram_pairs(&initial) {
             ram.0[addr as usize] = v;
         }
+        // The case's port data (the values IN must return): the block
+        // I/O family reads the port and the corpus says what it held.
+        let ports: BTreeMap<u16, u8> = port_triples(&line).into_iter().collect();
         let mut bus = LogBus {
             ram: &mut ram,
             writes: BTreeMap::new(),
+            ports: &ports,
         };
         let mut cpu = Cpu::with_kind(CpuKind::Z80);
         cpu.set_state(&st);

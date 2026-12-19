@@ -42,6 +42,13 @@ pub trait Bus {
     }
 }
 
+/// Odd popcount — the XOR term of the SingleStepTests generator's
+/// `Z80_parity(x) ^ 1` in the block I/O repeat correction (an even
+/// popcount leaves the flag, an odd one flips it).
+fn odd_parity(v: u8) -> bool {
+    v.count_ones() % 2 == 1
+}
+
 /// Which CPU the core executes: the 8080 itself, or the Z80 (the Z80 plan's
 /// M1 `--cpu` selection). The Z80 core starts as the 8080 step loop — 8080
 /// code runs unchanged — and Z80-only execution arrives in M3–M7.
@@ -528,6 +535,30 @@ impl Cpu {
         self.n = tmp & 0x80 != 0;
         self.x = b_new & 0x08 != 0;
         self.y = b_new & 0x20 != 0;
+    }
+
+    /// The reference suite's repeat correction for the block I/O family
+    /// (the SingleStepTests generator's `post_IN_O_R`, pinned by the ED
+    /// B2/BA/B3/BB corpora — 4000 cases, 0 violations under it; see
+    /// wiki/Sst Adapter): while a repeat's pass continues (B != 0), the
+    /// caller has frozen PC on the ED prefix, X/Y = bits 11/13 of that
+    /// PC, and then — C=1 and N=1: PV ^= odd-parity((B-1)&7),
+    /// H = (B&0x0F)==0; C=1 and N=0: PV ^= odd-parity((B+1)&7),
+    /// H = (B&0x0F)==0x0F; C=0: PV ^= odd-parity(B&7), H stays 0.
+    fn block_io_repeat_correction(&mut self, b_new: u8, tmp: u8) {
+        self.x = (self.pc >> 11) & 1 != 0;
+        self.y = (self.pc >> 13) & 1 != 0;
+        if self.cy {
+            if tmp & 0x80 != 0 {
+                self.p ^= odd_parity(b_new.wrapping_sub(1) & 7);
+                self.ac = b_new & 0x0F == 0;
+            } else {
+                self.p ^= odd_parity(b_new.wrapping_add(1) & 7);
+                self.ac = b_new & 0x0F == 0x0F;
+            }
+        } else {
+            self.p ^= odd_parity(b_new & 7);
+        }
     }
 
     /// The ccc condition of a branch opcode (8080a-table.html CCC field).
@@ -1211,65 +1242,79 @@ impl Cpu {
                     // ---- block I/O ----
                     0xA2 | 0xAA | 0xB2 | 0xBA => {
                         // INI/IND (+ INIR/INDR): the port byte (original
-                        // BC — the I/O access precedes the B decrement,
-                        // per the real-hardware trace) goes to (HL), HL
-                        // steps, B--; flags from the CPCWiki formulas
-                        // with tmp2 = tmp + ((C +/- 1) & 0xFF).
+                        // BC — the I/O access precedes the B decrement;
+                        // the corpora's port address is (B<<8)|C with
+                        // the original B, 1000/1000) goes to (HL), HL
+                        // steps, B--; C is NOT written back (the
+                        // generator's WZ quirk, pinned by the corpora);
+                        // base flags from the CPCWiki formulas with
+                        // tmp2 = tmp + ((C +/- 1) & 0xFF) — the 8-bit
+                        // wrap matters (C = 0FFh must give 00h, not
+                        // 100h).
+                        //
+                        // The repeats take the reference suite's rule
+                        // (ED B2/BA corpora, 2000 cases, 0 violations
+                        // under it — see wiki/Sst Adapter): ONE pass per
+                        // execution; while the repeat continues (B != 0
+                        // after the decrement) PC stays on the ED prefix
+                        // with X/Y = bits 11/13 of the prefix and the
+                        // generator's PV/H correction; when the pass
+                        // terminates (B = 0) PC advances to prefix+2 and
+                        // X/Y = 0 (B's bits). This supersedes the
+                        // hardware full loop, as for ED B0/B8.
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
                         let repeat = sub >= 0xB2;
                         let step = if dec { 0xFFFF } else { 1 };
-                        let mut passes = 1u32;
-                        loop {
-                            let bc = self.get_rp(0);
-                            let tmp = bus.in_port16(bc);
-                            bus.write(self.hl(), tmp);
-                            self.set_rp(2, self.hl().wrapping_add(step));
-                            let b_new = self.b.wrapping_sub(1);
-                            self.b = b_new;
-                            // [[C +/- 1] AND 0FFh] — the 8-bit wrap matters
-                            // (C = 0FFh must give 00h, not 100h).
-                            let c1 = if dec {
-                                (bc as u8).wrapping_sub(1)
-                            } else {
-                                (bc as u8).wrapping_add(1)
-                            };
-                            let tmp2 = u16::from(tmp) + u16::from(c1);
-                            self.block_io_flags(b_new, tmp2, tmp);
-                            if !repeat || b_new == 0 {
-                                break;
-                            }
-                            passes += 1;
+                        let bc = self.get_rp(0);
+                        let tmp = bus.in_port16(bc);
+                        bus.write(self.hl(), tmp);
+                        self.set_rp(2, self.hl().wrapping_add(step));
+                        let b_new = self.b.wrapping_sub(1);
+                        self.b = b_new;
+                        let c1 = if dec {
+                            (bc as u8).wrapping_sub(1)
+                        } else {
+                            (bc as u8).wrapping_add(1)
+                        };
+                        let tmp2 = u16::from(tmp) + u16::from(c1);
+                        self.block_io_flags(b_new, tmp2, tmp);
+                        if repeat && b_new != 0 {
+                            // continues: undo this arm's +1 and the
+                            // prefix's +1 — PC stays on the ED prefix —
+                            // then the correction (X/Y from the prefix).
+                            self.pc = self.pc.wrapping_sub(2);
+                            self.block_io_repeat_correction(b_new, tmp);
                         }
-                        Some(if passes > 1 { 21 } else { 16 })
+                        Some(if repeat { 21 } else { 16 })
                     }
                     0xA3 | 0xAB | 0xB3 | 0xBB => {
                         // OUTI/OUTD (+ OUTIR/OTDR): B-- FIRST (the port
-                        // access follows the decrement, per the trace),
-                        // then the port gets (HL), HL steps; flags from
-                        // the same formulas with tmp2 = tmp + L, L read
-                        // after the HL update (the Effect column's
-                        // execution order).
+                        // access follows the decrement, per the trace and
+                        // the corpora's port address), then the port gets
+                        // (HL), HL steps; flags from the same formulas
+                        // with tmp2 = tmp + L, L read after the HL update
+                        // (the Effect column's execution order). The
+                        // repeats: the same one-pass rule and correction
+                        // as the IN family (ED B3/BB corpora, 2000
+                        // cases, 0 violations under it).
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
                         let repeat = sub >= 0xB3;
                         let step = if dec { 0xFFFF } else { 1 };
-                        let mut passes = 1u32;
-                        loop {
-                            let b_new = self.b.wrapping_sub(1);
-                            self.b = b_new;
-                            let tmp = bus.read(self.hl());
-                            let bc = ((b_new as u16) << 8) | self.c as u16;
-                            bus.out_port16(bc, tmp);
-                            self.set_rp(2, self.hl().wrapping_add(step));
-                            let tmp2 = u16::from(tmp) + u16::from(self.l);
-                            self.block_io_flags(b_new, tmp2, tmp);
-                            if !repeat || b_new == 0 {
-                                break;
-                            }
-                            passes += 1;
+                        let b_new = self.b.wrapping_sub(1);
+                        self.b = b_new;
+                        let tmp = bus.read(self.hl());
+                        let bc = ((b_new as u16) << 8) | self.c as u16;
+                        bus.out_port16(bc, tmp);
+                        self.set_rp(2, self.hl().wrapping_add(step));
+                        let tmp2 = u16::from(tmp) + u16::from(self.l);
+                        self.block_io_flags(b_new, tmp2, tmp);
+                        if repeat && b_new != 0 {
+                            self.pc = self.pc.wrapping_sub(2);
+                            self.block_io_repeat_correction(b_new, tmp);
                         }
-                        Some(if passes > 1 { 21 } else { 16 })
+                        Some(if repeat { 21 } else { 16 })
                     }
                     _ => {
                         // Remaining undefined ED sub-opcodes (the 44h..7Ch
