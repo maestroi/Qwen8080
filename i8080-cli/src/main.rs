@@ -1028,8 +1028,8 @@ fn run_play_headless(
 /// ZX Spectrum 48K on the embedded ROM. A bare run is the interactive
 /// terminal session (raw mode, coloured text, Ctrl-] quits); `--headless
 /// --frames N --screenshot out.png [--keys keys.txt]` is the scripted proof.
-/// Tape/snapshot files are later milestones. Everything that is not one of
-/// those is a one-line error and exit 1.
+/// A file argument feeds the tape in either mode (GOAL "How a person uses
+/// it"). Everything that is not one of those is a one-line error and exit 1.
 fn run_spectrum(args: &[&str]) -> ExitCode {
     let mut headless = false;
     let mut frames: Option<u64> = None;
@@ -1071,13 +1071,6 @@ fn run_spectrum(args: &[&str]) -> ExitCode {
             }
         }
     }
-    if !positional.is_empty() && !headless {
-        eprintln!(
-            "i8080: spectrum: {}: a tape needs --headless (see i8080 --help)",
-            positional[0]
-        );
-        return ExitCode::FAILURE;
-    }
     if !headless {
         if !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
             eprintln!(
@@ -1085,7 +1078,17 @@ fn run_spectrum(args: &[&str]) -> ExitCode {
             );
             return ExitCode::FAILURE;
         }
-        return match i8080_cli::spectrum::run_tty(i8080_cli::spectrum::SP48_ROM) {
+        // GOAL "How a person uses it": a file argument in the terminal feeds
+        // the tape the way the headless run does (snapshot files get the
+        // headless run's own parse error until M5a).
+        let result = match positional.first().copied() {
+            Some(tape) => i8080_cli::spectrum::run_tty_tape(
+                i8080_cli::spectrum::SP48_ROM,
+                std::path::Path::new(tape),
+            ),
+            None => i8080_cli::spectrum::run_tty(i8080_cli::spectrum::SP48_ROM),
+        };
+        return match result {
             Ok(()) => ExitCode::SUCCESS,
             Err(why) => {
                 eprintln!("i8080: spectrum: {why}");

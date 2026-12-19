@@ -894,21 +894,59 @@ impl Default for FramePacer {
 /// enough to register once and a held key (the terminal's auto-repeat) kept
 /// down; Ctrl-] quits and leaves the terminal exactly as it was.
 pub fn run_tty(rom: &[u8]) -> Result<(), String> {
+    run_tty_taped(rom, None)
+}
+
+/// The interactive session with a tape (GOAL "How a person uses it":
+/// `i8080 spectrum game.tap` switches on and loads the tape at once): the
+/// same session as [`run_tty`], with the tape fed through EAR exactly the
+/// way [`run_tape_machine_hooked`] feeds it headless — the first block pair
+/// anchored at the tuning's feed frame, the boot `LOAD ""` autostart typed by
+/// the machine's own keys, `RUN` at the first pair's end, and the later
+/// pairs' [`PairFeed`] armed from there.
+pub fn run_tty_tape(rom: &[u8], tape: &Path) -> Result<(), String> {
+    run_tty_taped(rom, Some(tape))
+}
+
+fn run_tty_taped(rom: &[u8], tape: Option<&Path>) -> Result<(), String> {
     let mut out = std::io::stdout();
     if crossterm::terminal::enable_raw_mode().is_err() {
         return Err("cannot initialize the terminal".into());
     }
-    let res = run_tty_inner(rom, &mut out);
+    let res = run_tty_inner(rom, tape, &mut out);
     let _ = crossterm::execute!(out, crossterm::cursor::Show);
     let _ = crossterm::terminal::disable_raw_mode();
     res
 }
 
 /// The session loop: one frame per step — pace the machine, expire the holds,
-/// read the keys, redraw the changed cells; Ctrl-] ends it Ok.
-fn run_tty_inner(rom: &[u8], out: &mut std::io::Stdout) -> Result<(), String> {
+/// read the keys, redraw the changed cells; Ctrl-] ends it Ok. With a tape,
+/// the autostart keys and the tape feed run as in [`run_tape_machine_hooked`].
+fn run_tty_inner(rom: &[u8], tape: Option<&Path>, out: &mut std::io::Stdout) -> Result<(), String> {
     use crossterm::event::{Event, KeyCode, KeyEventKind};
     let mut machine = SpectrumMachine::new(rom);
+    // The tape state, when a file was given: the first pair's feed anchored
+    // at the tuning's feed frame, the later pairs' feed armed at the RUN
+    // frame, and the autostart's `LOAD ""`/`RUN` key events.
+    let mut pairs: Option<PairFeed> = None;
+    let mut events: Vec<KeyEvent> = Vec::new();
+    let mut run_frame = u64::MAX;
+    if let Some(tape) = tape {
+        let tune = TapeTuning::default();
+        let tap =
+            std::fs::read(tape).map_err(|e| format!("{}: cannot read: {e}", tape.display()))?;
+        let (first_pair, rest) =
+            crate::tape_feed::split_tap(&tap, 2).map_err(|e| format!("{}: {e}", tape.display()))?;
+        let specs = tape_specs(&tune);
+        pairs = Some(PairFeed::new(&rest, specs, tune.block_hold)?);
+        let start1 = tune.feed_start_frame * SP_FRAME_TSTATES;
+        let feed1 = TapeFeed::new_blocks(&first_pair, start1, &specs, tune.block_hold)
+            .map_err(|e| format!("{}: {e}", tape.display()))?;
+        let feed1_end = start1 + feed1.end_time();
+        machine.set_ear_feed(feed1);
+        run_frame = feed1_end / SP_FRAME_TSTATES + tune.run_margin;
+        events = autostart_events(tune.load_frame, run_frame);
+    }
     if out
         .write_all(b"\x1b[2J\x1b[H")
         .and_then(|()| out.flush())
@@ -944,8 +982,32 @@ fn run_tty_inner(rom: &[u8], out: &mut std::io::Stdout) -> Result<(), String> {
     let mut word: Vec<char> = Vec::new();
     let mut last_char = 0u64;
     loop {
-        machine.frame();
         frame += 1;
+        // The autostart's keys and the pair feed arm exactly as the headless
+        // tape run applies them (run_tape_machine_hooked): events on their
+        // frame, the pair feed armed and the SCR-CT held off from RUN.
+        for ev in events.iter().filter(|e| e.frame == frame) {
+            machine.bus.set_key(ev.row, ev.bit, ev.pressed);
+        }
+        if frame == run_frame {
+            if let Some(p) = pairs.as_mut() {
+                p.armed = true;
+            }
+            machine.bus.set_scr_hold(true);
+        }
+        if pairs.is_some() {
+            let frame_start = machine.cpu.cycles();
+            while machine.cpu.cycles().wrapping_sub(frame_start) < SP_FRAME_TSTATES {
+                machine.run_budget(4);
+                if let Some(p) = pairs.as_mut() {
+                    let t = machine.cpu.cycles();
+                    let pc = machine.cpu.pc();
+                    p.tick(&mut machine, t, pc);
+                }
+            }
+        } else {
+            machine.frame();
+        }
         let mut released_now = false;
         if lane.as_ref().is_some_and(|(_, until)| frame >= *until) {
             if let Some((chord, _)) = lane.take() {
