@@ -1498,7 +1498,18 @@ fn run_tty_inner(
     let mut frame = 0u64;
     // The real machine's pace: one frame per 19.968 ms of wall clock, so the
     // screen is watchable (the copyright window lasts its 2.4 s, the K cursor
-    // flashes at the real 320 ms phase) — see FramePacer.
+    // flashes at the real 320 ms phase) — see FramePacer. A tape run is the
+    // exception: GOAL's non-goals are "loading at real tape speed", and the
+    // tape decodes at the ROM's own pulse rate in machine T-states, so at the
+    // real-time pace a game's loading screen only appears after the tape's
+    // full real-time length (Castaway's art ~frame 1400 = 28 s — a person
+    // stares at a dead blank screen that long). A tape run therefore races at
+    // the host's speed, the same "as fast as the host can" as the headless
+    // mode: the picture (and the game) land within a second or two, and the
+    // loading screen is on screen promptly instead of a dead machine. The
+    // snapshot boot (no tape feed) stays real-time paced — a resumed game is
+    // watchable at the machine's own rate.
+    let paced = pairs.is_none();
     let mut pacer = FramePacer::new();
     // Typed keys go through a single lane: one chord held at a time — the ROM
     // scans one key per pass, so a burst of simultaneous presses loses keys
@@ -1693,7 +1704,9 @@ fn run_tty_inner(
         } else {
             redraw(&machine, out, frame, &mut shown)?;
         }
-        pacer.wait();
+        if paced {
+            pacer.wait();
+        }
     }
 }
 
