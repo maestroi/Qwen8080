@@ -1,5 +1,3 @@
-fix: suite ed 6d — ED 6D joins the RETN/RETI arm; sst ed 6d 1000/1000.
-$ cargo build --release -p i8080-core --example sst_adapter && openloop sst --set z80 --op "ed 6d" -- ./target/release/examples/sst_adapter
-sst: not compared (the adapter does not report them): ei i im p q r wz
-sst: 1000/1000 cases pass in 1 files, 0 files fail
-rc 0
+fix: (suite ed 75) — command: cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "ed 75" -- ./target/release/examples/sst_adapter
+output: sst: 1000/1000 cases pass in 1 files, 0 files fail (exit 0)
+Pre-fix: FAIL ed 75 case "ED 75 0000" — pc want 0x8024 got 0x10b8, sp want 0x51b got 0x519, iff1 want 0x1 got 0x0 (ED catch-all no-op). Fix: 0x75 added to the 0x45|0x4D|0x55|0x5D|0x65|0x6D arm in i8080-core/src/lib.rs. TDD i8080-core/tests/sst_ed_75.rs red pre-fix, green after; ./verify.sh -> verify: OK. Commit 15d48a9.
