@@ -77,22 +77,39 @@ printf 'git status: %s\n' "$st" >>"$log"
 # (a) the fetch_* caches in fixtures/ — fetch_zip/fetch_tar refill with a
 # destructive `rm -rf` and fetch_fixture writes a shared `.part` file, so
 # parallel gates refetch into each other; (b) cargo's shared target-dir
-# lock, serialising every gate that re-runs ./verify.sh (sw01, cpm01 and
-# m01 — and sw01 re-runs cpm01-cpm09 itself, so a shared target makes its
+# lock, serialising every gate that re-runs ./verify.sh (sw01 and m01 —
+# and sw01 re-runs cpm01-cpm09 itself, so a shared target makes its
 # verify.sh builds queue behind each other instead of running); (c)
 # evidence and fixture writes — sw01's nested cpm01-cpm09 gates truncate
 # and append the very .git/openloop-evidence/<gate>.txt files and
-# $REPO_DIR/fixtures/<gate>.img files the top-level gates are using.
+# $REPO_DIR/fixtures/<gate>.img files a top-level launch of the same
+# gate would use.
+# De-duplication (this increment): cpm01-cpm08 are NOT launched
+# top-level at all. sw01 already runs checks/cpm01.sh…cpm09.sh in
+# full through its nested pool (cpm01 keeping its own ./verify.sh),
+# so launching them again top-level ran eight gates twice and
+# ./verify.sh three times in one sp07 run — duplicated CPU work, not
+# contention, is what pushed the aggregate past 600s (measured at
+# HEAD: rc 0 in 699s). sp07 therefore launches every gate once: it
+# waits for sw01's PID and harvests sw01's fresh same-run evidence —
+# the sw01.txt written into sw01's private worktree git-dir after
+# sp07 started (checked newer than a marker stamped just before
+# launch, never a stale file) — for each cpm01-cpm08 `cpmNN: PASS`
+# line, failing if sw01's rc is non-zero or any such line is
+# missing. cpm09, which sp07 never launched top-level, rides the
+# same nested run. Every sub-gate still runs in full with its own
+# ./verify.sh; only the duplicate launches (and the cpm01
+# pre-build) are dropped.
 # So: pre-warm the builds and pre-fill + validate every fetch cache
 # serially first (failures are fatal here, never swallowed, so no gate
 # ever refetches into a shared cache), then isolate per gate before any
 # gate launches:
-#   - worktree gates (sw01, cpm01, m01, cpm02-cpm08, z05, z07): a
+#   - worktree gates (sw01, m01, z05, z07): a
 #     private git worktree (private git-dir, hence private evidence),
 #     a private REAL copy of fixtures/ (a hardlink copy would let a
 #     gate's mkdisk/asm write through into the main tree and into a
 #     parallel gate's copy), a backdated checkout so cargo reuses the
-#     pre-warm fingerprints, and a private TMPDIR. The three
+#     pre-warm fingerprints, and a private TMPDIR. The two
 #     ./verify.sh gates additionally get a private hardlinked copy of
 #     target/ symlinked as ./target (hardlinks are read-mostly here:
 #     backdated sources mean no rebuilds, so nothing writes through).
@@ -222,7 +239,7 @@ prepare_worktree() {
 		# never recreate it (seen: sp_tty_cast_load "never
 		# executed"). Building every phase here makes each
 		# verify.sh invocation a pure no-op build + test run.
-		# The three pre-builds run in parallel.
+		# The two pre-builds run in parallel.
 		( cd "$wt" && CARGO_TARGET_DIR="$gatedir/target-$1" \
 			cargo fmt --all -- --check \
 			&& CARGO_TARGET_DIR="$gatedir/target-$1" \
@@ -241,15 +258,7 @@ prepare_worktree() {
 git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
 prebuild_pids=
 prepare_worktree sw01 target
-prepare_worktree cpm01 target
 prepare_worktree m01 target
-prepare_worktree cpm02
-prepare_worktree cpm03
-prepare_worktree cpm04
-prepare_worktree cpm05
-prepare_worktree cpm06
-prepare_worktree cpm07
-prepare_worktree cpm08
 prepare_worktree z05
 prepare_worktree z07
 # prepare_fixtures GATE: private real fixtures copy as Z_FIXTURES for
@@ -271,7 +280,7 @@ done
 # All isolation is prepared before any gate launches; wait for the
 # verify gates' pre-builds and refuse to launch on a failed one.
 wait $prebuild_pids
-for g in sw01 cpm01 m01; do
+for g in sw01 m01; do
 	[ "$(cat "$gatedir/$g.prebuilt" 2>/dev/null)" = 0 ] \
 		|| fail "pre-build for $g failed"
 done
@@ -281,17 +290,25 @@ done
 pool=$(nproc 2>/dev/null || printf '4')
 case $pool in ''|*[!0-9]*) pool=4 ;; esac
 [ "$pool" -ge 1 ] 2>/dev/null || pool=4
-# Launch longest-first (the three ./verify.sh gates — sw01 also re-runs
+# sw01's evidence: its private worktree git-dir (fresh this run, so
+# no stale sw01.txt can exist), resolved by git rather than guessed —
+# a second worktree of the same name gets a suffixed git-dir.
+sw01_log=$(git -C "$gatedir/wt-sw01" rev-parse --absolute-git-dir \
+	|| fail "cannot resolve sw01 worktree git-dir")/openloop-evidence/sw01.txt
+# Freshness marker: stamped just before any gate launches. A harvest
+# below only trusts a sw01.txt not older than this marker.
+: >"$gatedir/sw01.start" || fail "cannot stamp sw01 freshness marker"
+# Launch longest-first (the two ./verify.sh gates — sw01 also re-runs
 # cpm01-cpm09 inside its own worktree — then the rest in original
 # order) so the long tail drains early; the report loop below still
-# walks $gates in the original order.
-# z07 (229s alone) and z05 come early: the three ./verify.sh gates
-# hold pool slots for minutes, and launching z07 last left it starting
-# only after they drained, pushing the total past 600s. All of these
-# are single-threaded emulator runs that overlap the verify gates'
-# real-time pty tests well.
-launch_order="sw01 cpm01 m01 z07 z05 sw02 sw03 sw04 sw05 sw06 sw07 \
-cpm02 cpm03 cpm04 cpm05 cpm06 cpm07 cpm08 \
+# walks $gates in the original order. cpm01-cpm08 have no top-level
+# launch: they are harvested from sw01's nested run (see report).
+# z07 (229s alone) and z05 come early: the two ./verify.sh gates
+# hold pool slots for minutes, and launching z07 last left it
+# starting only after they drained, pushing the total past 600s.
+# All of these are single-threaded emulator runs that overlap the
+# verify gates' real-time pty tests well.
+launch_order="sw01 m01 z07 z05 sw02 sw03 sw04 sw05 sw06 sw07 \
 m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
 z01 z02 z03 z04 z06 z08"
 # Launch GATE, saving output and rc; record the PID in $pids and the
@@ -309,7 +326,7 @@ z01 z02 z03 z04 z06 z08"
 # gets a private TMPDIR.
 launch() {
 	case $1 in
-	sw01|cpm01|m01)
+	sw01|m01)
 		(
 			cd "$gatedir/wt-$1" || exit 1
 			Z_FIXTURES="$gatedir/wt-$1/fixtures" \
@@ -318,7 +335,7 @@ launch() {
 			printf '%s\n' "$?" >"$gatedir/$1.rc"
 		) &
 		;;
-	cpm02|cpm03|cpm04|cpm05|cpm06|cpm07|cpm08|z05|z07)
+	z05|z07)
 		(
 			cd "$gatedir/wt-$1" || exit 1
 			Z_FIXTURES="$gatedir/wt-$1/fixtures" \
@@ -345,6 +362,7 @@ launch() {
 		) &
 		;;
 	esac
+	if [ "$1" = sw01 ]; then sw01_pid=$!; fi
 	if [ -n "$pids" ]; then pids="$pids $!"; else pids=$!; fi
 	if [ -n "$running" ]; then running="$running $1"; else running=$1; fi
 }
@@ -360,7 +378,7 @@ prune() {
 	done
 	running=$kept
 }
-pids= running=
+pids= running= sw01_pid= sw01_wait_rc=1
 for g in $launch_order; do
 	# Keep at most $pool running: prune finished gates, then wait
 	# (briefly) for a slot if the pool is still full.
@@ -371,14 +389,42 @@ for g in $launch_order; do
 	done
 	launch "$g"
 done
+# Harvest cpm01-cpm08 from sw01's nested run, so wait for sw01's own
+# PID first (the bare `wait` below only reaps what is left) and keep
+# its wait rc alongside its .rc file: either non-zero fails every
+# harvested gate.
+if [ -n "$sw01_pid" ]; then
+	wait "$sw01_pid" || sw01_wait_rc=$?
+fi
 wait
+sw01_rc=$(cat "$gatedir/sw01.rc" 2>/dev/null || printf 'missing')
 failed=
 for g in $gates; do
-	rc=$(cat "$gatedir/$g.rc" 2>/dev/null || printf 'missing')
-	printf 'gate %s: rc=%s\n' "$g" "$rc" >>"$log"
-	if [ "$rc" != 0 ] || ! grep -q ': PASS' "$gatedir/$g.out" 2>/dev/null; then
-		failed="$failed $g(rc=$rc)"
-	fi
+	case $g in
+	cpm01|cpm02|cpm03|cpm04|cpm05|cpm06|cpm07|cpm08)
+		# Harvested, not relaunched: sw01's nested run already ran
+		# this gate in full (cpm01 with its own ./verify.sh).
+		# Trust only a fresh same-run sw01.txt: not older than the
+		# pre-launch marker, with sw01 rc 0, and holding this
+		# gate's `cpmNN: PASS` line. Missing line or non-zero
+		# sw01 rc fails the gate — never a skip.
+		printf 'gate %s: harvested from sw01 (sw01 rc=%s, wait rc=%s)\n' \
+			"$g" "$sw01_rc" "$sw01_wait_rc" >>"$log"
+		if [ "$sw01_rc" != 0 ] || [ "$sw01_wait_rc" != 0 ] \
+			|| [ ! -f "$sw01_log" ] \
+			|| [ "$gatedir/sw01.start" -nt "$sw01_log" ] \
+			|| ! grep -q "$g: PASS" "$sw01_log" 2>/dev/null; then
+			failed="$failed $g(harvest from sw01)"
+		fi
+		;;
+	*)
+		rc=$(cat "$gatedir/$g.rc" 2>/dev/null || printf 'missing')
+		printf 'gate %s: rc=%s\n' "$g" "$rc" >>"$log"
+		if [ "$rc" != 0 ] || ! grep -q ': PASS' "$gatedir/$g.out" 2>/dev/null; then
+			failed="$failed $g(rc=$rc)"
+		fi
+		;;
+	esac
 done
 [ -z "$failed" ] || fail "pre-existing gates no longer pass:$failed (see $gatedir/*.out and $log)"
 
