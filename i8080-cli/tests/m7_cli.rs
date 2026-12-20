@@ -20,7 +20,7 @@ fn asm_tst8080_matches_com() {
         eprintln!("fixtures not fetched — skipping");
         return;
     };
-    let out = std::env::temp_dir().join("opencode-m7-cli-out.bin");
+    let out = std::env::temp_dir().join(format!("opencode-m7-cli-out.bin-{}", std::process::id()));
     let _ = std::fs::remove_file(&out);
     let status = Command::new(env!("CARGO_BIN_EXE_i8080"))
         .args(["asm", asm.to_str().unwrap(), "-o", out.to_str().unwrap()])
@@ -52,7 +52,10 @@ fn asm_missing_file_is_one_line_error() {
     // M7 does not refine error wording (M8 does), but a missing source
     // must be a one-line stderr error and exit 1 — never a panic, never
     // a silent success.
-    let out = std::env::temp_dir().join("opencode-m7-cli-missing.bin");
+    let out = std::env::temp_dir().join(format!(
+        "opencode-m7-cli-missing.bin-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_file(&out);
     let status = Command::new(env!("CARGO_BIN_EXE_i8080"))
         .args([

@@ -49,7 +49,7 @@ fn play_on_a_non_terminal_says_so_in_one_line() {
     // --headless for terminal-free proof).
     // A scratch path that exists everywhere (CI runners have no
     // /tmp/opencode): the system temp dir, never a hardcoded scratch dir.
-    let fake = std::env::temp_dir().join("m10-fake-game.bin");
+    let fake = std::env::temp_dir().join(format!("m10-fake-game.bin-{}", std::process::id()));
     std::fs::write(&fake, [0xC3, 0x00, 0x00]).expect("write the fake game");
     let fake = fake.to_string_lossy().into_owned();
     let (ok, _stdout, stderr) = i8080(&["play", &fake]);

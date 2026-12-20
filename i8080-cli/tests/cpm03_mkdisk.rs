@@ -237,7 +237,7 @@ fn tool_data_sits_at_the_mapped_blocks_with_skew() {
 
 #[test]
 fn mkdisk_never_overwrites_without_force() {
-    let dir = std::env::temp_dir().join("opencode-cpm03-mkdisk");
+    let dir = std::env::temp_dir().join(format!("opencode-cpm03-mkdisk-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let img = dir.join("cpm.img");
     let _ = std::fs::remove_file(&img);
@@ -260,7 +260,7 @@ fn mkdisk_never_overwrites_without_force() {
 /// binary — the same paths checks/cpm03.sh runs.
 #[test]
 fn cli_mkdisk_matches_the_contract() {
-    let dir = std::env::temp_dir().join("opencode-cpm03-cli");
+    let dir = std::env::temp_dir().join(format!("opencode-cpm03-cli-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let img = dir.join("cpm.img");
     let _ = std::fs::remove_file(&img);

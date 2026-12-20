@@ -76,7 +76,7 @@ fn no_key_boot_keeps_copyright_no_k() {
 /// frames later (attr bit 7 flips every 16 frames).
 #[test]
 fn first_key_draws_flashing_k() {
-    let dir = std::env::temp_dir().join("sp-k-boot");
+    let dir = std::env::temp_dir().join(format!("sp-k-boot-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let keys = dir.join("keys.txt");
     std::fs::write(&keys, "150 1 press\n156 1 release\n").unwrap();

@@ -12,7 +12,7 @@ use i8080_core::Bus;
 const PROG: &[u8] = &[0x3E, 0x04, 0xD3, 0xFE, 0xC3, 0x00, 0xC0];
 
 fn write_tmp(name: &str, data: &[u8]) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join("i8080-sp-snapshot");
+    let dir = std::env::temp_dir().join(format!("i8080-sp-snapshot-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join(name);
     std::fs::write(&p, data).unwrap();

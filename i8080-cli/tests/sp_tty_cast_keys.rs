@@ -50,7 +50,7 @@ fn tty_castaway_keys_answer_after_load() {
         eprintln!("skip: fixture missing");
         return;
     };
-    let out = std::env::temp_dir().join("sp-tty-cast-keys");
+    let out = std::env::temp_dir().join(format!("sp-tty-cast-keys-{}", std::process::id()));
     let out_s = out.display().to_string();
     let st = Command::new("python3")
         .arg(env!("CARGO_MANIFEST_DIR").to_string() + "/../tools/tty_ptykeys.py")

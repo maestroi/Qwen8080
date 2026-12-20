@@ -112,7 +112,10 @@ fn drive(env: &str, want: &str) -> String {
     }
     let rom = std::path::Path::new("../games/invaders.bin");
     assert!(rom.exists(), "games/invaders.bin must be built (M9)");
-    let cap = format!("/tmp/opencode/graphics-e2e-{want}.txt");
+    let cap = format!(
+        "/tmp/opencode/graphics-e2e-{want}-{}.txt",
+        std::process::id()
+    );
     let mut child = std::process::Command::new("python3")
         .args([
             "../checks/pty_drive.py",

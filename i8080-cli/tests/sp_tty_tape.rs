@@ -106,7 +106,7 @@ fn sp_tty_tape_loads_at_once() {
         eprintln!("skip: fixtures/castaway/castaway/castawy.tap not fetched");
         return;
     }
-    let dir = std::env::temp_dir().join("opencode-sp-tty-tape");
+    let dir = std::env::temp_dir().join(format!("opencode-sp-tty-tape-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let cap = dir.join("capture.bin");
     // The \\x escape stays literal text (pty_drive.py's line.strip() eats a

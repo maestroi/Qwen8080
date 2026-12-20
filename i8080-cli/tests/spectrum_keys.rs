@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use i8080_cli::spectrum::{parse_keys, run_headless, SP48_ROM};
 
 fn dir() -> PathBuf {
-    let d = std::env::temp_dir().join("opencode-spectrum-keys");
+    let d = std::env::temp_dir().join(format!("opencode-spectrum-keys-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     d
 }

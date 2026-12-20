@@ -22,12 +22,12 @@ fn at_100x40_the_score_and_credits_are_ascii_visible_after_coin_and_start() {
     }
     let rom = std::path::Path::new("../games/invaders.bin");
     assert!(rom.exists(), "games/invaders.bin must be built (M9)");
-    let cap = "/tmp/opencode/score-status-e2e.txt";
+    let cap = format!("/tmp/opencode/score-status-e2e.txt-{}", std::process::id());
     // The item's check flow: launch at 100x40, coin, start, capture ~2 s in.
     let mut child = Command::new("python3")
         .args([
             "../checks/pty_drive.py",
-            cap,
+            &cap,
             "10",
             "--",
             "sh",
@@ -57,7 +57,7 @@ fn at_100x40_the_score_and_credits_are_ascii_visible_after_coin_and_start() {
         "pty_drive exited {:?}",
         status.code()
     );
-    let data = std::fs::read(cap).expect("the capture must exist");
+    let data = std::fs::read(&cap).expect("the capture must exist");
     assert!(
         data.windows(15).any(|w| w == b"C coin  1 start".as_slice()),
         "the game screen must draw (the status line, not a crash)"

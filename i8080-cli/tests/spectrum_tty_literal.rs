@@ -96,7 +96,10 @@ fn block_stats(bytes: &[u8]) -> (bool, usize) {
 
 #[test]
 fn spectrum_tty_literal_print_run_hello() {
-    let dir = std::env::temp_dir().join("opencode-spectrum-tty-literal");
+    let dir = std::env::temp_dir().join(format!(
+        "opencode-spectrum-tty-literal-{}",
+        std::process::id()
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let cap = dir.join("capture.bin");
     // The item's play, literal: `10 PRINT "HELLO"` + ENTER, `RUN` + ENTER,

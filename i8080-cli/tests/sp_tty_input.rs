@@ -58,7 +58,7 @@ fn typed_program_survives_early_keys() {
     // `10 PRINT "HELLO"` ENTER, `RUN` ENTER. The keys are the project's own
     // keys.txt encoding (parse_keys), read through the same set-before-frame
     // cadence as the headless run.
-    let dir = std::env::temp_dir().join("sp-tty-input");
+    let dir = std::env::temp_dir().join(format!("sp-tty-input-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let keys = dir.join("keys.txt");
     std::fs::write(

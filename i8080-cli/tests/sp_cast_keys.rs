@@ -29,7 +29,8 @@ fn holding_o_moves_the_hero() {
         eprintln!("skip: fixture missing");
         return;
     };
-    let dir = std::env::temp_dir();
+    let dir = std::env::temp_dir().join(format!("sp-cast-keys-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
     let keys = dir.join("sp-cast-keys-o.txt");
     std::fs::write(&keys, "500 O press\n").expect("write keys");
     let with = dir.join("sp-cast-keys-o.png");

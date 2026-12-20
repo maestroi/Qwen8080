@@ -18,7 +18,7 @@ use i8080_cli::disk::{get_file, put_files};
 use std::path::{Path, PathBuf};
 
 fn image(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("opencode-fix-ed-get");
+    let dir = std::env::temp_dir().join(format!("opencode-fix-ed-get-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join(name);
     std::fs::write(&p, i8080_cli::mkdisk::build_image()).unwrap();
@@ -78,7 +78,7 @@ fn ed_written_file_gets_the_typed_text() {
 #[test]
 fn put_multiple_of_128_with_1a_tail_stays_byte_identical() {
     let img = image("pinned.img");
-    let dir = std::env::temp_dir().join("opencode-fix-ed-get");
+    let dir = std::env::temp_dir().join(format!("opencode-fix-ed-get-{}", std::process::id()));
     let f = dir.join("PADDED.BIN");
     let mut data = vec![0x41u8; 255];
     data.push(0x1A); // 256 bytes, one 128-multiple, 1Ah tail

@@ -158,6 +158,9 @@ prepare_gate() {
 	cp -al "$REPO_DIR/target" "$tdir" \
 		|| fail "target copy for $1 failed"
 	ln -s "$tdir" "$wt/target" || fail "target symlink for $1 failed"
+	# Private TMPDIR: the test suite's scratch paths are pid-unique,
+	# but anything else honouring TMPDIR must not share /tmp either.
+	mkdir -p "$gatedir/tmp-$1" || fail "tmp dir for $1 failed"
 }
 git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
 for g in $gates; do prepare_gate "$g"; done
@@ -181,6 +184,7 @@ launch() { # launch GATE: run it in its worktree, saving output and rc.
 		cd "$gatedir/wt-$1" || exit 1
 		CARGO_TARGET_DIR="$gatedir/target-$1" \
 		Z_FIXTURES="$gatedir/wt-$1/fixtures" \
+		TMPDIR="$gatedir/tmp-$1" \
 			"$gatedir/wt-$1/checks/$1.sh" >"$gatedir/$1.out" 2>&1
 		printf '%s\n' "$?" >"$gatedir/$1.rc"
 	) &

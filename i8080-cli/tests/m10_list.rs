@@ -18,13 +18,13 @@ fn esc_from_the_game_hands_back_a_clean_list_not_the_stale_frame() {
     let manifest = env!("CARGO_MANIFEST_DIR");
     let driver = format!("{manifest}/../checks/pty_drive.py");
     let bin = env!("CARGO_BIN_EXE_i8080");
-    let capture = "/tmp/opencode/m10-list-capture.bin";
+    let capture = format!("/tmp/opencode/m10-list-capture.bin-{}", std::process::id());
     // Boot, coin, start, let the game draw for two seconds, Esc to the list,
     // q to quit. \xNN escapes are decoded by pty_drive.py.
     let actions = "sleep 1.0\nsend C\nsleep 0.3\nsend 1\nsleep 2.0\nsend \\x1b\nsleep 0.8\nsend q\nsleep 0.3\n";
     let mut child = Command::new("python3")
         .arg(&driver)
-        .arg(capture)
+        .arg(&capture)
         .arg("45")
         .arg("--")
         .arg(bin)

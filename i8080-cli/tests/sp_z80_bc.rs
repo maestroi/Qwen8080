@@ -9,7 +9,7 @@ use i8080_cli::spectrum;
 use std::path::PathBuf;
 
 fn write_tmp(name: &str, data: &[u8]) -> PathBuf {
-    let dir = std::env::temp_dir().join("i8080-sp-z80-bc");
+    let dir = std::env::temp_dir().join(format!("i8080-sp-z80-bc-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join(name);
     std::fs::write(&p, data).unwrap();

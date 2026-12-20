@@ -15,7 +15,7 @@ use i8080_cli::boot::{run_headless, BootMachine, Key};
 use std::path::{Path, PathBuf};
 
 fn image(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("opencode-fix-typed-case");
+    let dir = std::env::temp_dir().join(format!("opencode-fix-typed-case-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join(name);
     std::fs::write(&p, i8080_cli::mkdisk::build_image()).unwrap();

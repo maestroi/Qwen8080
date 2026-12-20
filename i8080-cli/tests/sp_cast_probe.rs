@@ -138,7 +138,11 @@ fn cast_death_window_probe() {
         out.push_str(l);
         out.push('\n');
     }
-    std::fs::write("/tmp/opencode/cast-probe.txt", &out).expect("write probe log");
+    std::fs::write(
+        format!("/tmp/opencode/cast-probe.txt-{}", std::process::id()),
+        &out,
+    )
+    .expect("write probe log");
     eprintln!(
         "probe: {} write lines, eof={:?}, ack={:?}",
         log.len(),

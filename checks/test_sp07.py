@@ -85,6 +85,11 @@ class Sp07Clause8(unittest.TestCase):
         self.assertIn("pool=$(nproc", SP07)
         self.assertNotIn("pool=6", SP07)
 
+    def test_per_gate_tmpdir(self):
+        # Gates honour TMPDIR for scratch; a shared /tmp would let
+        # concurrent gates' tests collide on fixed temp paths.
+        self.assertIn('TMPDIR="$gatedir/tmp-$1"', SP07)
+
     def test_longest_first_launch_but_original_order_report(self):
         launch = SP07[SP07.index("launch_order="):SP07.index("launch()")]
         self.assertTrue(launch.index("sw01") < launch.index("sw02"))

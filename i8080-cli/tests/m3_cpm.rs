@@ -51,7 +51,10 @@ fn cpm_runs_program_prints_bdos_output_exit0() {
 
 #[test]
 fn cpm_missing_file_one_line_error_exit1_no_panic() {
-    let missing = std::env::temp_dir().join("i8080-m3-definitely-absent.COM");
+    let missing = std::env::temp_dir().join(format!(
+        "i8080-m3-definitely-absent.COM-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_file(&missing);
     let out = Command::new(env!("CARGO_BIN_EXE_i8080"))
         .arg("cpm")
