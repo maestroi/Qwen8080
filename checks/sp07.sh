@@ -72,14 +72,63 @@ printf 'git status: %s\n' "$st" >>"$log"
 [ -z "$st" ] || fail "the tree is not clean after a fetch-and-run (git status: $st)"
 
 # 8. Every pre-existing command still works: the gates of CHECKS.md.
+# Run concurrently under a bounded pool of 4 (the serial loop ran past the
+# loop's 10m limit). Gates write only their own evidence file and their
+# own fixtures/<gate>-* paths (checked gate by gate: sw01-sw07, cpm01-cpm08,
+# m01-m13, z01-z08) — no two write the same path — except the shared
+# fetch_* caches in fixtures/, which fetch_zip/fetch_tar refill with a
+# destructive `rm -rf` and fetch_fixture with a shared `.part` file. So
+# pre-fill those caches serially first (cache hits afterwards, no gate
+# refetches), then run the gates themselves in parallel. Cargo builds are
+# serialised by cargo's own target-dir lock; ensure_release above has
+# already built the release binary, so later builds are no-ops and no gate
+# rewrites games/invaders.bin under another. Each gate keeps its own
+# `rc == 0` and `: PASS` grep and its line in the evidence log, in the
+# original gate order; a gate that fails is reported, not skipped.
+fetch_fixture BBCBASIC.COM https://raw.githubusercontent.com/rtrussell/BBCZ80/master/bin/cpm/BBCBASIC.COM >/dev/null 2>&1 || true
+fetch_fixture CPUTEST.COM https://altairclone.com/downloads/cpu_tests/CPUTEST.COM >/dev/null 2>&1 || true
+fetch_fixture TST8080.ASM https://altairclone.com/downloads/cpu_tests/TST8080.ASM >/dev/null 2>&1 || true
+fetch_fixture TST8080.COM https://altairclone.com/downloads/cpu_tests/TST8080.COM >/dev/null 2>&1 || true
+fetch_fixture TST8080.PRN https://altairclone.com/downloads/cpu_tests/TST8080.PRN >/dev/null 2>&1 || true
+fetch_fixture 8080EXM.COM https://altairclone.com/downloads/cpu_tests/8080EXM.COM >/dev/null 2>&1 || true
+fetch_fixture 8080PRE.COM https://altairclone.com/downloads/cpu_tests/8080PRE.COM >/dev/null 2>&1 || true
+fetch_fixture ZEXDOC.COM https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexdoc.com >/dev/null 2>&1 || true
+fetch_fixture ZEXALL.COM https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexall.com >/dev/null 2>&1 || true
+fetch_zip cpm2-plm http://www.cpm.z80.de/download/cpm2-plm.zip >/dev/null 2>&1 || true
+fetch_zip 22srcimg http://www.cpm.z80.de/download/22srcimg.zip >/dev/null 2>&1 || true
+fetch_tar hitech https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz >/dev/null 2>&1 || true
+
+gatedir=$(mktemp -d /tmp/opencode/sp07-gates-XXXXXX) || fail "mktemp for gate outputs failed"
+trap 'rm -rf "$gatedir"' EXIT INT TERM
+pool=4
+pids=
+launch() { # launch GATE: run it, saving output and rc under $gatedir.
+	(
+		"$REPO_DIR/checks/$1.sh" >"$gatedir/$1.out" 2>&1
+		printf '%s\n' "$?" >"$gatedir/$1.rc"
+	) &
+	pids="$pids $!"
+}
 for g in sw01 sw02 sw03 sw04 sw05 sw06 sw07 \
 	cpm01 cpm02 cpm03 cpm04 cpm05 cpm06 cpm07 cpm08 \
 	m01 m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
 	z01 z02 z03 z04 z05 z06 z07 z08; do
-	out=$("$REPO_DIR/checks/$g.sh" 2>&1)
-	rc=$?
+	# Keep at most $pool running: when full, reap the oldest launch first.
+	while [ "$(printf '%s' "$pids" | wc -w)" -ge "$pool" ]; do
+		oldest=${pids%% *}
+		wait "$oldest"
+		pids=${pids#* }
+	done
+	launch "$g"
+done
+wait
+for g in sw01 sw02 sw03 sw04 sw05 sw06 sw07 \
+	cpm01 cpm02 cpm03 cpm04 cpm05 cpm06 cpm07 cpm08 \
+	m01 m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
+	z01 z02 z03 z04 z05 z06 z07 z08; do
+	rc=$(cat "$gatedir/$g.rc" 2>/dev/null || printf 'missing')
 	printf 'gate %s: rc=%s\n' "$g" "$rc" >>"$log"
-	{ [ $rc -eq 0 ] && printf '%s\n' "$out" | grep -q ': PASS'; } \
+	{ [ "$rc" = 0 ] && grep -q ': PASS' "$gatedir/$g.out"; } \
 		|| fail "the pre-existing gate $g no longer passes (rc $rc)"
 done
 
