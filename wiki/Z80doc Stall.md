@@ -1,5 +1,50 @@
 # Z80doc stall — the post-089 freeze on the z80doc tape run
 
+## Regression [ci] item re-open (2026-12-20): the wall re-verified fresh; the check cannot pass on a correct product — premise false
+
+- **verified (our build, fresh trace this session, HEAD after the block-arm
+  rework + half-(a))**: 089 livelocks exactly as recorded below. Temporary
+  step() hook (reverted, verify OK): first BC=0 fork at cyc 1256113762 —
+  `f=ff bc=0000 de=8330 hl=880c ix=dd88 iy=fd77 sp=c000` (Z=1); `.continue`
+  now reads `c0 03 c3 33 83`; PC loops 0x8333 with `f=e1` (Z=1), BC
+  incrementing (INC rr — no flags), 3.59M iterations by frame 19000, still
+  looping at run end. The 20000-frame run ends garbled, 0 OK lines, no
+  `Result:` line (rc=0). Tests 000-088 run and pass before it (screen at
+  frame 9300: `000 SELF TEST OK` … `021` in progress; 003-006 `Skipped` —
+  the fixture's own pre-check bytes).
+- **verified (fixture, independent of our code)**: `.ldir_nop` vec
+  (tests.asm): `bc,0x0000, de,self+1, hl,mem, sp,0xc000`, doc CRC
+  `0xef3c3c61`; the 1.1a release (first with the ->NOP' tests) and 1.2a
+  (the latest release — GitHub API, 2023-12-02; nothing newer exists) carry
+  byte-identical vecs and CRCs. readme.txt: values "obtained from a real
+  48K Spectrum with Zilog Z80 CPU"; changes.txt 1.1: the self-overwrite
+  tests were added deliberately.
+- **verified (corpus)**: the sst corpora pin no BC=0 LDIR semantics —
+  `ed b0`: 0/1000 cases with bc=0 (`ed b8` has one BC=0 LDDR case, the
+  generator's model). So the BC=0 count is not suite-arbitrable; the
+  documented hardware behaviour is 65536 iterations (pinned by
+  tests/z80_blockmove_bc0.rs), and the 0-iteration and one-iteration
+  alternatives all still die at idx 544 (BC=9 → the same `.continue`
+  corruption) per the escape analysis below.
+- **Conclusion (theory, strongly supported)**: the wall is a fixture-internal
+  inconsistency, not a product defect — `ef3c3c61` is unreachable from the
+  published 1.1a/1.2a bytes on ANY faithful Z80: the schedule is
+  deterministic, opcode-independent and sst-clean (F=0xff/Z=1 at the fork is
+  machine-independent), the rotation's `.continue` corruption is
+  deterministic, the livelock reads no RAM (Z-driven; Z=0 dies by RET-to-0
+  instead), and NMI/IRQ/ports are audited net-zero (sections below). So
+  `i8080 spectrum z80doc.tap` can never end `Result: all tests passed.` on a
+  correct product with the fixture GOAL/REFERENCES.md pin (v1.2a) → the CI
+  strict z80doc verdict (never weakened) stays red → the regression [ci]
+  item's check (`openloop ci`) cannot green. No product change made: any
+  "fix" would be unfaithful (the zero-pass/65536 routes are both ruled out
+  by the ROM-pinned guards and die anyway). The contradiction with the
+  author's real-machine claim stands recorded: his run must have diverged
+  inside the fixture's expected values or used different bytes. The only
+  legitimate paths out are a future z80test release that repairs the ->NOP'
+  tests, or a GOAL/REFERENCES fixture change — both person/lead decisions,
+  not emulator fixes.
+
 ## The (suite ed b0) one-pass override is WITHDRAWN — the product runs the hardware loop again (2026-12-19, regression [ci] item)
 
 - The (suite ed b0) item's override (4192454: repeats = one pass per
