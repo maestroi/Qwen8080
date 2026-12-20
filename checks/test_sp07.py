@@ -69,6 +69,30 @@ class Sp07Clause8(unittest.TestCase):
         # cargo writes never race a later `cp -al` of the shared target.
         self.assertLess(SP07.index("prepare_gate"), SP07.index("launch()"))
 
+    def test_pre_warm_builds_test_binaries(self):
+        # ./verify.sh is ~190s warm, mostly test execution; a gate
+        # whose target copy must still compile the test suite pays
+        # that build again. The pre-warm must build them first.
+        prewarm = SP07[SP07.index("cargo fmt"):SP07.index("fetch_fixture BBCBASIC")]
+        self.assertIn("cargo test --workspace --no-run", prewarm)
+
+    def test_worktree_sources_backdated(self):
+        # A fresh checkout stamps sources newer than the pre-warm
+        # artifacts, so cargo in the gate would rebuild everything.
+        self.assertIn("touch -h -d @946684800", SP07)
+
+    def test_pool_is_cpu_count_not_oversubscribed(self):
+        self.assertIn("pool=$(nproc", SP07)
+        self.assertNotIn("pool=6", SP07)
+
+    def test_longest_first_launch_but_original_order_report(self):
+        launch = SP07[SP07.index("launch_order="):SP07.index("launch()")]
+        self.assertTrue(launch.index("sw01") < launch.index("sw02"))
+        self.assertTrue(launch.index("cpm01") < launch.index("sw02"))
+        self.assertTrue(launch.index("m01") < launch.index("sw02"))
+        # The report loop still walks the original $gates order.
+        self.assertIn("for g in $gates; do\n\trc=$(cat", SP07)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -92,10 +92,15 @@ printf 'git status: %s\n' "$st" >>"$log"
 # later `cp -al`. Gates keep their own ./verify.sh calls untouched, their
 # `rc == 0` and `: PASS` checks, and their line in the evidence log, in
 # the original gate order; every launched gate is waited for and a failed
-# gate is reported, never skipped.
+# gate is reported, never skipped. The pre-warm also builds the test
+# binaries (`cargo test --no-run`): ./verify.sh is ~190s warm, mostly
+# test execution, and a gate whose hardlinked target copy still has to
+# compile the test suite pays that build again. With the binaries built
+# here, each gate's verify.sh only executes them.
 ( cd "$REPO_DIR" && cargo fmt --all -- --check \
 	&& cargo build --workspace --all-targets \
 	&& cargo clippy --workspace --all-targets -- -D warnings \
+	&& cargo test --workspace --no-run \
 	&& cargo build --release --workspace --all-targets ) >>"$log" 2>&1 \
 	|| fail "pre-warm build failed (see $log)"
 
@@ -135,20 +140,41 @@ cpm01 cpm02 cpm03 cpm04 cpm05 cpm06 cpm07 cpm08 \
 m01 m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
 z01 z02 z03 z04 z05 z06 z07 z08"
 # prepare_gate GATE: private worktree, fixtures copy and target copy.
+# A fresh checkout stamps every source with the current time, newer
+# than the pre-warm artifacts in the hardlinked target copy, so cargo
+# in the gate would rebuild the whole workspace (fmt/build/clippy/
+# tests/release) instead of reusing it. Backdate the checkout to
+# 2000-01-01 so every fingerprint sees the sources as older than the
+# pre-warm artifacts and the gate's cargo invocations are no-ops.
 prepare_gate() {
 	wt=$gatedir/wt-$1
 	tdir=$gatedir/target-$1
 	git -C "$REPO_DIR" worktree add --detach --quiet "$wt" HEAD \
 		|| fail "worktree for $1 failed"
+	find "$wt" -exec touch -h -d @946684800 {} + \
+		|| fail "backdating $1 worktree failed"
 	cp -al "$REPO_DIR/fixtures" "$wt/fixtures" \
 		|| fail "fixtures copy for $1 failed"
 	cp -al "$REPO_DIR/target" "$tdir" \
 		|| fail "target copy for $1 failed"
 	ln -s "$tdir" "$wt/target" || fail "target symlink for $1 failed"
 }
+git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
 for g in $gates; do prepare_gate "$g"; done
 
-pool=6
+# One gate per CPU: a pool above nproc only oversubscribes the
+# multi-threaded cargo test runs inside the verify.sh gates.
+pool=$(nproc 2>/dev/null || printf '4')
+case $pool in ''|*[!0-9]*) pool=4 ;; esac
+[ "$pool" -ge 1 ] 2>/dev/null || pool=4
+# Launch longest-first (the three ./verify.sh gates — sw01 also re-runs
+# cpm01-cpm09 inside its own worktree — then the rest in original
+# order) so the long tail drains early; the report loop below still
+# walks $gates in the original order.
+launch_order="sw01 cpm01 m01 sw02 sw03 sw04 sw05 sw06 sw07 \
+cpm02 cpm03 cpm04 cpm05 cpm06 cpm07 cpm08 \
+m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
+z01 z02 z03 z04 z05 z06 z07 z08"
 pids=
 launch() { # launch GATE: run it in its worktree, saving output and rc.
 	(
@@ -163,7 +189,7 @@ launch() { # launch GATE: run it in its worktree, saving output and rc.
 	# the list (the pool spun until the loop's 10m kill).
 	if [ -n "$pids" ]; then pids="$pids $!"; else pids=$!; fi
 }
-for g in $gates; do
+for g in $launch_order; do
 	# Keep at most $pool running: when full, reap the oldest launch first.
 	while [ -n "$pids" ] && [ "$(printf '%s' "$pids" | wc -w)" -ge "$pool" ]; do
 		oldest=${pids%% *} # whole string when it is the only pid
