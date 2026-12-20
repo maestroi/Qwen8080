@@ -15,7 +15,13 @@ The Spectrum done state is gated by `checks/sp07.sh` (evidence
   after launching cpm09 behind sw01's top verify (056dd3f, its
   fresh-clone target is independent) rc 0 in 594s (PASS, sw01 504s),
   cpm01–cpm08 harvested from sw01's nested run. Margin is 6s, so
-  host variance can flip it.
+  host variance can flip it. At HEAD 0dd5934 a re-measured run hit
+  exactly 600s (FAIL, sw01 510s); launching cpm01 behind sw01's top
+  verify too (51ab7f6, assertions unchanged, cpm01 keeps its own
+  ./verify.sh) gives rc 0 in 519s (sw01 411s; standalone sw01 277s,
+  worktree repro 281s). One intermediate sp07 run failed at sw01
+  (124s) under pool contention with m01/z07 — not reproduced on
+  re-run, and the worktree-alone repro passed.
 - **verified** — release proof is local only: release.yml parses, extracts
   the `## [version]` CHANGELOG section as notes, and
   `cargo build -q --release -p i8080-cli` prints `i8080 0.4.0`, the

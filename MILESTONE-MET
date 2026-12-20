@@ -1,6 +1,6 @@
 SECONDS=0; ./checks/sp07.sh; rc=$?; [ $rc -eq 0 ] && [ $SECONDS -lt 600 ]
-rc=0 SECONDS=594
+rc=0 SECONDS=519
 TIMED-CHECK-PASS
 sp07: PASS
-gate sw01: rc=0 elapsed=504s (was 550s at HEAD; HEAD timed run: rc=0 SECONDS=640)
+gate sw01: rc=0 elapsed=411s (was 510s at HEAD; HEAD timed run: rc=0 SECONDS=600)
 gate cpm01-cpm08: harvested from sw01 (sw01 rc=0, wait rc=0)
