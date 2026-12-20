@@ -68,7 +68,7 @@ fn lower_case_i_stores_the_typed_case() {
         "TYPE did not show the typed case:\n{out:?}"
     );
     let got = std::env::temp_dir()
-        .join("opencode-fix-typed-case")
+        .join(format!("opencode-fix-typed-case-{}", std::process::id()))
         .join("got-lower.txt");
     i8080_cli::disk::get_file(&img, std::path::Path::new("C.TXT"), Some(&got))
         .expect("disk get C.TXT");
