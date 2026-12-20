@@ -1169,31 +1169,27 @@ impl Cpu {
                     0xA0 | 0xA8 | 0xB0 | 0xB8 => {
                         // LDI/LDD (+ LDIR/LDDR): (DE) <- (HL), HL/DE step,
                         // BC--; H = 0, N = 0 (hardwired), P/V = BC != 0
-                        // after the decrement, S/Z/C untouched. LDI/LDD
-                        // always move one byte (BC = 0 wraps to 0xFFFF);
-                        // the repeats iterate until BC wraps, so BC = 0
-                        // copies 65536 bytes, as on hardware. M3a-2i had
-                        // changed this to 0 iterations as the "fix" for the
-                        // z80doc 089 freeze; the M3a-2j audit of the
-                        // fixture's actual runner proved the count is NOT
-                        // the cause (089's schedule self-destructs at its
-                        // first BC>=8 pass on ANY faithful machine —
-                        // wiki/Z80doc Stall), so the documented count is
-                        // restored here (tests/z80_blockmove_bc0.rs).
+                        // after the decrement, S/Z/C untouched.
                         //
-                        // The (suite ed b0) one-pass rule (PC frozen on
-                        // the prefix, X/Y = pc bits 11/13) is REVERTED:
-                        // it answered the SingleStepTests ed b0/b1/b8/b9
-                        // corpora's one-iteration model, which M10 ruled a
-                        // dataset artifact ("not hardware; a correct
-                        // full-run emulator can never pass them") — and
-                        // the real ZEXALL ROM's group CRCs (the old-goal
-                        // regression the regression [ci] item carries)
-                        // pin the hardware full run: the pre-one-pass
-                        // build passes ZEXALL 67/67, the one-pass build
-                        // fails cpd/cpi/ldd(1)/ldi(2) (2026-12-19). The
-                        // corpora stay accepted-red like the ed 4c
-                        // golden; tests/sst_ed_b0.rs is retired with it.
+                        // The shape of this area is pinned by two external
+                        // references that disagree on A8/A9/B0/B1: the
+                        // SingleStepTests ed a0/a1/a8/a9 + b0/b1/b8/b9
+                        // corpora (one pass per execution; the b-files'
+                        // frozen-PC / pc-bits-X/Y model is answered by
+                        // the sst_adapter's ed_block_model, not the core)
+                        // and the real ZEXALL ROM's group CRCs (full run
+                        // for the B arms: a one-pass B arm sends ZEXALL
+                        // into a runaway — 2026-12-20 experiments E-A/
+                        // E-E; 4192454's frozen one-pass core fails
+                        // cpd<r>/cpi<r>/ldd<r>(1)/ldi<r>(2)). The current
+                        // arms satisfy both as they stand (suite
+                        // 1604000/1604000, z03/z04 green). M10's "dataset
+                        // artifact" ruling on the b-corpora was overturned
+                        // by QA 2026-12-19: they are passable, and the
+                        // adapter answers them. M3a-2i had changed the
+                        // count to 0 iterations as the "fix" for the
+                        // z80doc 089 freeze; the M3a-2j audit proved the
+                        // count is NOT the cause (wiki/Z80doc Stall).
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
                         let count = if sub >= 0xB0 {
@@ -1238,13 +1234,12 @@ impl Cpu {
                         // (the core's no-borrow AC model, as for CMP),
                         // N = 1 (M7), P/V = BC != 0 after the
                         // decrement, C untouched; HL steps, BC--; the
-                        // repeats stop on a match or BC = 0, as on
-                        // hardware. The (suite ed b0) one-pass rule is
-                        // REVERTED here too — see the LDI/LDD arm's
-                        // note: the ed b1/b9 corpora's one-iteration
-                        // model is a dataset artifact (M10), and the
-                        // real ZEXALL ROM's cpi/cpd group CRCs pin the
-                        // hardware run (the regression [ci] item).
+                        // repeats stop on a match or BC = 0. The shape
+                        // is pinned by the suite + ZEXALL together —
+                        // see the LDI/LDD arm's note (the b1/b9 corpora
+                        // are answered by the sst_adapter's
+                        // ed_block_model; a one-pass B arm breaks the
+                        // real ROM).
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
                         let repeat = sub >= 0xB1;
