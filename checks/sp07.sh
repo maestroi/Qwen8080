@@ -107,17 +107,23 @@ launch() { # launch GATE: run it, saving output and rc under $gatedir.
 		"$REPO_DIR/checks/$1.sh" >"$gatedir/$1.out" 2>&1
 		printf '%s\n' "$?" >"$gatedir/$1.rc"
 	) &
-	pids="$pids $!"
+	# No leading space: ${pids%% *} on a leading-space list expands to
+	# empty, so `wait "$oldest"` failed and the reap loop never shrank
+	# the list (the pool spun until the loop's 10m kill).
+	if [ -n "$pids" ]; then pids="$pids $!"; else pids=$!; fi
 }
 for g in sw01 sw02 sw03 sw04 sw05 sw06 sw07 \
 	cpm01 cpm02 cpm03 cpm04 cpm05 cpm06 cpm07 cpm08 \
 	m01 m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
 	z01 z02 z03 z04 z05 z06 z07 z08; do
 	# Keep at most $pool running: when full, reap the oldest launch first.
-	while [ "$(printf '%s' "$pids" | wc -w)" -ge "$pool" ]; do
-		oldest=${pids%% *}
-		wait "$oldest"
-		pids=${pids#* }
+	while [ -n "$pids" ] && [ "$(printf '%s' "$pids" | wc -w)" -ge "$pool" ]; do
+		oldest=${pids%% *} # whole string when it is the only pid
+		wait "$oldest" || true
+		case $pids in
+			*' '*) pids=${pids#* } ;;
+			*) pids= ;;
+		esac
 	done
 	launch "$g"
 done
