@@ -72,62 +72,93 @@ printf 'git status: %s\n' "$st" >>"$log"
 [ -z "$st" ] || fail "the tree is not clean after a fetch-and-run (git status: $st)"
 
 # 8. Every pre-existing command still works: the gates of CHECKS.md.
-# The serial loop ran past the loop's 10m limit, and a plain pool of 4 on
-# the shared tree did not fix it, because the gates contend in three
-# places: (a) the fetch_* caches in fixtures/ — fetch_zip/fetch_tar refill
-# with a destructive `rm -rf` and fetch_fixture writes a shared `.part`
-# file; (b) cargo's shared target-dir lock, serialising every gate that
-# re-runs ./verify.sh (sw01, cpm01 and m01 — and sw01 re-runs cpm01-cpm09
-# itself, so a shared target makes its verify.sh builds queue behind each
-# other instead of running); (c) evidence — sw01's nested cpm01-cpm08
-# gates truncate and append the very .git/openloop-evidence/<gate>.txt
-# files the top-level gates are using. So: pre-warm the builds and
-# pre-fill + validate every fetch cache serially first, then give each
-# gate a private git worktree (private git-dir, hence private evidence),
-# a hardlinked copy of fixtures/ as its Z_FIXTURES (and its
-# $REPO_DIR/fixtures), and a hardlinked copy of target/ as its
-# CARGO_TARGET_DIR (symlinked as ./target so gates that run
-# ./target/release/i8080 from the repo root still work). All isolation
-# is prepared before any gate launches, so no gate's cargo writes race a
-# later `cp -al`. Gates keep their own ./verify.sh calls untouched, their
-# `rc == 0` and `: PASS` checks, and their line in the evidence log, in
-# the original gate order; every launched gate is waited for and a failed
-# gate is reported, never skipped. The pre-warm also builds the test
-# binaries (`cargo test --no-run`): ./verify.sh is ~190s warm, mostly
-# test execution, and a gate whose hardlinked target copy still has to
-# compile the test suite pays that build again. With the binaries built
-# here, each gate's verify.sh only executes them.
+# The serial loop ran past the loop's 10m limit, and a plain pool on the
+# shared tree did not fix it, because the gates contend in three places:
+# (a) the fetch_* caches in fixtures/ — fetch_zip/fetch_tar refill with a
+# destructive `rm -rf` and fetch_fixture writes a shared `.part` file, so
+# parallel gates refetch into each other; (b) cargo's shared target-dir
+# lock, serialising every gate that re-runs ./verify.sh (sw01, cpm01 and
+# m01 — and sw01 re-runs cpm01-cpm09 itself, so a shared target makes its
+# verify.sh builds queue behind each other instead of running); (c)
+# evidence and fixture writes — sw01's nested cpm01-cpm09 gates truncate
+# and append the very .git/openloop-evidence/<gate>.txt files and
+# $REPO_DIR/fixtures/<gate>.img files the top-level gates are using.
+# So: pre-warm the builds and pre-fill + validate every fetch cache
+# serially first (failures are fatal here, never swallowed, so no gate
+# ever refetches into a shared cache), then isolate per gate before any
+# gate launches:
+#   - worktree gates (sw01, cpm01, m01, cpm02-cpm08, z05, z07): a
+#     private git worktree (private git-dir, hence private evidence),
+#     a private REAL copy of fixtures/ (a hardlink copy would let a
+#     gate's mkdisk/asm write through into the main tree and into a
+#     parallel gate's copy), a backdated checkout so cargo reuses the
+#     pre-warm fingerprints, and a private TMPDIR. The three
+#     ./verify.sh gates additionally get a private hardlinked copy of
+#     target/ as CARGO_TARGET_DIR (hardlinks are read-mostly here:
+#     backdated sources mean no rebuilds, so nothing writes through).
+#     sw01's nested cpm01-cpm09 inherit its worktree, fixtures and
+#     target, so they stay inside sw01's isolation.
+#   - fixture gates (m07, m08-fixed, m12, z02) address fixtures only
+#     through $FIXTURES: a private real copy as Z_FIXTURES, run in the
+#     main tree with the pre-warmed shared target (their cargo
+#     invocations are no-op builds against it).
+#   - every other gate only reads fixtures, greps the tree, or runs a
+#     no-op cargo build/test against the pre-warmed shared target, and
+#     writes only its own distinct evidence file: it runs in the main
+#     tree with a private TMPDIR.
+# Gates keep their own ./verify.sh calls untouched, their `rc == 0` and
+# `: PASS` checks, and their line in the evidence log, in the original
+# gate order; every launched gate is waited for and a failed gate is
+# reported, never skipped. Launch is longest-first (the ./verify.sh
+# gates, then the rest in original order) so the long tail drains
+# early; the report loop still walks $gates in the original order.
+# The pre-warm also builds the test binaries (`cargo test --no-run`):
+# ./verify.sh is ~150-200s warm, mostly test execution, and a gate
+# whose target copy still has to compile the test suite pays that
+# build again. With the binaries built here, each gate's verify.sh
+# only executes them.
 ( cd "$REPO_DIR" && cargo fmt --all -- --check \
 	&& cargo build --workspace --all-targets \
 	&& cargo clippy --workspace --all-targets -- -D warnings \
 	&& cargo test --workspace --no-run \
 	&& cargo build --release --workspace --all-targets ) >>"$log" 2>&1 \
 	|| fail "pre-warm build failed (see $log)"
-# games/*.bin are gitignored build output some gates/tests require in
-# the repo root; the pre-warm's build.rs wrote them next to the .asm
-# source, and prepare_gate hardlinks them into each worktree (a fresh
-# checkout has only the source, and a fresh cargo fingerprint in the
-# gate would not re-run build.rs to recreate them).
 
-fetch_fixture BBCBASIC.COM https://raw.githubusercontent.com/rtrussell/BBCZ80/master/bin/cpm/BBCBASIC.COM >/dev/null 2>&1
-fetch_fixture CPUTEST.COM https://altairclone.com/downloads/cpu_tests/CPUTEST.COM >/dev/null 2>&1
-fetch_fixture TST8080.ASM https://altairclone.com/downloads/cpu_tests/TST8080.ASM >/dev/null 2>&1
-fetch_fixture TST8080.COM https://altairclone.com/downloads/cpu_tests/TST8080.COM >/dev/null 2>&1
-fetch_fixture TST8080.PRN https://altairclone.com/downloads/cpu_tests/TST8080.PRN >/dev/null 2>&1
-fetch_fixture 8080EXM.COM https://altairclone.com/downloads/cpu_tests/8080EXM.COM >/dev/null 2>&1
-fetch_fixture 8080PRE.COM https://altairclone.com/downloads/cpu_tests/8080PRE.COM >/dev/null 2>&1
-fetch_fixture ZEXDOC.COM https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexdoc.com >/dev/null 2>&1
-fetch_fixture ZEXALL.COM https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexall.com >/dev/null 2>&1
-fetch_zip cpm2-plm http://www.cpm.z80.de/download/cpm2-plm.zip >/dev/null 2>&1
-fetch_zip 22srcimg http://www.cpm.z80.de/download/22srcimg.zip >/dev/null 2>&1
-fetch_tar hitech https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz >/dev/null 2>&1
+# Strict pre-fill: every fetch runs serially now, a failed fetch is
+# fatal (no >/dev/null, no || true), and the caches are validated
+# before any gate starts — a gate must never be the one to refetch.
+fetch_fixture BBCBASIC.COM https://raw.githubusercontent.com/rtrussell/BBCZ80/master/bin/cpm/BBCBASIC.COM >/dev/null \
+	|| fail "pre-fill fetch failed: BBCBASIC.COM"
+fetch_fixture CPUTEST.COM https://altairclone.com/downloads/cpu_tests/CPUTEST.COM >/dev/null \
+	|| fail "pre-fill fetch failed: CPUTEST.COM"
+fetch_fixture TST8080.ASM https://altairclone.com/downloads/cpu_tests/TST8080.ASM >/dev/null \
+	|| fail "pre-fill fetch failed: TST8080.ASM"
+fetch_fixture TST8080.COM https://altairclone.com/downloads/cpu_tests/TST8080.COM >/dev/null \
+	|| fail "pre-fill fetch failed: TST8080.COM"
+fetch_fixture TST8080.PRN https://altairclone.com/downloads/cpu_tests/TST8080.PRN >/dev/null \
+	|| fail "pre-fill fetch failed: TST8080.PRN"
+fetch_fixture 8080EXM.COM https://altairclone.com/downloads/cpu_tests/8080EXM.COM >/dev/null \
+	|| fail "pre-fill fetch failed: 8080EXM.COM"
+fetch_fixture 8080PRE.COM https://altairclone.com/downloads/cpu_tests/8080PRE.COM >/dev/null \
+	|| fail "pre-fill fetch failed: 8080PRE.COM"
+fetch_fixture ZEXDOC.COM https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexdoc.com >/dev/null \
+	|| fail "pre-fill fetch failed: ZEXDOC.COM"
+fetch_fixture ZEXALL.COM https://raw.githubusercontent.com/anotherlin/z80emu/master/testfiles/zexall.com >/dev/null \
+	|| fail "pre-fill fetch failed: ZEXALL.COM"
+fetch_zip cpm2-plm http://www.cpm.z80.de/download/cpm2-plm.zip >/dev/null \
+	|| fail "pre-fill fetch failed: cpm2-plm"
+fetch_zip 22srcimg http://www.cpm.z80.de/download/22srcimg.zip >/dev/null \
+	|| fail "pre-fill fetch failed: 22srcimg"
+fetch_tar hitech https://github.com/agn453/HI-TECH-Z80-C/archive/refs/heads/master.tar.gz >/dev/null \
+	|| fail "pre-fill fetch failed: hitech"
 prefill_ok=1
 for f in BBCBASIC.COM CPUTEST.COM TST8080.ASM TST8080.COM TST8080.PRN \
 	8080EXM.COM 8080PRE.COM ZEXDOC.COM ZEXALL.COM; do
 	[ -s "$FIXTURES/$f" ] || { printf 'prefill missing: %s\n' "$f" >>"$log"; prefill_ok=0; }
 done
 for d in cpm2-plm 22srcimg hitech; do
-	[ -f "$FIXTURES/$d/.fetched" ] || { printf 'prefill missing: %s/.fetched\n' "$d" >>"$log"; prefill_ok=0; }
+	[ -f "$FIXTURES/$d/.fetched" ] && [ -n "$(find "$FIXTURES/$d" -type f -print -quit)" ] \
+		|| { printf 'prefill missing or empty: %s\n' "$d" >>"$log"; prefill_ok=0; }
 done
 [ "$prefill_ok" = 1 ] || fail "fetch cache pre-fill incomplete (see $log)"
 
@@ -144,33 +175,61 @@ gates="sw01 sw02 sw03 sw04 sw05 sw06 sw07 \
 cpm01 cpm02 cpm03 cpm04 cpm05 cpm06 cpm07 cpm08 \
 m01 m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
 z01 z02 z03 z04 z05 z06 z07 z08"
-# prepare_gate GATE: private worktree, fixtures copy and target copy.
-# A fresh checkout stamps every source with the current time, newer
-# than the pre-warm artifacts in the hardlinked target copy, so cargo
-# in the gate would rebuild the whole workspace (fmt/build/clippy/
-# tests/release) instead of reusing it. Backdate the checkout to
-# 2000-01-01 so every fingerprint sees the sources as older than the
-# pre-warm artifacts and the gate's cargo invocations are no-ops.
-prepare_gate() {
+# prepare_worktree GATE [TARGET]: private worktree, a private REAL copy
+# of fixtures/, a backdated checkout, a private TMPDIR, and (for the
+# ./verify.sh gates, when TARGET is given) a hardlinked copy of
+# target/. A fresh checkout stamps every source with the current time,
+# newer than the pre-warm artifacts, so cargo in the gate would rebuild
+# the whole workspace instead of reusing it. Backdating the checkout
+# to 2000-01-01 makes every fingerprint see the sources as older than
+# the pre-warm artifacts and the gate's cargo invocations are no-ops.
+prepare_worktree() {
 	wt=$gatedir/wt-$1
-	tdir=$gatedir/target-$1
 	git -C "$REPO_DIR" worktree add --detach --quiet "$wt" HEAD \
 		|| fail "worktree for $1 failed"
 	find "$wt" -exec touch -h -d @946684800 {} + \
 		|| fail "backdating $1 worktree failed"
-	cp -al "$REPO_DIR/fixtures" "$wt/fixtures" \
+	cp -a "$REPO_DIR/fixtures" "$wt/fixtures" \
 		|| fail "fixtures copy for $1 failed"
+	if [ -n "${2:-}" ]; then
+		tdir=$gatedir/target-$1
+		cp -al "$REPO_DIR/target" "$tdir" \
+			|| fail "target copy for $1 failed"
+		ln -s "$tdir" "$wt/target" || fail "target symlink for $1 failed"
+	fi
 	cp -al "$REPO_DIR"/games/*.bin "$wt/games/" \
 		|| fail "games/*.bin copy for $1 failed"
-	cp -al "$REPO_DIR/target" "$tdir" \
-		|| fail "target copy for $1 failed"
-	ln -s "$tdir" "$wt/target" || fail "target symlink for $1 failed"
-	# Private TMPDIR: the test suite's scratch paths are pid-unique,
-	# but anything else honouring TMPDIR must not share /tmp either.
 	mkdir -p "$gatedir/tmp-$1" || fail "tmp dir for $1 failed"
 }
 git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
-for g in $gates; do prepare_gate "$g"; done
+prepare_worktree sw01 target
+prepare_worktree cpm01 target
+prepare_worktree m01 target
+prepare_worktree cpm02
+prepare_worktree cpm03
+prepare_worktree cpm04
+prepare_worktree cpm05
+prepare_worktree cpm06
+prepare_worktree cpm07
+prepare_worktree cpm08
+prepare_worktree z05
+prepare_worktree z07
+# prepare_fixtures GATE: private real fixtures copy as Z_FIXTURES for
+# gates that address fixtures only through $FIXTURES.
+prepare_fixtures() {
+	cp -a "$REPO_DIR/fixtures" "$gatedir/fixtures-$1" \
+		|| fail "fixtures copy for $1 failed"
+	mkdir -p "$gatedir/tmp-$1" || fail "tmp dir for $1 failed"
+}
+prepare_fixtures m07
+prepare_fixtures m08-fixed
+prepare_fixtures m12
+prepare_fixtures z02
+# Read-only gates need only a private TMPDIR.
+for g in sw02 sw03 sw04 sw05 sw06 sw07 m02 m03 m04 m05 m06 m09 m10 m11 m13 \
+	z01 z03 z04 z06 z08; do
+	mkdir -p "$gatedir/tmp-$g" || fail "tmp dir for $g failed"
+done
 
 # One gate per CPU: a pool above nproc only oversubscribes the
 # multi-threaded cargo test runs inside the verify.sh gates.
@@ -185,23 +244,58 @@ launch_order="sw01 cpm01 m01 sw02 sw03 sw04 sw05 sw06 sw07 \
 cpm02 cpm03 cpm04 cpm05 cpm06 cpm07 cpm08 \
 m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
 z01 z02 z03 z04 z05 z06 z07 z08"
-# Launch GATE in its worktree, saving output and rc; record the PID
-# in $pids and the name in $running.
+# Launch GATE, saving output and rc; record the PID in $pids and the
+# name in $running. Worktree gates run in their worktree with private
+# fixtures (and, for the verify gates, a private CARGO_TARGET_DIR);
+# fixtures gates run in the main tree with a private Z_FIXTURES; all
+# other gates run in the main tree against the pre-warmed shared
+# target. Every gate gets a private TMPDIR.
 launch() {
-	(
-		cd "$gatedir/wt-$1" || exit 1
-		CARGO_TARGET_DIR="$gatedir/target-$1" \
-		Z_FIXTURES="$gatedir/wt-$1/fixtures" \
-		TMPDIR="$gatedir/tmp-$1" \
-			"$gatedir/wt-$1/checks/$1.sh" >"$gatedir/$1.out" 2>&1
-		printf '%s\n' "$?" >"$gatedir/$1.rc"
-	) &
+	case $1 in
+	sw01|cpm01|m01)
+		(
+			cd "$gatedir/wt-$1" || exit 1
+			CARGO_TARGET_DIR="$gatedir/target-$1" \
+			Z_FIXTURES="$gatedir/wt-$1/fixtures" \
+			TMPDIR="$gatedir/tmp-$1" \
+				"$gatedir/wt-$1/checks/$1.sh" >"$gatedir/$1.out" 2>&1
+			printf '%s\n' "$?" >"$gatedir/$1.rc"
+		) &
+		;;
+	cpm02|cpm03|cpm04|cpm05|cpm06|cpm07|cpm08|z05|z07)
+		(
+			cd "$gatedir/wt-$1" || exit 1
+			CARGO_TARGET_DIR="$REPO_DIR/target" \
+			Z_FIXTURES="$gatedir/wt-$1/fixtures" \
+			TMPDIR="$gatedir/tmp-$1" \
+				"$gatedir/wt-$1/checks/$1.sh" >"$gatedir/$1.out" 2>&1
+			printf '%s\n' "$?" >"$gatedir/$1.rc"
+		) &
+		;;
+	m07|m08-fixed|m12|z02)
+		(
+			CARGO_TARGET_DIR="$REPO_DIR/target" \
+			Z_FIXTURES="$gatedir/fixtures-$1" \
+			TMPDIR="$gatedir/tmp-$1" \
+				"$REPO_DIR/checks/$1.sh" >"$gatedir/$1.out" 2>&1
+			printf '%s\n' "$?" >"$gatedir/$1.rc"
+		) &
+		;;
+	*)
+		(
+			CARGO_TARGET_DIR="$REPO_DIR/target" \
+			TMPDIR="$gatedir/tmp-$1" \
+				"$REPO_DIR/checks/$1.sh" >"$gatedir/$1.out" 2>&1
+			printf '%s\n' "$?" >"$gatedir/$1.rc"
+		) &
+		;;
+	esac
 	if [ -n "$pids" ]; then pids="$pids $!"; else pids=$!; fi
 	if [ -n "$running" ]; then running="$running $1"; else running=$1; fi
 }
 # Prune $running to gates whose .rc file does not exist yet. Reaping
 # the oldest PID instead would block the launch loop on the longest
-# gate (sw01, ~430s with its nested cpm01) while finished slots sat
+# gate (sw01, ~500s with its nested cpm01) while finished slots sat
 # idle; a finished gate has written its .rc by construction, and the
 # final bare `wait` reaps every PID regardless of order.
 prune() {
