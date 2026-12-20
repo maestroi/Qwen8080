@@ -1,5 +1,9 @@
 # Notes (older entries: NOTES-archive.md)
 
+## sp07 timed check passes after de-duplication + cpm09-first overlap (2026-12-20)
+- Measured at HEAD (c93ca3d, de-duplication 614b72f already in): `SECONDS=0; ./checks/sp07.sh` → rc=0 SECONDS=640, TIMED-CHECK-FAIL; slowest sw01 550s, z07 347s, m01 291s, all gates green. Slowest gate sw01 = top `./verify.sh` (~190s warm) + nested max(cpm01 verify, cpm09 fresh-clone cold build).
+- One further fix, checks/sw01.sh only (056dd3f): launch cpm09 first (CARGO_BUILD_JOBS=2 kept) behind the top verify — its fresh-clone target is independent, so the ~150s cold build overlaps the top verify instead of only overlapping cpm01's verify; nested pool now covers cpm01+cpm02–cpm08, report still waits for cpm09 and walks 01..09 in order, every clause/verify unchanged (top-verify failure kills/waits cpm09 first). Re-run verbatim: rc=0 SECONDS=594, TIMED-CHECK-PASS, sw01 504s, sp07: PASS; `./verify.sh` → verify: OK. Margin is only 6s — host variance can flip it; no further tweak was applied (item allows one).
+
 ## M7 done state — sp07 green (2026-12-20)
 - Only defects were docs + a gitignore gap: README/TRY-IT had no Spectrum coverage (sp07 clause 3 red) and a cwd `snapshot.z80` was not ignored (F2 saves next to the loaded file or cwd, GOAL). Added a Spectrum section to README (boot/BASIC/tapes/snapshots/--graphics/headless, z80doc 24000-frame `Result: all tests passed.`) and TRY-IT steps 16–18 (kept tryit's numbered-step contract: `./checks/tryit.sh` → PASS), plus `/*.z80` in .gitignore; committed 9965c10, then `./checks/sp07.sh` → `sp07: PASS` (all sw/cpm/m/z gates rc 0, evidence `.git/openloop-evidence/sp07.txt`), `./verify.sh` → `verify: OK`, release local proof re-run: `i8080 0.4.0`, CHANGELOG `## [0.4.0]` present, release.yml parses and extracts that section. No product/CI change; wiki/M7 Done State.md added.
 

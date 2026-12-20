@@ -9,6 +9,13 @@ The Spectrum done state is gated by `checks/sp07.sh` (evidence
 - **verified** — `./checks/sp07.sh` → `sp07: PASS` rc 0, including all
   pre-existing gates sw01–sw07, cpm01–cpm08, m01–m13, z01–z08
   (gate log in `.git/openloop-evidence/sp07.txt`).
+- **verified** (our build / gate run, 2026-12-20) — timed check
+  `SECONDS=0; ./checks/sp07.sh; rc=$?; [ $rc -eq 0 ] && [ $SECONDS -lt 600 ]`:
+  at HEAD (de-duplicated, 614b72f) rc 0 in 640s (FAIL, sw01 550s);
+  after launching cpm09 behind sw01's top verify (056dd3f, its
+  fresh-clone target is independent) rc 0 in 594s (PASS, sw01 504s),
+  cpm01–cpm08 harvested from sw01's nested run. Margin is 6s, so
+  host variance can flip it.
 - **verified** — release proof is local only: release.yml parses, extracts
   the `## [version]` CHANGELOG section as notes, and
   `cargo build -q --release -p i8080-cli` prints `i8080 0.4.0`, the
