@@ -37,7 +37,14 @@ grep -qx 'verify: OK' "$log" \
 # Pool 2, not 4: cpm01's ./verify.sh and cpm09's fresh-clone build
 # (32 cold crates) already saturate the machine, and a 4-wide pool
 # stretched cpm09 from 152s alone to 435s under the boots. The
-# remaining gates are short and run under the two long ones.
+# remaining gates are short (6-53s) and run under the two long ones.
+# cpm09 launches with CARGO_BUILD_JOBS=2: measured alone it costs
+# only 10s (162s vs 152s at 4 jobs — its compile is dependency-
+# sequential, not CPU-parallel-bound), but at 4 jobs its cold build
+# saturates all cores and stretches the concurrent cpm01 verify
+# (the pair took ~350s under the old pool); at 2 jobs the two long
+# gates progress side by side. cpm09 still runs its full fresh-clone
+# ./verify.sh and every clause, unchanged.
 pool=2
 scratch=$(mktemp -d "${TMPDIR:-/tmp}/sw01-gates-XXXXXX") \
 	|| fail "mktemp for nested gate outputs failed"
@@ -54,7 +61,10 @@ for i in 01 09 05 07 02 03 04 06 08; do
 		sleep 2
 	done
 	(
-		"$REPO_DIR/checks/cpm$i.sh" >"$scratch/$i.out" 2>&1
+		case $i in
+		09) CARGO_BUILD_JOBS=2 "$REPO_DIR/checks/cpm$i.sh" ;;
+		*) "$REPO_DIR/checks/cpm$i.sh" ;;
+		esac >"$scratch/$i.out" 2>&1
 		printf '%s\n' "$?" >"$scratch/$i.rc"
 	) &
 	running="${running:+$running }$i"
