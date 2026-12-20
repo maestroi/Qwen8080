@@ -124,3 +124,7 @@
 ## 4. Deepen correctness and completeness (ACCEPTANCE M3–M6)
 
 - [x] M6 Graphics complete — sp06 gates the whole milestone: `--graphics` under kitty (the APC protocol) and a sixel terminal (the DCS stream) with the border at the Spectrum's aspect letterboxed to the terminal, the transmitted picture equal to the headless screenshot; without `--graphics` the screen is drawn as coloured text blocks; the attribute byte (flash, bright, paper×8+ink, colours 0-7, bright black still black, flash every 16 frames) is what the blocks and pixels show, evidence `.git/openloop-evidence/sp06.txt`. (check: ./checks/sp06.sh)
+
+## 4. Deepen correctness and completeness (ACCEPTANCE M3–M6)
+
+- [x] [ux] Real pixels like a person — a fresh tester, blind to the author's notes, runs `i8080 spectrum --graphics` on a kitty or sixel terminal and `i8080 spectrum` without it (text blocks), plays Castaway both ways, and compares the picture against the headless screenshot — judges the experience a person expects from a Spectrum on a real terminal (the right picture, colours, aspect, no garble) and reports; the report is the headed `## ux/reports/spectrum-graphics.md` section inside NOTES.md (the play is the real check). (check: grep -q '^## ux/reports/spectrum-graphics.md' NOTES.md)
