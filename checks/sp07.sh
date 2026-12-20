@@ -195,8 +195,14 @@ prepare_worktree() {
 		tdir=$gatedir/target-$1
 		cp -al "$REPO_DIR/target" "$tdir" \
 			|| fail "target copy for $1 failed"
-		ln -s "$tdir" "$wt/target" || fail "target symlink for $1 failed"
+	else
+		# ensure_release returns $REPO_DIR/target/release/i8080, so a
+		# worktree without a ./target symlink breaks every gate that
+		# uses its binary even though CARGO_TARGET_DIR points at the
+		# shared pre-warmed target.
+		tdir=$REPO_DIR/target
 	fi
+	ln -s "$tdir" "$wt/target" || fail "target symlink for $1 failed"
 	cp -al "$REPO_DIR"/games/*.bin "$wt/games/" \
 		|| fail "games/*.bin copy for $1 failed"
 	mkdir -p "$gatedir/tmp-$1" || fail "tmp dir for $1 failed"
