@@ -55,7 +55,11 @@ class Sp07Clause8(unittest.TestCase):
 
     def test_bounded_pool_reaps_and_waits_for_all(self):
         self.assertIn("pool=", SP07)
-        self.assertIn('wait "$oldest"', SP07)
+        # Prune by .rc completion, not by waiting for the oldest PID:
+        # the oldest gate (sw01) is the longest, so wait-oldest blocked
+        # the launch loop while finished slots sat idle.
+        self.assertIn("prune()", SP07)
+        self.assertNotIn('wait "$oldest"', SP07)
         # A bare `wait` after the launch loop reaps every launched gate.
         self.assertIn("\nwait\n", SP07)
 

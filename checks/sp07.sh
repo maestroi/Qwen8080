@@ -185,8 +185,9 @@ launch_order="sw01 cpm01 m01 sw02 sw03 sw04 sw05 sw06 sw07 \
 cpm02 cpm03 cpm04 cpm05 cpm06 cpm07 cpm08 \
 m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
 z01 z02 z03 z04 z05 z06 z07 z08"
-pids=
-launch() { # launch GATE: run it in its worktree, saving output and rc.
+# Launch GATE in its worktree, saving output and rc; record the PID
+# in $pids and the name in $running.
+launch() {
 	(
 		cd "$gatedir/wt-$1" || exit 1
 		CARGO_TARGET_DIR="$gatedir/target-$1" \
@@ -195,20 +196,29 @@ launch() { # launch GATE: run it in its worktree, saving output and rc.
 			"$gatedir/wt-$1/checks/$1.sh" >"$gatedir/$1.out" 2>&1
 		printf '%s\n' "$?" >"$gatedir/$1.rc"
 	) &
-	# No leading space: ${pids%% *} on a leading-space list expands to
-	# empty, so `wait "$oldest"` failed and the reap loop never shrank
-	# the list (the pool spun until the loop's 10m kill).
 	if [ -n "$pids" ]; then pids="$pids $!"; else pids=$!; fi
+	if [ -n "$running" ]; then running="$running $1"; else running=$1; fi
 }
+# Prune $running to gates whose .rc file does not exist yet. Reaping
+# the oldest PID instead would block the launch loop on the longest
+# gate (sw01, ~430s with its nested cpm01) while finished slots sat
+# idle; a finished gate has written its .rc by construction, and the
+# final bare `wait` reaps every PID regardless of order.
+prune() {
+	kept=
+	for r in $running; do
+		[ -f "$gatedir/$r.rc" ] || kept="${kept:+$kept }$r"
+	done
+	running=$kept
+}
+pids= running=
 for g in $launch_order; do
-	# Keep at most $pool running: when full, reap the oldest launch first.
-	while [ -n "$pids" ] && [ "$(printf '%s' "$pids" | wc -w)" -ge "$pool" ]; do
-		oldest=${pids%% *} # whole string when it is the only pid
-		wait "$oldest" || true
-		case $pids in
-			*' '*) pids=${pids#* } ;;
-			*) pids= ;;
-		esac
+	# Keep at most $pool running: prune finished gates, then wait
+	# (briefly) for a slot if the pool is still full.
+	while :; do
+		prune
+		[ "$(printf '%s' "$running" | wc -w)" -lt "$pool" ] && break
+		sleep 2
 	done
 	launch "$g"
 done
