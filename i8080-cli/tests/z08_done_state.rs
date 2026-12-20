@@ -10,9 +10,9 @@
 //!   Cargo.toml version;
 //! - README gains a Z80 section (`--cpu z80` and where to download
 //!   ZEXDOC/ZEXALL — the URLs, not the files);
-//! - the version has moved to the next minor (0.4.0, re-pinned at this
-//!   goal's M7) and CHANGELOG.md has its `## [0.4.0]` section (the
-//!   release-notes source).
+//! - the version has moved to the next minor (0.5.0, re-pinned at the
+//!   Spectrum goal's release) and CHANGELOG.md has its `## [0.5.0]`
+//!   section (the release-notes source).
 //!
 //! Expected values are GOAL.md's and REFERENCES.md's own, not this repo's
 //! output.
@@ -28,10 +28,10 @@ fn repo_file(rel: &str) -> String {
 }
 
 /// 0.3.0 (the released version) -> next minor, per GOAL "Done means".
-/// Re-pinned at the Z80-software goal's M7: that goal's own "Done means"
-/// moves the version to the next minor again (0.4.0), superseding the
-/// 0.3.0 pin.
-const NEXT_MINOR: &str = "0.4.0";
+/// Re-pinned at the Z80-software goal's M7 (0.4.0), then again at the
+/// Spectrum goal's release: its "Done means" moves the version to the
+/// next minor again (0.5.0), superseding the 0.4.0 pin.
+const NEXT_MINOR: &str = "0.5.0";
 /// ZEXDOC.COM / ZEXALL.COM source URLs, verbatim from REFERENCES.md (the
 /// URLs are what CI and the README must name; the .COM files are never
 /// committed — GOAL Constraints).

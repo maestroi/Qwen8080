@@ -1,6 +1,4 @@
-SECONDS=0; ./checks/sp07.sh; rc=$?; [ $rc -eq 0 ] && [ $SECONDS -lt 600 ]
-rc=0 SECONDS=519
-TIMED-CHECK-PASS
-sp07: PASS
-gate sw01: rc=0 elapsed=411s (was 510s at HEAD; HEAD timed run: rc=0 SECONDS=600)
-gate cpm01-cpm08: harvested from sw01 (sw01 rc=0, wait rc=0)
+Release version bump to 0.5.0
+check: grep -q '^version = "0.5.0"' Cargo.toml && grep -q '^## \[0.5.0\]' CHANGELOG.md && cargo test -q -p i8080-cli --test version --test z08_done_state --test cpm09_done && cargo build -q --release -p i8080-cli && ./target/release/i8080 --version | grep -q '0.5.0'
+output: 11 tests passed (version 3, z08_done_state 4, cpm09_done 4); check rc=0; ./target/release/i8080 --version -> i8080 0.5.0
+also: ./verify.sh -> verify: OK; sh checks/z08.sh -> z08: PASS; sh checks/sw07.sh -> sw07: PASS

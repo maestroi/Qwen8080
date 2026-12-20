@@ -8,6 +8,31 @@ The release workflow (`.github/workflows/release.yml`) uses the `## [x.y.z]`
 section matching the pushed `v*` tag as the GitHub Release notes; the tag must
 match the version in `Cargo.toml`.
 
+## [0.5.0] - 2026-12-20
+
+### Added
+
+- The ZX Spectrum 48K: `i8080 spectrum` switches on to the Sinclair
+  BASIC copyright screen, with typing and running BASIC programs in K
+  mode (keyword entry, `RUN`/`LIST`, the flashing `K` cursor after the
+  first key); `i8080 spectrum game.tap` loads a `.tap` at once and a
+  typed `LOAD ""` reads its next block, with a bad checksum giving the
+  ROM's own `R Tape loading error`; `.sna`/`.z80` snapshots resume a
+  saved program where it was saved, and F2 saves a `.z80` snapshot of
+  the running machine.
+- Patrik Rak's z80test on the Spectrum: `z80doc.tap` and `z80full.tap`
+  run headless to `Result: all tests passed.`
+- Spectrum front-ends matching `play`: the text-block picture by
+  default, real pixels with `--graphics` (kitty graphics protocol or
+  sixel), `--headless --frames N --screenshot` for checks, Ctrl-]
+  quitting from anywhere, and one-line exit-1 errors for missing or
+  invalid files.
+
+### Changed
+
+- Version moves to 0.5.0; the release is tagged `v0.5.0` (the tag must
+  match Cargo.toml, and the GitHub Release notes are this section).
+
 ## [0.4.0] - 2026-12-16
 
 ### Added

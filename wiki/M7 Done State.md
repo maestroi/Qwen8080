@@ -26,6 +26,13 @@ The Spectrum done state is gated by `checks/sp07.sh` (evidence
   the `## [version]` CHANGELOG section as notes, and
   `cargo build -q --release -p i8080-cli` prints `i8080 0.4.0`, the
   Cargo.toml version. No tag is created or pushed (merge-side).
+- **verified** (our build, 2026-12-20) — the Spectrum goal's release bump
+  moved Cargo.toml/Cargo.lock and the pins (`version.rs`,
+  `z08_done_state.rs`, `cpm09_done.rs`, plus `checks/z08.sh`/`sw07.sh`)
+  to 0.5.0 with a `## [0.5.0]` CHANGELOG section; the re-pinned tests
+  failed first on the 0.4.0 manifest, then passed, and
+  `./target/release/i8080 --version` prints `i8080 0.5.0`. No tag is
+  created or pushed (merge-side).
 - **verified** — `git status` is clean after sp07: fetched files live in
   gitignored `fixtures/`; F2 saves next to the loaded file, or as
   `snapshot.z80` in the cwd, which `/*.z80` in `.gitignore` keeps out of git
