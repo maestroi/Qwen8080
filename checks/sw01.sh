@@ -19,14 +19,16 @@ MILE=sw01
 log=$(evidence_file sw01.txt)
 : >"$log"
 
-# Launch cpm09 first, behind the top verify below: its fresh-clone
-# ./verify.sh builds in the clone's own target (independent of this
-# tree's), so its ~150s cold build overlaps the top verify's ~190s
-# test run instead of only overlapping the nested cpm01 verify —
-# measured at HEAD (sp07, de-duplicated): sw01 alone took 550s and
-# sp07 640s, the two long verifies back-to-back plus the nested
-# max(cpm01, cpm09). Every clause of cpm09 still runs in full; the
-# report below still waits for it and walks 01..09 in order.
+# Launch cpm09 and cpm01 first, behind the top verify below: cpm09's
+# fresh-clone ./verify.sh builds in the clone's own target, and
+# cpm01's ./verify.sh in this tree is a no-op build in a pre-built
+# tree (sp07 pre-builds sw01's worktree) — cargo's target lock then
+# only serialises build phases, while the test runs overlap the top
+# verify instead of queueing behind it. Measured at HEAD (sp07,
+# de-duplicated): sw01 took 510s and sp07 hit exactly 600s, the
+# top verify and cpm01's verify back-to-back. Every clause of both
+# gates still runs in full (cpm01 keeps its own ./verify.sh); the
+# report below still waits for both and walks 01..09 in order.
 # CARGO_BUILD_JOBS=2: measured alone it costs only 10s (162s vs
 # 152s at 4 jobs — its compile is dependency-sequential, not
 # CPU-parallel-bound), and at 2 jobs it shares the machine with the
@@ -37,32 +39,35 @@ trap 'rm -rf "$scratch"' EXIT INT TERM
 ( CARGO_BUILD_JOBS=2 "$REPO_DIR/checks/cpm09.sh" >"$scratch/09.out" 2>&1
   printf '%s\n' "$?" >"$scratch/09.rc" ) &
 cpm09_pid=$!
+( CARGO_BUILD_JOBS=2 "$REPO_DIR/checks/cpm01.sh" >"$scratch/01.out" 2>&1
+  printf '%s\n' "$?" >"$scratch/01.rc" ) &
+cpm01_pid=$!
 
 # 1. The increment gate itself: fmt/build/clippy/test all pass.
 ( cd "$REPO_DIR" && ./verify.sh ) >>"$log" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ] || ! grep -qx 'verify: OK' "$log"; then
-	kill "$cpm09_pid" 2>/dev/null || true
+	kill "$cpm09_pid" "$cpm01_pid" 2>/dev/null || true
 	wait "$cpm09_pid" 2>/dev/null || true
+	wait "$cpm01_pid" 2>/dev/null || true
 	fail "verify.sh did not end 'verify: OK' (rc $rc; see $log)"
 fi
 
 # 2. Every existing check still passes (the M1 plan check's own loop).
-# The eight remaining gates write distinct fixtures/<gate>.* and
+# The seven remaining gates write distinct fixtures/<gate>.* and
 # evidence <gate>.txt files and only read the pre-filled fetch
-# caches, so they run under a bounded pool (longest first: cpm01
-# re-runs ./verify.sh) instead of serially — serial, this loop
-# alone took ~7 minutes and pushed sp07's gate phase past 600s.
-# Every gate still runs in full (cpm01 keeps its own ./verify.sh),
-# every launched gate is waited for, and the report below walks
-# 01..09 in the original order, failing on the first gate without
-# ': PASS'. Pool 2, not 4: cpm01's ./verify.sh already saturates
-# the machine with parallel tests, and a wider pool stretched the
-# long gates under the boots; the remaining gates are short (6-53s)
-# and run under cpm01.
+# caches, so they run under a bounded pool instead of serially —
+# serial, this loop alone took ~7 minutes and pushed sp07's gate
+# phase past 600s. They run alongside cpm01 (already launched
+# above). Every gate still runs in full, every launched gate is
+# waited for, and the report below walks 01..09 in the original
+# order, failing on the first gate without ': PASS'. Pool 2, not
+# 4: the concurrent verify runs already saturate the machine with
+# parallel tests, and a wider pool stretched the long gates under
+# the boots; the remaining gates are short (6-53s).
 pool=2
 running=
-for i in 01 05 07 02 03 04 06 08; do
+for i in 05 07 02 03 04 06 08; do
 	while :; do
 		kept=
 		for r in $running; do
