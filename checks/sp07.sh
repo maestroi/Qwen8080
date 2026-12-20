@@ -206,8 +206,27 @@ prepare_worktree() {
 	cp -al "$REPO_DIR"/games/*.bin "$wt/games/" \
 		|| fail "games/*.bin copy for $1 failed"
 	mkdir -p "$gatedir/tmp-$1" || fail "tmp dir for $1 failed"
+	if [ -n "${2:-}" ]; then
+		# Pre-build this worktree's test and release artifacts now,
+		# against its private target. The hardlinked copy was built
+		# from $REPO_DIR, whose path the fingerprints record, so the
+		# first cargo invocation in the worktree rebuilds i8080-cli
+		# — and a cargo test build phase that rebuilds can delete a
+		# test binary it deems fresh and never recreate it. With the
+		# artifacts built here, every verify.sh phase is a no-op
+		# (measured: 23s pre-build, then two verify.sh runs at 133s
+		# each, both green). The three pre-builds run in parallel.
+		( cd "$wt" && CARGO_TARGET_DIR="$gatedir/target-$1" \
+			cargo test --workspace --no-run -q \
+			&& CARGO_TARGET_DIR="$gatedir/target-$1" \
+				cargo build --release --workspace --all-targets -q \
+			&& printf '0\n' >"$gatedir/$1.prebuilt" \
+			|| printf '1\n' >"$gatedir/$1.prebuilt" ) &
+		prebuild_pids="${prebuild_pids:+$prebuild_pids }$!"
+	fi
 }
 git -C "$REPO_DIR" worktree prune >/dev/null 2>&1 || true
+prebuild_pids=
 prepare_worktree sw01 target
 prepare_worktree cpm01 target
 prepare_worktree m01 target
@@ -235,6 +254,13 @@ prepare_fixtures z02
 for g in sw02 sw03 sw04 sw05 sw06 sw07 m02 m03 m04 m05 m06 m09 m10 m11 m13 \
 	z01 z03 z04 z06 z08; do
 	mkdir -p "$gatedir/tmp-$g" || fail "tmp dir for $g failed"
+done
+# All isolation is prepared before any gate launches; wait for the
+# verify gates' pre-builds and refuse to launch on a failed one.
+wait $prebuild_pids
+for g in sw01 cpm01 m01; do
+	[ "$(cat "$gatedir/$g.prebuilt" 2>/dev/null)" = 0 ] \
+		|| fail "pre-build for $g failed"
 done
 
 # One gate per CPU: a pool above nproc only oversubscribes the
