@@ -1,5 +1,24 @@
 # Z80doc stall — the post-089 freeze on the z80doc tape run
 
+## RESOLVED (2026-12-20): the fixture was consistent; the block-move arm re-fetched wrong
+
+The fixture-inconsistency conclusion above is superseded. The cause was
+the core's precomputed-count block-move loop: z80doc 089/090 set
+`DE=self+1`, so iteration 0 writes the source byte over the B0/B8
+sub-opcode; the loop never re-read it and swept 65536 iterations into
+`.continue`. The fix runs one iteration at a time, re-checking the
+prefix/sub-opcode bytes before each repeat — but the CRC evidence
+(tools/z80harness.py, `--crc 89`/`--crc 90` anchored on SELF TEST
+`48e530ef`) proves the repeat is *suppressed* when the copy overwrote
+either byte: execution falls through past the sub-opcode byte rather
+than re-fetching the transformed instruction (every ADD HL,BC flag/
+operand variant was tried and none reproduces `ef3c3c61`; the
+fall-through rule reproduces both 089 and 090). With the fix the
+24000-frame run ends `Result: all tests passed.` (089/090 OK). TDD:
+`i8080-core/tests/z80_ldir_self_overwrite.rs`. The schedule model
+(countmask = vec2) was correct throughout; the divergence was opcode
+execution, not the counter/shifter schedule.
+
 ## Corrected schedule model (2026-12-20, this session): countmask = vec2, fork is pass 4 — prior sims' countmask premise was wrong
 
 - **verified (fixture source + live dump, independent of prior sims)**:

@@ -1186,25 +1186,25 @@ impl Cpu {
                         // 1604000/1604000, z03/z04 green). M10's "dataset
                         // artifact" ruling on the b-corpora was overturned
                         // by QA 2026-12-19: they are passable, and the
-                        // adapter answers them. M3a-2i had changed the
-                        // count to 0 iterations as the "fix" for the
-                        // z80doc 089 freeze; the M3a-2j audit proved the
-                        // count is NOT the cause (wiki/Z80doc Stall).
+                        // adapter answers them. The repeat is a PC−2
+                        // re-fetch (Young's §4.2), not a precomputed
+                        // count: before each repeat iteration the ED and
+                        // sub-opcode bytes are re-read, and if the copy
+                        // overwrote either — z80doc 089/090 set
+                        // DE=self+1, so iteration 0 writes the source
+                        // byte over the B0/B8 sub-opcode — the repeat
+                        // is suppressed and execution falls through past
+                        // the sub-opcode byte. A full-run loop that
+                        // never re-reads instead sweeps 65536 iterations
+                        // into the harness's own `.continue` (the z80doc
+                        // stall; tests/z80_ldir_self_overwrite.rs).
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
-                        let count = if sub >= 0xB0 {
-                            let bc = self.get_rp(0);
-                            if bc == 0 {
-                                65_536u32
-                            } else {
-                                u32::from(bc)
-                            }
-                        } else {
-                            1
-                        };
                         let step = if dec { 0xFFFF } else { 1 };
-                        let mut last = 0u8;
-                        for _ in 0..count {
+                        let prefix = self.pc.wrapping_sub(2);
+                        let mut last: u8;
+                        let mut iterations: u32 = 0;
+                        loop {
                             let v = bus.read(self.hl());
                             let de = self.get_rp(1);
                             bus.write(de, v);
@@ -1212,6 +1212,17 @@ impl Cpu {
                             self.set_rp(2, self.hl().wrapping_add(step));
                             self.set_rp(1, de.wrapping_add(step));
                             self.set_rp(0, self.get_rp(0).wrapping_sub(1));
+                            iterations += 1;
+                            // Repeat while BC != 0 after the decrement
+                            // (BC=0 on entry wraps through 65536 passes)
+                            // and the prefix/sub-opcode bytes are intact.
+                            if sub < 0xB0
+                                || self.get_rp(0) == 0
+                                || bus.read(prefix) != 0xED
+                                || bus.read(prefix.wrapping_add(1)) != sub
+                            {
+                                break;
+                            }
                         }
                         // X/Y = bits 3/1 of n = A + the last byte moved
                         // (Young's §4.2: XF = bit 3 of n, YF = bit 1 of
@@ -1224,7 +1235,7 @@ impl Cpu {
                         self.p = self.get_rp(0) != 0;
                         self.n = false;
                         Some(if sub >= 0xB0 {
-                            u8::try_from(5 + 16 * count).unwrap_or(u8::MAX)
+                            u8::try_from(5 + 16 * iterations).unwrap_or(u8::MAX)
                         } else {
                             16
                         })

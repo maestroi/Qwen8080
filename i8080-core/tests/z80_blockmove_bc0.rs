@@ -47,14 +47,35 @@ fn poke(a: u16, v: u8) -> Vec<u8> {
 /// Build: LXI SP,0FF00h; the pokes; LXI H,SRC; LXI D,DST; LXI B,0; ED <ed>.
 /// Returns (code, the address of the ED byte).
 fn build(ed: u8, pokes: &[(u16, u8)]) -> (Vec<u8>, u16) {
+    // As in z80_blockmove::run_sweep: the sweep's DE path crosses the
+    // ED byte, and hardware re-fetches the prefix/sub-opcode each
+    // iteration — the full 65536 sweep completes only when the bytes
+    // written over the opcode are ED/<ed> again, so poke those two
+    // source bytes (ed_addr is formulaic: 2 survival pokes are added).
+    let ed_addr = 0x0100 + 3 + 6 * (pokes.len() + 2) as u16 + 9;
+    let mut all: Vec<(u16, u8)> = pokes.to_vec();
+    if ed == 0xB0 {
+        let i = ed_addr.wrapping_sub(DST);
+        all.push((SRC.wrapping_add(i), 0xED));
+        all.push((SRC.wrapping_add(i.wrapping_add(1)), 0xB0));
+    } else {
+        // LDDR writes each address 0x4DC iterations before it is read,
+        // so the byte read at iteration i is the original at
+        // SRC - (i mod (SRC-DST)): poke the periodic representative.
+        let period = SRC.wrapping_sub(DST);
+        let rep = |i: u16| SRC.wrapping_sub(i % period);
+        let i = DST.wrapping_sub(ed_addr.wrapping_add(1));
+        all.push((rep(i), 0xB8));
+        all.push((rep(i.wrapping_add(1)), 0xED));
+    }
     let mut code = vec![0x31, 0x00, 0xFF];
-    for &(a, v) in pokes {
+    for &(a, v) in &all {
         code.extend_from_slice(&poke(a, v));
     }
     code.extend_from_slice(&lxi(2, SRC));
     code.extend_from_slice(&lxi(1, DST));
     code.extend_from_slice(&lxi(0, 0));
-    let ed_addr = 0x0100 + code.len() as u16;
+    debug_assert_eq!(0x0100 + code.len() as u16, ed_addr);
     code.extend_from_slice(&[0xED, ed]);
     (code, ed_addr)
 }
