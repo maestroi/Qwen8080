@@ -1,10 +1,5 @@
-/home/openloop/.local/bin/openloop ci
-ci: green (rc=0)
-cargo test -p i8080-core: all suites pass (incl. z80_ldir_self_overwrite, z80_blockmove, z80_blockmove_bc0)
-sh checks/z03.sh: z03: PASS
-sh checks/z04.sh: z04: PASS
-./verify.sh: verify: OK
-24000-frame z80doc run: 089 LDIR->NOP' OK, 090 LDDR->NOP' OK, "Result: all tests passed."
-sh checks/sp01.sh: sp01: PASS
-sh checks/sp02.sh: sp02: PASS
-(2026-12-20, HEAD 0328f92; block-move repeat suppressed when the copy overwrites the ED prefix/sub-opcode byte — fixture was consistent, the precomputed-count loop was not)
+./checks/sp07.sh
+sp07: PASS (rc=0)
+./verify.sh -> verify: OK
+Evidence .git/openloop-evidence/sp07.txt: one-line rc=1 errors, quit pty rc=0, git status clean, all sw01-sw07/cpm01-cpm08/m01-m13/z01-z08 gates rc=0
+./target/release/i8080 --version -> i8080 0.4.0; --help lists spectrum
