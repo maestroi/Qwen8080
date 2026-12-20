@@ -43,3 +43,27 @@
 - Evidence: `./checks/m13.sh` → `m13: PASS` rc 0 (evidence: version 0.5.0, CHANGELOG section, release.yml parses, --version prints 0.5.0); `./verify.sh` → `verify: OK`. Seen failing on a deliberately wrong Z_REPO worktree (`## [0.5.0]` renamed to `## [9.9.9]` → `m13: FAIL: CHANGELOG.md has no section for 0.5.0` rc 1), probe worktree removed.
 - [qa] Local proof: ver=0.5.0, CHANGELOG `## [0.5.0]` OK, release.yml yaml parse OK, cargo build -q --release -p i8080-cli + --version prints i8080 0.5.0. | ./verify.sh -> verify: OK rc=0. | Negative probe (Z_REPO /tmp copy, ## [0.5.0] renamed ## [9.9.9]): m13: FAIL: CHANGELOG.md has no section for 0.5.0 rc=1 — new clause is live, not vacuous. | git diff HEAD~1: only m13 header + tag clause replaced (ci/release/README greps and evidence log untouched), CHECKS.md checks-m13 records retirement; git status clean. | Loop-run evidence .git/openloop-evidence/m13.txt shows all four local-proof lines; --help still lists spectrum. ACCEPTANCE M7 release clause met locally per DIRECTION ruling (tag pin merge-side).
 - [qa] Verbatim bump check: rc=0 — version/z08_done_state/cpm09_done tests 4+3+4 passed; cargo build -q --release; ./target/release/i8080 --version -> i8080 0.5.0; Cargo.toml/Cargo.lock 0.5.0, CHANGELOG.md has ## [0.5.0] Spectrum section. | ./verify.sh -> verify: OK (VERIFY_RC=0); ./checks/m13.sh -> m13: PASS (0.5.0, CHANGELOG section, release.yml parses, --version prints 0.5.0). | User-facing spot-check: spectrum --headless --frames 100 -> rc=0, 352x288 PNG, text.py reads "© 1982 Sinclair Research Ltd"; --help lists spectrum. ACCEPTANCE M7 release clause met locally per DIRECTION ruling; M1-M6 untouched by this version/checks-only diff. | Bookkeeping only: a local v0.5.0 tag already exists (at 647a24d, pre-HEAD rejected attempt); HEAD's m13 fix touches no tag state and no check now requires one.
+
+## [devops] ARCHITECTURE.md Spectrum section (2026-12-20)
+- Docs only: `ARCHITECTURE.md` gained a ZX Spectrum section mapping `SpectrumBus` (`i8080-core/src/lib.rs`) and `SpectrumMachine` (`i8080-cli/src/spectrum.rs`), the `spectrum` subcommand (`src/main.rs` `run_spectrum`) with its headless (`run_headless`/`run_headless_tape`/`run_headless_snapshot`) and `--graphics` (`run_tty`/`run_tty_tape` -> `graphics::spectrum_kitty_frame`/`spectrum_sixel_frame`) front-ends, the tape loaders (`tape_tap`/`TapReader`, `tape_feed`/`TapeFeed`, `PairFeed`) and the snapshot loaders (`.sna`/`.z80`, `load_snapshot`/`save_z80_v1`), plus the new `Cpu` snapshot-restore interfaces. Item check verbatim -> CHECK-PASS. Workflows re-checked: `python3 -c yaml.safe_load` on `.github/workflows/ci.yml` and `release.yml` both OK; `actionlint` not installed. Manifest version 0.5.0, `CHANGELOG.md` `## [0.5.0]` present; suggested tag for a person to push on merge: `v0.5.0` (no tag created/pushed by this session).
+- Fresh-clone proof (README Option B alone): `d=$(mktemp -d); git clone . "$d"; cd "$d"; cargo build --release -p i8080-cli; ./target/release/i8080 --help; ./target/release/i8080 --version; ./target/release/i8080 spectrum --headless --frames 100 --screenshot /tmp/opencode/fresh-clone-boot.png` -> exit 0, real output:
+  ```
+  CLONE_DIR=/tmp/tmp.ghPUn7Of4J
+  Cloning into '/tmp/tmp.ghPUn7Of4J'...
+  done.
+  ...
+     Compiling i8080-cli v0.5.0 (/tmp/tmp.ghPUn7Of4J/i8080-cli)
+     Compiling i8080-core v0.5.0 (/tmp/tmp.ghPUn7Of4J/i8080-core)
+     Compiling crossterm v0.29.0
+      Finished `release` profile [optimized] target(s) in 4.91s
+  usage: i8080 <command>
+  ...
+    spectrum [--graphics] [--headless --frames N --screenshot out.png] [--keys keys.txt]
+               switch on the ZX Spectrum 48K (the embedded ROM): a terminal
+               session by default (Ctrl-] quits; --graphics draws real pixels,
+               kitty protocol on kitty, sixel elsewhere); --headless runs N frames
+               and writes the 352x288 picture (256x192 screen + border)
+  i8080 0.5.0
+  -rw-rw-r-- 1 openloop openloop 304504 Dec 20 22:51 /tmp/opencode/fresh-clone-boot.png
+  python3 checks/text.py /tmp/opencode/fresh-clone-boot.png -> © 1982 Sinclair Research Ltd
+  ```
