@@ -1,5 +1,31 @@
 # Z80doc stall — the post-089 freeze on the z80doc tape run
 
+## Corrected schedule model (2026-12-20, this session): countmask = vec2, fork is pass 4 — prior sims' countmask premise was wrong
+
+- **verified (fixture source + live dump, independent of prior sims)**:
+  idea.asm's `.copy` pushes/pops HL and BC around its LDIR, so the test
+  init's second and third copies both read HL=vec2: `vector=vec1,
+  counter=vec2, countmask=vec2` (the `add hl,bc` after the third copy only
+  positions the later shiftmask copy at vec3). Prior sims used vec3 as
+  countmask — their 960-pass / BC-distribution / pass-544 numbers are
+  superseded. A live probe (temporary hook, reverted) dumped counter and
+  countmask at the first five ED B0 / DE=0x8330 visits: `cm` = vec2
+  byte-for-byte, counter[5] 09→08→01→00→09, counter[6] 01→00 at visit 4.
+- **verified (fixture bytes + documented LDIR semantics)**: passes 0-4 are
+  counter-only (shifter cleared at init, not yet advanced). Pass 4:
+  `f=ff a=a3 bc=0000 de=8330 hl=880c ix=dd88 iy=fd77 sp=c000` — the fork
+  state the traces recorded, now derived from the vec bytes alone, not
+  from any emulator run. A BC=0 LDIR (65536 iterations) rotates memory
+  by DE-HL = -0x4dc, so .continue (0x8333) ← pre-copy 0x880f..0x8813 =
+  `c0` (data.sp high, SP=c000 saved by pass 3) + `.jump` stub
+  `03 c3 33 83` → `c0 03 c3 33 83`, Z preserved = 1 → RET NZ falls
+  through → INC BC (no flags) → JP 0x8333, a RAM-free livelock. Committed
+  as tools/z80sched089.py (CHECKS.md `z80sched089`; fails on a wrong vec
+  byte). No CPU bug in the schedule loop: the emulator's five visits
+  match the corrected model exactly. The fixture-inconsistency
+  conclusion stands, now on the correct schedule; the CI z80doc strict
+  verdict still cannot green on a faithful core.
+
 ## Regression [ci] item re-open (2026-12-20): the wall re-verified fresh; the check cannot pass on a correct product — premise false
 
 - **verified (our build, fresh independent trace this session, HEAD 87cf847,
