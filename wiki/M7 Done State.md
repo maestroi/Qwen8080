@@ -38,4 +38,13 @@ The Spectrum done state is gated by `checks/sp07.sh` (evidence
   `snapshot.z80` in the cwd, which `/*.z80` in `.gitignore` keeps out of git
   (`git check-ignore -v snapshot.z80` → `.gitignore:28:/*.z80`).
 
+- **verified** (our build / gate run, 2026-12-20) — `checks/m13.sh`'s tag pin
+  (`git tag -l "v$ver"`) is retired in favour of the same local proof:
+  `CHANGELOG.md` `## [$ver]`, release.yml parses via `yaml.safe_load`, and
+  `cargo build -q --release -p i8080-cli` prints `$ver` via `--version`.
+  The old clause kept the 0.5.0 bump open (`m13: FAIL: no git tag v0.5.0`)
+  after `aefbdd4` landed it; no tag state was touched. Seen failing on a
+  worktree with `## [0.5.0]` renamed to `## [9.9.9]`
+  (`m13: FAIL: CHANGELOG.md has no section for 0.5.0` rc 1).
+
 Related: [[M5b F2 Snapshot Save]], [[Spectrum Graphics]].
