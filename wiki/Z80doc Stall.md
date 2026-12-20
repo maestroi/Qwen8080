@@ -2,6 +2,20 @@
 
 ## Regression [ci] item re-open (2026-12-20): the wall re-verified fresh; the check cannot pass on a correct product — premise false
 
+- **verified (our build, fresh independent trace this session, HEAD 87cf847,
+  new env-gated `WALLTRACE` hook in `run_budget`, reverted after, `git status`
+  clean, `./verify.sh` → `verify: OK`, `z03: PASS`, `z04: PASS`)**: the fork is
+  byte-identical to the entry below — sole `de=8330` visit at cyc 1256113762:
+  `a=a3 f=ff bc=0000 de=8330 hl=880c ix=dd88 iy=fd77 sp=c000`, bytes
+  `ed b0 00 00 ed 73 0e 88 31 0c`; post-fork (cyc 1257500005+):
+  `bytes[8331..8339]=00 00 c0 03 c3 33 83 ed`, `f=e1` (Z=1), BC
+  `0eb3→0eb4→…` +1 per 20-cycle loop, SP `c000` — the `RET NZ / INC BC /
+  JP 0x8333` livelock, and no `.opcode` visit ever returns in 20000 frames.
+  No product change possible: the fork state is the fixture's deterministic
+  combine (vec ^ counter ^ shifter, idea.asm `.loop`), and the Z=1 loop reads
+  no RAM. The `openloop ci` check stays red until a fixture/GOAL decision, not
+  a code fix.
+
 - **verified (our build, fresh trace this session, HEAD after the block-arm
   rework + half-(a))**: 089 livelocks exactly as recorded below. Temporary
   step() hook (reverted, verify OK): first BC=0 fork at cyc 1256113762 —
