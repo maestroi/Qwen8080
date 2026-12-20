@@ -246,6 +246,10 @@ impl Cpu {
     pub fn l(&self) -> u8 {
         self.l
     }
+    /// True after HLT until an interrupt, NMI or reset wakes the CPU.
+    pub fn halted(&self) -> bool {
+        self.halted
+    }
     /// The Z80's I register (ED 47 stores, ED 57 loads; M9 vector base).
     pub fn i(&self) -> u8 {
         self.i
