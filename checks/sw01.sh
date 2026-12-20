@@ -26,8 +26,42 @@ grep -qx 'verify: OK' "$log" \
 	|| fail "verify.sh did not end 'verify: OK' (rc $rc; see $log)"
 
 # 2. Every existing check still passes (the M1 plan check's own loop).
+# The nine gates write distinct fixtures/<gate>.* and evidence
+# <gate>.txt files and only read the pre-filled fetch caches, so they
+# run under a bounded pool (longest first: cpm01 re-runs ./verify.sh,
+# cpm09 builds a fresh clone) instead of serially — serial, this loop
+# alone took ~7 minutes and pushed sp07's gate phase past 600s. Every
+# gate still runs in full (cpm01 keeps its own ./verify.sh), every
+# launched gate is waited for, and the report below walks 01..09 in
+# the original order, failing on the first gate without ': PASS'.
+# Pool 2, not 4: cpm01's ./verify.sh and cpm09's fresh-clone build
+# (32 cold crates) already saturate the machine, and a 4-wide pool
+# stretched cpm09 from 152s alone to 435s under the boots. The
+# remaining gates are short and run under the two long ones.
+pool=2
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/sw01-gates-XXXXXX") \
+	|| fail "mktemp for nested gate outputs failed"
+trap 'rm -rf "$scratch"' EXIT INT TERM
+running=
+for i in 01 09 05 07 02 03 04 06 08; do
+	while :; do
+		kept=
+		for r in $running; do
+			[ -f "$scratch/$r.rc" ] || kept="${kept:+$kept }$r"
+		done
+		running=$kept
+		[ "$(printf '%s' "$running" | wc -w)" -lt "$pool" ] && break
+		sleep 2
+	done
+	(
+		"$REPO_DIR/checks/cpm$i.sh" >"$scratch/$i.out" 2>&1
+		printf '%s\n' "$?" >"$scratch/$i.rc"
+	) &
+	running="${running:+$running }$i"
+done
+wait
 for i in 01 02 03 04 05 06 07 08 09; do
-	out=$("$REPO_DIR/checks/cpm$i.sh" 2>&1)
+	out=$(cat "$scratch/$i.out" 2>/dev/null || printf 'missing')
 	printf 'checks/cpm%s.sh: %s\n' "$i" "$out" >>"$log"
 	printf '%s\n' "$out" | grep -q ': PASS' \
 		|| fail "checks/cpm$i.sh did not PASS: $out"

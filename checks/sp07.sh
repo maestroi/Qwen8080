@@ -94,10 +94,13 @@ printf 'git status: %s\n' "$st" >>"$log"
 #     parallel gate's copy), a backdated checkout so cargo reuses the
 #     pre-warm fingerprints, and a private TMPDIR. The three
 #     ./verify.sh gates additionally get a private hardlinked copy of
-#     target/ as CARGO_TARGET_DIR (hardlinks are read-mostly here:
+#     target/ symlinked as ./target (hardlinks are read-mostly here:
 #     backdated sources mean no rebuilds, so nothing writes through).
 #     sw01's nested cpm01-cpm09 inherit its worktree, fixtures and
-#     target, so they stay inside sw01's isolation.
+#     target, so they stay inside sw01's isolation; sw01 runs its
+#     nested loop under its own bounded pool (see checks/sw01.sh),
+#     which is what keeps sw01 itself inside the time budget: serial,
+#     its two ./verify.sh runs plus cpm02-cpm09 took ~10 minutes.
 #   - fixture gates (m07, m08-fixed, m12, z02) address fixtures only
 #     through $FIXTURES: a private real copy as Z_FIXTURES, run in the
 #     main tree with the pre-warmed shared target (their cargo
@@ -110,13 +113,16 @@ printf 'git status: %s\n' "$st" >>"$log"
 # `: PASS` checks, and their line in the evidence log, in the original
 # gate order; every launched gate is waited for and a failed gate is
 # reported, never skipped. Launch is longest-first (the ./verify.sh
-# gates, then the rest in original order) so the long tail drains
-# early; the report loop still walks $gates in the original order.
-# The pre-warm also builds the test binaries (`cargo test --no-run`):
-# ./verify.sh is ~150-200s warm, mostly test execution, and a gate
-# whose target copy still has to compile the test suite pays that
-# build again. With the binaries built here, each gate's verify.sh
-# only executes them.
+# gates, then z07/z05, then the rest in original order) so the long
+# tail drains early; the report loop still walks $gates in the
+# original order.
+# The pre-warm builds every artifact ./verify.sh touches, and the
+# verify gates' pre-builds repeat those phases in their worktrees:
+# ./verify.sh is ~190s warm, almost all test execution, and a gate
+# whose target copy still has to compile (or clippy-check) anything
+# pays that build again — and a rebuild phase can delete a test
+# binary it deems fresh and never recreate it. With every phase
+# pre-built, each gate's verify.sh only executes test binaries.
 ( cd "$REPO_DIR" && cargo fmt --all -- --check \
 	&& cargo build --workspace --all-targets \
 	&& cargo clippy --workspace --all-targets -- -D warnings \
@@ -196,10 +202,9 @@ prepare_worktree() {
 		cp -al "$REPO_DIR/target" "$tdir" \
 			|| fail "target copy for $1 failed"
 	else
-		# ensure_release returns $REPO_DIR/target/release/i8080, so a
-		# worktree without a ./target symlink breaks every gate that
-		# uses its binary even though CARGO_TARGET_DIR points at the
-		# shared pre-warmed target.
+		# ensure_release returns $REPO_DIR/target/release/i8080,
+		# so a worktree without a ./target symlink breaks every
+		# gate that uses its binary.
 		tdir=$REPO_DIR/target
 	fi
 	ln -s "$tdir" "$wt/target" || fail "target symlink for $1 failed"
@@ -207,17 +212,25 @@ prepare_worktree() {
 		|| fail "games/*.bin copy for $1 failed"
 	mkdir -p "$gatedir/tmp-$1" || fail "tmp dir for $1 failed"
 	if [ -n "${2:-}" ]; then
-		# Pre-build this worktree's test and release artifacts now,
-		# against its private target. The hardlinked copy was built
-		# from $REPO_DIR, whose path the fingerprints record, so the
-		# first cargo invocation in the worktree rebuilds i8080-cli
-		# — and a cargo test build phase that rebuilds can delete a
-		# test binary it deems fresh and never recreate it. With the
-		# artifacts built here, every verify.sh phase is a no-op
-		# (measured: 23s pre-build, then two verify.sh runs at 133s
-		# each, both green). The three pre-builds run in parallel.
+		# Pre-build this worktree's artifacts now, running the
+		# exact phases ./verify.sh runs (fmt, build, clippy, test
+		# --no-run) plus the release build. The hardlinked copy
+		# was built from $REPO_DIR, whose path the fingerprints
+		# record, so the first cargo invocation in the worktree
+		# rebuilds i8080-cli — and a verify.sh build phase that
+		# rebuilds can delete a test binary it deems fresh and
+		# never recreate it (seen: sp_tty_cast_load "never
+		# executed"). Building every phase here makes each
+		# verify.sh invocation a pure no-op build + test run.
+		# The three pre-builds run in parallel.
 		( cd "$wt" && CARGO_TARGET_DIR="$gatedir/target-$1" \
-			cargo test --workspace --no-run -q \
+			cargo fmt --all -- --check \
+			&& CARGO_TARGET_DIR="$gatedir/target-$1" \
+				cargo build --workspace --all-targets -q \
+			&& CARGO_TARGET_DIR="$gatedir/target-$1" \
+				cargo clippy --workspace --all-targets -- -D warnings \
+			&& CARGO_TARGET_DIR="$gatedir/target-$1" \
+				cargo test --workspace --no-run -q \
 			&& CARGO_TARGET_DIR="$gatedir/target-$1" \
 				cargo build --release --workspace --all-targets -q \
 			&& printf '0\n' >"$gatedir/$1.prebuilt" \
@@ -272,22 +285,33 @@ case $pool in ''|*[!0-9]*) pool=4 ;; esac
 # cpm01-cpm09 inside its own worktree — then the rest in original
 # order) so the long tail drains early; the report loop below still
 # walks $gates in the original order.
-launch_order="sw01 cpm01 m01 sw02 sw03 sw04 sw05 sw06 sw07 \
+# z07 (229s alone) and z05 come early: the three ./verify.sh gates
+# hold pool slots for minutes, and launching z07 last left it starting
+# only after they drained, pushing the total past 600s. All of these
+# are single-threaded emulator runs that overlap the verify gates'
+# real-time pty tests well.
+launch_order="sw01 cpm01 m01 z07 z05 sw02 sw03 sw04 sw05 sw06 sw07 \
 cpm02 cpm03 cpm04 cpm05 cpm06 cpm07 cpm08 \
 m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
-z01 z02 z03 z04 z05 z06 z07 z08"
+z01 z02 z03 z04 z06 z08"
 # Launch GATE, saving output and rc; record the PID in $pids and the
 # name in $running. Worktree gates run in their worktree with private
-# fixtures (and, for the verify gates, a private CARGO_TARGET_DIR);
-# fixtures gates run in the main tree with a private Z_FIXTURES; all
-# other gates run in the main tree against the pre-warmed shared
-# target. Every gate gets a private TMPDIR.
+# fixtures and a private ./target (the symlink prepare_worktree made
+# to the gate's own target copy, or the pre-warmed shared target for
+# the non-verify gates). CARGO_TARGET_DIR is NOT exported for
+# worktree gates: it would leak into nested gates that run ./verify.sh
+# in a fresh clone (sw01's nested cpm09), whose
+# m9_game_build test expects the build under that clone's own
+# ./target and fails when the build went elsewhere. The ./target
+# symlink gives the same isolation without the leak; fixtures gates
+# run in the main tree with a private Z_FIXTURES; all other gates run
+# in the main tree against the pre-warmed shared target. Every gate
+# gets a private TMPDIR.
 launch() {
 	case $1 in
 	sw01|cpm01|m01)
 		(
 			cd "$gatedir/wt-$1" || exit 1
-			CARGO_TARGET_DIR="$gatedir/target-$1" \
 			Z_FIXTURES="$gatedir/wt-$1/fixtures" \
 			TMPDIR="$gatedir/tmp-$1" \
 				"$gatedir/wt-$1/checks/$1.sh" >"$gatedir/$1.out" 2>&1
@@ -297,7 +321,6 @@ launch() {
 	cpm02|cpm03|cpm04|cpm05|cpm06|cpm07|cpm08|z05|z07)
 		(
 			cd "$gatedir/wt-$1" || exit 1
-			CARGO_TARGET_DIR="$REPO_DIR/target" \
 			Z_FIXTURES="$gatedir/wt-$1/fixtures" \
 			TMPDIR="$gatedir/tmp-$1" \
 				"$gatedir/wt-$1/checks/$1.sh" >"$gatedir/$1.out" 2>&1
