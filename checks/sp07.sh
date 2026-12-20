@@ -104,11 +104,10 @@ printf 'git status: %s\n' "$st" >>"$log"
 	&& cargo build --release --workspace --all-targets ) >>"$log" 2>&1 \
 	|| fail "pre-warm build failed (see $log)"
 # games/*.bin are gitignored build output some gates/tests require in
-# the repo root; assemble it once here and hardlink it into each
-# worktree below (a fresh checkout has only the .asm source).
-"$REPO_DIR/target/release/i8080" asm "$REPO_DIR/games/invaders.asm" \
-	-o "$REPO_DIR/games/invaders.bin" >>"$log" 2>&1 \
-	|| fail "assembling games/invaders.bin failed (see $log)"
+# the repo root; the pre-warm's build.rs wrote them next to the .asm
+# source, and prepare_gate hardlinks them into each worktree (a fresh
+# checkout has only the source, and a fresh cargo fingerprint in the
+# gate would not re-run build.rs to recreate them).
 
 fetch_fixture BBCBASIC.COM https://raw.githubusercontent.com/rtrussell/BBCZ80/master/bin/cpm/BBCBASIC.COM >/dev/null 2>&1
 fetch_fixture CPUTEST.COM https://altairclone.com/downloads/cpu_tests/CPUTEST.COM >/dev/null 2>&1
