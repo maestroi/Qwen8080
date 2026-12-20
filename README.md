@@ -3,8 +3,8 @@
 Runs CP/M test programs, assembles 8080 source, and hosts a Space Invaders
 arcade game (milestone ladder: see `GOAL.md` / `PLAN.md`).
 
-**Status: `cpm`, `asm`, `play`, `basic`, the 4 MB hard disk and HI-TECH C all
-work.** All four CP/M CPU test programs run on this
+**Status: `cpm`, `asm`, `play`, `basic`, the 4 MB hard disk, HI-TECH C and
+the ZX Spectrum 48K (`spectrum`) all work.** All four CP/M CPU test programs run on this
 build and pass (TST8080, 8080PRE, CPUTEST, 8080EXM — see [Run the CPU tests](#run-the-cpu-tests)),
 the 8080 assembler assembles real source (see [Assemble 8080 source](#assemble-8080-source)),
 the Space Invaders arcade game plays in the terminal (see [Play the game](#play-the-game)),
@@ -273,6 +273,45 @@ again — and `HELLO` runs the program it built, printing `hello, world`. The
 same `HELLO.COM` run by the 8080 (`i8080 cpm HELLO.COM`, no `--cpu z80`)
 prints `This CP/M program requires a Z80 CPU.` instead — programs it builds
 check the CPU at start.
+
+## ZX Spectrum 48K (`i8080 spectrum`)
+
+`i8080 spectrum` switches on a ZX Spectrum 48K with the embedded 16K ROM
+(no download): a white screen with `© 1982 Sinclair Research Ltd` at the
+bottom. Type Sinclair BASIC as on the real machine — in K mode a letter key
+gives its keyword (`P` → `PRINT`), CAPS SHIFT is Shift, SYMBOL SHIFT+P is
+`"`; ENTER stores or runs a line, `RUN` and `LIST` (the `K` key in K mode)
+work as on the machine. Without `--graphics` the picture is coloured text
+blocks; `--graphics` draws real pixels (kitty protocol on kitty, sixel
+elsewhere). `Ctrl-]` quits from anywhere and leaves the terminal as it was:
+
+```sh
+./target/release/i8080 spectrum                  # terminal session
+./target/release/i8080 spectrum --graphics       # real pixels
+./target/release/i8080 spectrum game.tap         # loads the tape at once
+./target/release/i8080 spectrum game.z80         # or a .sna snapshot
+```
+
+A `.tap` loads at once as if `LOAD ""` had been typed; a later `LOAD ""`
+reads its next block, and a block whose checksum is wrong gives the ROM's
+own `R Tape loading error`. F2 saves a `.z80` snapshot next to the loaded
+file (or as `snapshot.z80` in the current directory) and prints its name;
+loading that file resumes from the same moment. Tapes and snapshots are
+fetched test inputs, never committed — `fixtures/` is gitignored (the
+z80test tapes: <https://github.com/raxoft/z80test/releases/download/v1.2a/z80test-1.2a.zip>;
+Castaway: <https://www.usebox.net/jjm/castaway/castaway.zip>). A missing or
+invalid file gives a one-line error and exit code 1, never a panic.
+
+For checks without a terminal, headless runs write the 352×288 picture
+(256×192 screen + border):
+
+```sh
+./target/release/i8080 spectrum --headless --frames 100 --screenshot boot.png
+# bottom line, read with the ROM's own charset: © 1982 Sinclair Research Ltd
+./target/release/i8080 spectrum fixtures/z80test/z80test-1.2a/z80doc.tap \
+  --headless --frames 24000 --screenshot z80doc.png
+# ends with: Result: all tests passed.
+```
 
 ## Assemble 8080 source
 

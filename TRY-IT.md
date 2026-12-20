@@ -2,7 +2,7 @@
 
 A guide for a person with no context: build `i8080`, then work through every
 outcome of GOAL.md's "Success looks like" — the Z80-software goal, v0.4.0
-(BBC BASIC, the 4 MB hard disk, HI-TECH C). Every command below was run
+(BBC BASIC, the 4 MB hard disk, HI-TECH C); step 7 adds the ZX Spectrum. Every command below was run
 against a fresh clone of this repo on 2026-12-16 (`git clone . $(mktemp -d)`,
 release build); the quoted output is the real output, and each step names the
 evidence file under `.git/openloop-evidence/` it should match. Quoted sign-on
@@ -210,9 +210,32 @@ is exact.
 
     Evidence: `sw06.txt`.
 
+## Step 7 — the ZX Spectrum
+
+16. `./target/release/i8080 spectrum --headless --frames 100 --screenshot
+    /tmp/opencode/sp-boot.png` — the ROM's own boot screen: `python3
+    checks/text.py /tmp/opencode/sp-boot.png` reads the bottom line
+    `© 1982 Sinclair Research Ltd` (352x288, screen + border; the gate
+    `./checks/sp01.sh` prints `sp01: PASS`).
+17. Type and run BASIC headless: `./target/release/i8080 spectrum
+    --headless --frames 600 --keys keys.txt --screenshot /tmp/opencode/sp-basic.png`
+    (keys file: `<frame> <key> <press|release>`; `P` in K mode gives
+    `PRINT`, SYMBOL SHIFT+P gives `"`): the program
+    `10 PRINT "HELLO"` then `RUN` prints `HELLO` and the report
+    `0 OK, 10:1` — `./checks/sp02.sh` prints `sp02: PASS`.
+18. A tape loads at once (`i8080 spectrum game.tap`); snapshots resume:
+    `./target/release/i8080 spectrum fixtures/z80test/z80test-1.2a/z80doc.tap
+    --headless --frames 24000 --screenshot /tmp/opencode/sp-z80doc.png`
+    ends with `Result: all tests passed.` (fetch the zip first:
+    `curl -fsSL -o fixtures/z80test-1.2a.zip https://github.com/raxoft/z80test/releases/download/v1.2a/z80test-1.2a.zip`,
+    then unzip into `fixtures/`); F2 saves a `.z80` next to the loaded file
+    (or `snapshot.z80` in the cwd); `--graphics` draws real pixels.
+    A missing file is one line, exit 1, e.g. `i8080: spectrum: nope.tap:
+    cannot read: No such file or directory (os error 2)`.
+
 ## How to quit
 
-16. **Ctrl-]** from anywhere — including mid-program (the game, the compile,
+19. **Ctrl-]** from anywhere — including mid-program (the game, the compile,
     BBC BASIC's `>`). The emulator leaves the terminal exactly as it was —
     cursor visible, echo on, prompt on a clean line; then `echo ok` prints
     `ok`. In BBC BASIC, `*BYE` leaves the emulator back at your shell — no
@@ -221,7 +244,7 @@ is exact.
 That is the whole goal: prove the 8080 side still works (1–5), run BBC BASIC
 and keep a program on a disk (6–8), boot and read the 4 MB hard disk (9–11),
 compile and run C with HI-TECH and watch the 8080 refuse it (12–14), prove it
-all headless with one-line errors (15), and quit with Ctrl-] leaving the
-terminal clean (16).
+all headless with one-line errors (15), the ZX Spectrum (16–18), and quit
+with Ctrl-] leaving the terminal clean (19).
 
 Quit with Ctrl-] from anywhere — the terminal comes back exactly as you left it.
