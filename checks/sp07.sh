@@ -328,37 +328,49 @@ launch() {
 	case $1 in
 	sw01|m01)
 		(
+			_t0=$(date +%s)
 			cd "$gatedir/wt-$1" || exit 1
 			Z_FIXTURES="$gatedir/wt-$1/fixtures" \
 			TMPDIR="$gatedir/tmp-$1" \
 				"$gatedir/wt-$1/checks/$1.sh" >"$gatedir/$1.out" 2>&1
-			printf '%s\n' "$?" >"$gatedir/$1.rc"
+			_rc=$?
+			printf '%s\n' "$_rc" >"$gatedir/$1.rc"
+			printf '%s\n' "$(($(date +%s) - _t0))" >"$gatedir/$1.elapsed"
 		) &
 		;;
 	z05|z07)
 		(
+			_t0=$(date +%s)
 			cd "$gatedir/wt-$1" || exit 1
 			Z_FIXTURES="$gatedir/wt-$1/fixtures" \
 			TMPDIR="$gatedir/tmp-$1" \
 				"$gatedir/wt-$1/checks/$1.sh" >"$gatedir/$1.out" 2>&1
-			printf '%s\n' "$?" >"$gatedir/$1.rc"
+			_rc=$?
+			printf '%s\n' "$_rc" >"$gatedir/$1.rc"
+			printf '%s\n' "$(($(date +%s) - _t0))" >"$gatedir/$1.elapsed"
 		) &
 		;;
 	m07|m08-fixed|m12|z02)
 		(
+			_t0=$(date +%s)
 			CARGO_TARGET_DIR="$REPO_DIR/target" \
 			Z_FIXTURES="$gatedir/fixtures-$1" \
 			TMPDIR="$gatedir/tmp-$1" \
 				"$REPO_DIR/checks/$1.sh" >"$gatedir/$1.out" 2>&1
-			printf '%s\n' "$?" >"$gatedir/$1.rc"
+			_rc=$?
+			printf '%s\n' "$_rc" >"$gatedir/$1.rc"
+			printf '%s\n' "$(($(date +%s) - _t0))" >"$gatedir/$1.elapsed"
 		) &
 		;;
 	*)
 		(
+			_t0=$(date +%s)
 			CARGO_TARGET_DIR="$REPO_DIR/target" \
 			TMPDIR="$gatedir/tmp-$1" \
 				"$REPO_DIR/checks/$1.sh" >"$gatedir/$1.out" 2>&1
-			printf '%s\n' "$?" >"$gatedir/$1.rc"
+			_rc=$?
+			printf '%s\n' "$_rc" >"$gatedir/$1.rc"
+			printf '%s\n' "$(($(date +%s) - _t0))" >"$gatedir/$1.elapsed"
 		) &
 		;;
 	esac
@@ -393,6 +405,7 @@ done
 # PID first (the bare `wait` below only reaps what is left) and keep
 # its wait rc alongside its .rc file: either non-zero fails every
 # harvested gate.
+sw01_wait_rc=0
 if [ -n "$sw01_pid" ]; then
 	wait "$sw01_pid" || sw01_wait_rc=$?
 fi
@@ -419,7 +432,7 @@ for g in $gates; do
 		;;
 	*)
 		rc=$(cat "$gatedir/$g.rc" 2>/dev/null || printf 'missing')
-		printf 'gate %s: rc=%s\n' "$g" "$rc" >>"$log"
+		printf 'gate %s: rc=%s elapsed=%ss\n' "$g" "$rc" "$(cat "$gatedir/$g.elapsed" 2>/dev/null || printf '?')" >>"$log"
 		if [ "$rc" != 0 ] || ! grep -q ': PASS' "$gatedir/$g.out" 2>/dev/null; then
 			failed="$failed $g(rc=$rc)"
 		fi
