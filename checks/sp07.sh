@@ -103,6 +103,12 @@ printf 'git status: %s\n' "$st" >>"$log"
 	&& cargo test --workspace --no-run \
 	&& cargo build --release --workspace --all-targets ) >>"$log" 2>&1 \
 	|| fail "pre-warm build failed (see $log)"
+# games/*.bin are gitignored build output some gates/tests require in
+# the repo root; assemble it once here and hardlink it into each
+# worktree below (a fresh checkout has only the .asm source).
+"$REPO_DIR/target/release/i8080" asm "$REPO_DIR/games/invaders.asm" \
+	-o "$REPO_DIR/games/invaders.bin" >>"$log" 2>&1 \
+	|| fail "assembling games/invaders.bin failed (see $log)"
 
 fetch_fixture BBCBASIC.COM https://raw.githubusercontent.com/rtrussell/BBCZ80/master/bin/cpm/BBCBASIC.COM >/dev/null 2>&1
 fetch_fixture CPUTEST.COM https://altairclone.com/downloads/cpu_tests/CPUTEST.COM >/dev/null 2>&1
@@ -155,6 +161,8 @@ prepare_gate() {
 		|| fail "backdating $1 worktree failed"
 	cp -al "$REPO_DIR/fixtures" "$wt/fixtures" \
 		|| fail "fixtures copy for $1 failed"
+	cp -al "$REPO_DIR"/games/*.bin "$wt/games/" \
+		|| fail "games/*.bin copy for $1 failed"
 	cp -al "$REPO_DIR/target" "$tdir" \
 		|| fail "target copy for $1 failed"
 	ln -s "$tdir" "$wt/target" || fail "target symlink for $1 failed"
