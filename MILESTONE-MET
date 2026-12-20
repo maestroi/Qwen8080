@@ -1,4 +1,6 @@
-fix: (suite ed b0) — closed on the ruled check (LAST wins, DIRECTION 22nd pass): no product change; corpora stay accepted-red (generator one-iteration artifact, 4000/4000 BC=initial-1 re-verified at HEAD 25b106a); hardware loop proven by the real ZEXALL ROM.
-$ sh checks/z03.sh && sh checks/z04.sh
+cargo build --release -p i8080-core --example sst_adapter >/dev/null 2>&1 && /home/openloop/.local/bin/openloop sst --set z80 --op "ed b0" --op "ed b1" --op "ed b8" --op "ed b9" -- ./target/release/examples/sst_adapter && sh checks/z03.sh && sh checks/z04.sh && ./verify.sh
+sst: 4000/4000 cases pass in 4 files, 0 files fail
 z03: PASS
 z04: PASS
+verify: OK
+(2026-12-20, HEAD after 2c5c295 + this notes/milestone commit; full suite --all: 1604000/1604000, 0 files fail)
