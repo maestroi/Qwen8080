@@ -1,8 +1,8 @@
-# Direction — ZX Spectrum goal (lead run 2026-12-21, thirty-first pass — M3b-r2 green; sp07 is the sole unchecked item)
+# Direction — ZX Spectrum goal (lead run 2026-12-21, thirty-second pass — M3b-r2 green; sp07 is the sole unchecked item; m13 re-verified PASS, recorded failure stale)
 
 **Focus:** the single unchecked `regression [sp07]` item — diagnose whether the e9a876d/814420e Q/WZ/LDIR changes actually break a subgate or `checks/sp07.sh` merely exceeds 600s, then fix only the proven cause, same assertions, no gates dropped. Proof: `SECONDS=0; ./checks/sp07.sh; rc=$?; [ $rc -eq 0 ] && [ $SECONDS -lt 600 ]`.
 **Parked:** all `- [!]` items (M3b/M3/r3/r2e/r2h/tool, K-cursor, r2c) — superseded by the z80doc 24000-frame and z80full 24000-frame passes (M3b-r2 green, QA-verified; sst 1604000/1604000); the F2 name-on-its-own-line cosmetic until after sp07.
-**Watch:** sp07 has passed at 519–594s (6s margin, wiki/M7 Done State) and now dies at the 10m kill with no gate FAIL in evidence — do not assume e9a876d broke the product, and do not re-enter the z80doc 089/090 or z80full hunts; M3b-r2 is closed.
+**Watch:** sp07 has passed at 519–594s (6s margin, wiki/M7 Done State) and now dies at the 10m kill with no gate FAIL in evidence — do not assume e9a876d broke the product, and do not re-enter the z80doc 089/090 or z80full hunts; M3b-r2 is closed. `checks/m13.sh` re-run this pass: `m13: PASS` — its recorded `no git tag v0.5.0` failure is stale, do not refile it.
 
 **Rulings:**
 - (standing, PLAN.md) A pushed tag, a merged PR or a published release exists only after a person merges, so no check here asks for one. The release is proven locally instead: the workflows exist and parse, a local release build prints the manifest's own version, and CHANGELOG.md carries the section for it. CHECKS.md's `cpm09` tag pin stays merge-side and retired as a session check (its `release-local-proof` successor is the form every release clause here takes); nothing is re-split or re-weakened.
