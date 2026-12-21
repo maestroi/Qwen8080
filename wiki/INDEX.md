@@ -14,3 +14,4 @@
 - [[Tty Tape Pace]] — the Castaway loading-screen fix: tape runs race the feed at host speed and pace real time once every pair is handed to the wire (a game's input window is machine time — race-everything left the tty game dead to keys); the sp_tty_cast_load / sp_tty_cast_keys tests.
 - [[M7 Done State]] — sp07 gate: README/TRY-IT Spectrum coverage, CI + release local proof, git-clean fixtures/snapshots, all pre-existing gates green.
 - [[Done Gate Stale Checks]] — DONE-gate stale archived checks: bare->games list, block-rendering tty needles, backslash-escaped quotes in sh -c, EXEC.COM retirement, ux-game evidence regeneration
+- [[CI Cargo Lock]] — Cargo.lock --locked CI failure, fresh-clone reproduction, z80-asm version drift
