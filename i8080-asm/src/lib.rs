@@ -32,21 +32,47 @@ mod expr;
 mod lexer;
 mod opcode;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// An assembler error: which source line, and what is wrong with it.
 #[derive(Debug, PartialEq, Eq)]
 pub struct AsmError {
     /// 1-based source line number.
     pub line: usize,
+    /// 1-based source column (the mnemonic column for operand errors).
+    pub column: usize,
     /// What is wrong, in one line.
     pub msg: String,
+}
+
+/// One emitted source range: address and length in the flat image plus
+/// the 1-based source line/column it came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceMapEntry {
+    pub address: u16,
+    pub length: u16,
+    pub line: u32,
+    pub column: u32,
+}
+
+/// Detailed assembly result. `assemble` keeps its original flat-bytes API;
+/// debugger/tooling callers use this to map addresses to source lines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Assembly {
+    pub bytes: Vec<u8>,
+    pub symbols: BTreeMap<String, u16>,
+    pub source_map: Vec<SourceMapEntry>,
 }
 
 /// Assemble `source` for memory starting at `org`, returning the bytes
 /// from `org` up to the last emitted byte (unwritten gaps read as zero).
 /// The source ends at the first Ctrl-Z, as a CP/M text file does.
 pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
+    assemble_detailed(source, org).map(|a| a.bytes)
+}
+
+/// Assemble and return bytes, symbols and source-to-address ranges.
+pub fn assemble_detailed(source: &str, org: u16) -> Result<Assembly, AsmError> {
     // CP/M text files end at the first Ctrl-Z (EOF, 1AH); anything after
     // it is not source.
     let source = match source.find('\u{1A}') {
@@ -113,7 +139,11 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
             &|n| expr::reserved(n).or_else(|| symbols.get(n).copied()),
             *dollar,
         )
-        .map_err(|e| AsmError { line: *num, msg: e })?;
+        .map_err(|e| AsmError {
+            line: *num,
+            column: 1,
+            msg: e,
+        })?;
         symbols.insert(name.clone(), value);
     }
 
@@ -123,6 +153,7 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
     let mut ended = false;
     // One frame per open IF: (line, some branch taken, this branch active).
     let mut cond: Vec<(usize, bool, bool)> = Vec::new();
+    let mut source_map: Vec<SourceMapEntry> = Vec::new();
     for line in &lines {
         match line.mn.as_str() {
             "IF" => {
@@ -160,6 +191,7 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
         if !cond.iter().all(|&(_, _, a)| a) {
             continue;
         }
+        let start_lc = lc;
         match line.mn.as_str() {
             "" | "TITLE" => {} // label-only lines and listing-only TITLE emit nothing
             "ORG" => lc = eval_line(line, &symbols, lc)?,
@@ -208,6 +240,7 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
                 })
                 .map_err(|e| AsmError {
                     line: line.num,
+                    column: line.column,
                     msg: e,
                 })?;
                 for &b in &bytes {
@@ -216,14 +249,32 @@ pub fn assemble(source: &str, org: u16) -> Result<Vec<u8>, AsmError> {
                 }
             }
         }
+        if lc > start_lc && !matches!(line.mn.as_str(), "ORG" | "EQU" | "SET" | "END") {
+            source_map.push(SourceMapEntry {
+                address: start_lc as u16,
+                length: (lc - start_lc) as u16,
+                line: line.num as u32,
+                column: line.column as u32,
+            });
+        }
     }
     if let Some((num, _, _)) = cond.last() {
         return Err(AsmError {
             line: *num,
+            column: 1,
             msg: "IF without ENDIF".into(),
         });
     }
-    Ok(mem)
+    let out_symbols = symbols
+        .into_iter()
+        .filter(|(_, v)| (0..=0xFFFF).contains(v))
+        .map(|(name, v)| (name, v as u16))
+        .collect::<BTreeMap<_, _>>();
+    Ok(Assembly {
+        bytes: mem,
+        symbols: out_symbols,
+        source_map,
+    })
 }
 
 /// Parse every source line (splitting `!` statements), reporting the
@@ -236,6 +287,7 @@ fn parse(source: &str) -> Result<Vec<lexer::Line>, AsmError> {
             Err(e) => {
                 return Err(AsmError {
                     line: i + 1,
+                    column: 1,
                     msg: e,
                 })
             }
@@ -286,7 +338,11 @@ fn eval_str(
         &|n| expr::reserved(n).or_else(|| symbols.get(n).copied()),
         dollar,
     )
-    .map_err(|e| AsmError { line: num, msg: e })
+    .map_err(|e| AsmError {
+        line: num,
+        column: 1,
+        msg: e,
+    })
 }
 
 /// A DB item that is a single-quoted string literal, e.g. `'AB$'`.
@@ -317,12 +373,14 @@ fn emit(mem: &mut Vec<u8>, org: u16, addr: i32, b: u8) -> Result<(), AsmError> {
     if addr < org as i32 {
         return Err(AsmError {
             line: 0,
+            column: 1,
             msg: format!("address {addr:04X}h is below the program base {org:04X}h"),
         });
     }
     if addr > 0xFFFF {
         return Err(AsmError {
             line: 0,
+            column: 1,
             msg: format!("address {addr:04X}h is outside the 64K address space"),
         });
     }
@@ -337,6 +395,7 @@ fn emit(mem: &mut Vec<u8>, org: u16, addr: i32, b: u8) -> Result<(), AsmError> {
 fn err(line: &lexer::Line, msg: &str) -> AsmError {
     AsmError {
         line: line.num,
+        column: line.column,
         msg: msg.to_string(),
     }
 }

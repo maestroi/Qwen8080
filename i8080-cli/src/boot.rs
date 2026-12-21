@@ -461,6 +461,38 @@ impl BootBus {
         std::mem::take(&mut self.out)
     }
 
+    /// Side-effect-free debugger memory inspection. This reads the 64K RAM
+    /// directly and never goes through the emulated I/O ports.
+    pub fn peek_memory(&self, addr: u16, len: usize) -> Result<Vec<u8>, String> {
+        let start = addr as usize;
+        let end = start
+            .checked_add(len)
+            .ok_or_else(|| format!("memory range {addr:04X}h+{len} overflows"))?;
+        if end > self.mem.len() {
+            return Err(format!(
+                "memory range {addr:04X}h+{len} is outside the 64K address space"
+            ));
+        }
+        Ok(self.mem[start..end].to_vec())
+    }
+
+    /// Direct debugger memory write; it does not trigger any peripheral
+    /// side effect. Address bounds are checked before the write.
+    pub fn poke_memory(&mut self, addr: u16, bytes: &[u8]) -> Result<(), String> {
+        let start = addr as usize;
+        let end = start
+            .checked_add(bytes.len())
+            .ok_or_else(|| format!("memory range {addr:04X}h+{} overflows", bytes.len()))?;
+        if end > self.mem.len() {
+            return Err(format!(
+                "memory range {addr:04X}h+{} is outside the 64K address space",
+                bytes.len()
+            ));
+        }
+        self.mem[start..end].copy_from_slice(bytes);
+        Ok(())
+    }
+
     /// Feed the next scheduled key event (sleeping its delay) when the
     /// input buffer is empty and the schedule is not exhausted.
     fn feed_next_key(&mut self) {

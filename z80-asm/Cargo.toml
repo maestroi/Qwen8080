@@ -1,0 +1,9 @@
+[package]
+name = "z80-asm"
+version.workspace = true
+edition.workspace = true
+description = "Two-pass assembler for Z80 source (Zilog mnemonics)."
+
+[[bin]]
+name = "z80-asm"
+path = "src/main.rs"

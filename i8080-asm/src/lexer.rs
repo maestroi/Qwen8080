@@ -17,6 +17,8 @@ pub const DIRECTIVES: [&str; 11] = [
 pub struct Line {
     /// 1-based line number in the source.
     pub num: usize,
+    /// 1-based column of the mnemonic (or label-only token).
+    pub column: usize,
     /// Label defined on this line, if any (EQU labels included — the
     /// caller decides what kind of symbol they are).
     pub label: Option<String>,
@@ -100,8 +102,10 @@ pub fn is_mnemonic(word: &str) -> bool {
 pub fn parse_statements(num: usize, raw: &str) -> Result<Vec<Line>, String> {
     let stripped = strip_comment(raw);
     let mut out = Vec::new();
-    for segment in split_bang(stripped) {
-        if let Some(line) = parse_stmt(num, segment.trim())? {
+    for (offset, segment) in split_bang(stripped) {
+        let leading = segment.len() - segment.trim_start().len();
+        let base_col = offset + leading + 1;
+        if let Some(line) = parse_stmt(num, segment.trim(), base_col)? {
             out.push(line);
         }
     }
@@ -109,7 +113,7 @@ pub fn parse_statements(num: usize, raw: &str) -> Result<Vec<Line>, String> {
 }
 
 /// Split `s` on `!` characters outside single quotes and parentheses.
-fn split_bang(s: &str) -> Vec<&str> {
+fn split_bang(s: &str) -> Vec<(usize, &str)> {
     let mut out = Vec::new();
     let mut start = 0;
     let mut paren = 0usize;
@@ -120,13 +124,13 @@ fn split_bang(s: &str) -> Vec<&str> {
             '(' if !in_string => paren += 1,
             ')' if !in_string => paren = paren.saturating_sub(1),
             '!' if !in_string && paren == 0 => {
-                out.push(&s[start..i]);
+                out.push((start, &s[start..i]));
                 start = i + 1;
             }
             _ => {}
         }
     }
-    out.push(&s[start..]);
+    out.push((start, &s[start..]));
     out
 }
 
@@ -162,7 +166,7 @@ fn label_name(s: &str) -> String {
         .to_ascii_uppercase()
 }
 
-fn parse_stmt(num: usize, stripped: &str) -> Result<Option<Line>, String> {
+fn parse_stmt(num: usize, stripped: &str, base_col: usize) -> Result<Option<Line>, String> {
     if stripped.is_empty() {
         return Ok(None);
     }
@@ -209,14 +213,20 @@ fn parse_stmt(num: usize, stripped: &str) -> Result<Option<Line>, String> {
         // Label-only line: the label is defined, nothing is emitted.
         return Ok(Some(Line {
             num,
+            column: base_col,
             label,
             mn: String::new(),
             ops: Vec::new(),
         }));
     }
+    let column = stripped
+        .find(mn)
+        .map(|byte| base_col + stripped[..byte].chars().count())
+        .unwrap_or(base_col);
     let ops = split_ops(ops_src);
     Ok(Some(Line {
         num,
+        column,
         label,
         mn: mn.to_ascii_uppercase(),
         ops,
