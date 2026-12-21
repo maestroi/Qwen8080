@@ -1,0 +1,35 @@
+DONE — ZX Spectrum 48K goal (GOAL.md / ACCEPTANCE.md M1–M7, M8 play)
+
+Evidence (loop-recorded check results standing in for re-runs, per loop
+instructions; QA re-runs recorded in NOTES.md at HEAD 31f01e4; git status clean):
+
+- Loop latest recorded results: 267 pass. PLAN.md: no `- [ ]` unchecked items;
+  5 `- [!]` blocked items all superseded or ruled out (see DIRECTION.md
+  Rulings): K-at-boot contradicts GOAL.md "no cursor yet ... until the first
+  key press"; M3a-2c-r3/r2e/r2h superseded by z80doc/z80full passing;
+  z80sweepcmp tool no longer needed (freeze resolved, tools/z80harness.py
+  already committed).
+- Per-instruction reference suite (loop, outside ground truth, HEAD 31f01e4):
+  `cargo build --release -p i8080-core --example sst_adapter` then
+  `openloop sst --set z80 --all -- ./target/release/examples/sst_adapter`
+  -> `sst: 1604000/1604000 cases pass in 1604 files, 0 files fail`
+  (not compared: ei im p ports q r wz — adapter does not report them).
+- `./verify.sh` -> `verify: OK` (QA, rc=0).
+- M1 boot: `i8080 spectrum --headless --frames 100 --screenshot boot.png`
+  -> rc=0, 352x288 PNG, `python3 checks/text.py` -> `© 1982 Sinclair Research Ltd`.
+- M2 BASIC: headless `--keys fixtures/sp02/keys-main.txt` ->
+  `HELLO` + `0 OK, 10:1`; `keys-list.txt` -> `10 PRINT "HELLO"`.
+- M3 tapes: `i8080 spectrum z80doc.tap --headless --frames 24000` ->
+  `Result: all tests passed.`; `z80full.tap --headless --frames 24000`
+  (and 60000) -> `Result: all tests passed.` (loop-run + QA).
+- M4/M5/M6/M7: recorded green in the regression [done-gate] bundle
+  (8 DONE-gate failures repaired, check-only, QA-verified) and the
+  2026-12-21 M8 release-play re-check (Castaway loading/game, F2 .z80
+  resume, kitty --graphics, Ctrl-] quit, missing-file one-line rc=1,
+  README/TRY-IT Spectrum coverage).
+- `./checks/sp07.sh` -> `sp07: PASS` rc=0, 9m46s (loop; all gates rc=0).
+- Release (local proof only, per standing ruling): release build prints
+  manifest version; release.yml parses and extracts the CHANGELOG section
+  for the tag version. No tag/push/merge is required or claimed.
+
+Every GOAL.md success criterion is met on the recorded checks above.
