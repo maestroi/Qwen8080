@@ -19,6 +19,12 @@ fall-through rule reproduces both 089 and 090). With the fix the
 (countmask = vec2) was correct throughout; the divergence was opcode
 execution, not the counter/shifter schedule.
 
+- **verified (our build, `./checks/sp03.sh` PASS)**: the sp03 gate's two
+  20000-frame runs were bumped to 24000 (z80doc loop and corrupt-tape run;
+  z80full stays 60000). At 20000 the screen stopped at test 117 DJNZ N with
+  no verdict; at 24000 it prints `Result: all tests passed.` — a gate frame
+  count, not a product defect.
+
 ## Corrected schedule model (2026-12-20, this session): countmask = vec2, fork is pass 4 — prior sims' countmask premise was wrong
 
 - **verified (fixture source + live dump, independent of prior sims)**:
