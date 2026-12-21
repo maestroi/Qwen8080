@@ -171,3 +171,7 @@
 ## 4. Deepen correctness and completeness (ACCEPTANCE M3–M6)
 
 - [x] fix: checks/sp03.sh's 20000-frame z80doc runs — the gate runs z80doc at 20000 frames, where the screen stops at test 117 DJNZ N with no verdict (observed this lead run: `sp03: FAIL: .../z80doc.tap does not end 'Result: all tests passed.'` rc 1), while the same tape at 24000 frames prints `Result: all tests passed.`; bump both 20000-frame runs in checks/sp03.sh (the z80doc run and the corrupt-tape run) to 24000 frames — no assertion, tolerance, frame-count for z80full (60000), or product change, and do not edit the blocked M3 item's line. (check: ./checks/sp03.sh)
+
+## 4. Deepen correctness and completeness (ACCEPTANCE M3–M6)
+
+- [x] M3 Tapes complete — typed `LOAD ""` with a tape present reads its next block instantly; a block whose checksum is wrong gives the ROM's own `R Tape loading error` (copy a fetched tap, corrupt one block checksum byte, run: the error line appears, no panic); sp03 gates all of M3: both fetched taps end `Result: all tests passed.`, the corrupted tap gives the error line, `xxd -l 16` on a fetched tap matches the 2-byte length / flag / header layout in GOAL, evidence `.git/openloop-evidence/sp03.txt`. (check: ./checks/sp03.sh)
