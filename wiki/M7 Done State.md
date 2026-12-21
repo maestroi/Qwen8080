@@ -47,4 +47,14 @@ The Spectrum done state is gated by `checks/sp07.sh` (evidence
   worktree with `## [0.5.0]` renamed to `## [9.9.9]`
   (`m13: FAIL: CHANGELOG.md has no section for 0.5.0` rc 1).
 
+- **verified** (our build / gate run, 2026-12-21, commit f319657) — z05
+  failed only inside sp07's parallel launch (rc=1, 141s; all other gates
+  rc=0) because its tmux run's fixed 4s boot wait / 120s per-program
+  polls fall behind under the sw01/m01/z07 worktree gates on 4 CPUs;
+  z05 alone passes in 117s. Fix is scheduling only in `checks/sp07.sh`:
+  z05 is removed from `launch_order` and launched after polling for
+  sw01/m01/z07 `.rc` files (no gate, sub-gate or assertion dropped).
+  `./checks/sp07.sh` → `sp07: PASS` rc=0 in 537s, `gate z05: rc=0
+  elapsed=114s`.
+
 Related: [[M5b F2 Snapshot Save]], [[Spectrum Graphics]].
