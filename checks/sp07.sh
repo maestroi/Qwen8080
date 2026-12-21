@@ -130,7 +130,8 @@ printf 'git status: %s\n' "$st" >>"$log"
 # `: PASS` checks, and their line in the evidence log, in the original
 # gate order; every launched gate is waited for and a failed gate is
 # reported, never skipped. Launch is longest-first (the ./verify.sh
-# gates, then z07/z05, then the rest in original order) so the long
+# gates, then z07, then the rest in original order; z05 is deferred
+# until the heavy gates drain, see below) so the long
 # tail drains early; the report loop still walks $gates in the
 # original order.
 # The pre-warm builds every artifact ./verify.sh touches, and the
@@ -303,12 +304,22 @@ sw01_log=$(git -C "$gatedir/wt-sw01" rev-parse --absolute-git-dir \
 # order) so the long tail drains early; the report loop below still
 # walks $gates in the original order. cpm01-cpm08 have no top-level
 # launch: they are harvested from sw01's nested run (see report).
-# z07 (229s alone) and z05 come early: the two ./verify.sh gates
-# hold pool slots for minutes, and launching z07 last left it
-# starting only after they drained, pushing the total past 600s.
-# All of these are single-threaded emulator runs that overlap the
-# verify gates' real-time pty tests well.
-launch_order="sw01 m01 z07 z05 sw02 sw03 sw04 sw05 sw06 sw07 \
+# z07 comes early: the two ./verify.sh gates hold pool slots for
+# minutes, and launching z07 last left it starting only after they
+# drained, pushing the total past 600s. All of these are
+# single-threaded emulator runs that overlap the verify gates'
+# real-time pty tests well.
+# z05 is NOT in launch_order: it is deferred until sw01, m01 and
+# z07 have drained (see below). z05 passes alone but failed inside
+# sp07 (rc=1, 141s, 2026-12-21 evidence) under the parallel launch:
+# its tmux ZEXDOC/ZEXALL run uses a fixed 4s boot wait and 120s
+# per-program polls, and with the pool saturated by the three
+# worktree gates (sw01/m01/z07, 338-430s each on 4 CPUs) the guest
+# falls behind those fixed waits. Deferring it until the heavy
+# gates' .rc files exist leaves it running against only the short
+# gates (mostly no-op cargo/grep), with no assertion, sub-gate or
+# gate dropped.
+launch_order="sw01 m01 z07 sw02 sw03 sw04 sw05 sw06 sw07 \
 m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
 z01 z02 z03 z04 z06 z08"
 # Launch GATE, saving output and rc; record the PID in $pids and the
@@ -401,6 +412,14 @@ for g in $launch_order; do
 	done
 	launch "$g"
 done
+# Defer z05 until the heavy worktree gates have drained: poll for
+# their .rc files (written by each launch subshell before it exits).
+# A failed heavy gate still gets z05 launched — the report below
+# fails on the heavy gate's rc, never by skipping z05.
+for heavy in sw01 m01 z07; do
+	while [ ! -f "$gatedir/$heavy.rc" ]; do sleep 2; done
+done
+launch z05
 # Harvest cpm01-cpm08 from sw01's nested run, so wait for sw01's own
 # PID first (the bare `wait` below only reaps what is left) and keep
 # its wait rc alongside its .rc file: either non-zero fails every
