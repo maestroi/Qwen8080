@@ -1,4 +1,4 @@
-./checks/sp03.sh
-sp03: PASS
-rc=0
-./verify.sh -> verify: OK
+regression [done-gate] — all 8 checks pass together (check-only, no product code)
+command: /home/openloop/.local/bin/openloop gate 'sp07' 'plan [ux] Investigate attempt 1'\''s empty failure before the blind ' 'plan fix: the full-screen game list'\''s only help line is navigatio' 'plan [ux] re-check: after these fixes a first-time user learns th' 'plan fix: GOAL.md'\''s "Facts about the target" HI-TECH C file list ' 'plan fix: rework the tty text input of the interactive Spectrum s' 'plan M2c LIST echoes the typed line in a real terminal — the goal' 'plan M3a-2b Rework i8080-cli/src/tape_feed.rs'\''s decode timing as '
+output: gate: every acceptance check passes (gate_rc=0)
+./verify.sh -> verify: OK (rc 0)
