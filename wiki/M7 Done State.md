@@ -57,4 +57,15 @@ The Spectrum done state is gated by `checks/sp07.sh` (evidence
   `./checks/sp07.sh` → `sp07: PASS` rc=0 in 537s, `gate z05: rc=0
   elapsed=114s`.
 
+- **verified** (our build / gate run, 2026-12-21, commit c49430c) — after
+  e9a876d/814420e (Q/WZ/LDIR) the timed sp07 check failed at 641s with
+  every gate rc=0 (sw01 392s, z07 384s, m01 313s): no product regression
+  — `checks/m10.sh` PASS 21s and QA's z05 PASS 160s — the aggregate was
+  the problem, because z05 (~163s) waited for all three heavy gates.
+  Scheduling only in `checks/sp07.sh`: z05 now launches when the FIRST
+  of sw01/m01/z07 `.rc` files appears (at most two heavies alongside),
+  z07 launches before the pre-build wait, and the worktree pre-builds
+  drop the redundant release phase. Timed check rc 0 in 551s, all gates
+  rc=0 (z05 167s under two heavies); `./verify.sh` → OK.
+
 Related: [[M5b F2 Snapshot Save]], [[Spectrum Graphics]].

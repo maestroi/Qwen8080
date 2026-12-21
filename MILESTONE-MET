@@ -1,3 +1,5 @@
-regression [sp07]: defer z05 in checks/sp07.sh until sw01/m01/z07 drain
-check: ./checks/sp07.sh
-output: sp07: PASS rc=0 elapsed=537s (gate z05: rc=0 elapsed=114s; all other gates rc=0, cpm01-cpm08 harvested from sw01); ./checks/z05.sh alone: z05: PASS in 117s; ./verify.sh: OK
+SECONDS=0; ./checks/sp07.sh; rc=$?; echo "rc=$rc elapsed=$SECONDS"; [ $rc -eq 0 ] && [ $SECONDS -lt 600 ] && echo TIMED-CHECK-PASS
+Real output: sp07: PASS; rc=0 elapsed=551; TIMED-CHECK-PASS
+All gates rc=0 (sw01 396s, m01 306s, z07 366s, z05 167s, cpm01-cpm08 harvested from sw01).
+./verify.sh -> verify: OK
+Scheduling only in checks/sp07.sh (c49430c): z05 deferred to first heavy .rc, z07 before pre-build wait, no release phase in pre-builds; no gate/sub-gate/assertion dropped.
