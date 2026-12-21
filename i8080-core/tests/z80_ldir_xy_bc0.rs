@@ -13,7 +13,7 @@
 //! Setup mirrors z80_ldir_self_overwrite.rs: LXI SP; poke SRC with
 //! 0x09; LXI H,SRC; LXI D,ed+1; LXI B,bc; ED <ed>; NOP NOP.
 
-use i8080_core::{Bus, CpmBus, Cpu, CpuKind};
+use i8080_core::{CpmBus, Cpu, CpuKind};
 
 const SRC: u16 = 0x25DC;
 const SRC_BYTE: u8 = 0x09;
@@ -69,7 +69,11 @@ fn ldir_self_overwrite_truncation_clears_xy() {
     let (mut cpu, mut bus, _ed) = run_to_ed(0xB0, 0x0002);
     cpu.step(&mut bus);
     let f = cpu.get_state().f;
-    assert_eq!(((cpu.b() as u16) << 8) | cpu.c() as u16, 0x0001, "BC decremented once");
+    assert_eq!(
+        ((cpu.b() as u16) << 8) | cpu.c() as u16,
+        0x0001,
+        "BC decremented once"
+    );
     assert_eq!(f & 0x08, 0, "X (F bit 3) clear on overwrite truncation");
     assert_eq!(f & 0x20, 0, "Y (F bit 5) clear on overwrite truncation");
 }
@@ -81,7 +85,11 @@ fn ldir_bc_to_zero_latches_xy_from_n() {
     let (mut cpu, mut bus, _ed) = run_to_ed(0xB0, 0x0001);
     cpu.step(&mut bus);
     let f = cpu.get_state().f;
-    assert_eq!(((cpu.b() as u16) << 8) | cpu.c() as u16, 0, "BC decremented to 0");
+    assert_eq!(
+        ((cpu.b() as u16) << 8) | cpu.c() as u16,
+        0,
+        "BC decremented to 0"
+    );
     assert_eq!(f & 0x08, 0x08, "X = bit 3 of n");
     assert_eq!(f & 0x20, 0x20, "Y = bit 1 of n");
 }
@@ -92,7 +100,11 @@ fn lddr_self_overwrite_truncation_clears_xy() {
     let (mut cpu, mut bus, _ed) = run_to_ed(0xB8, 0x0002);
     cpu.step(&mut bus);
     let f = cpu.get_state().f;
-    assert_eq!(((cpu.b() as u16) << 8) | cpu.c() as u16, 0x0001, "BC decremented once");
+    assert_eq!(
+        ((cpu.b() as u16) << 8) | cpu.c() as u16,
+        0x0001,
+        "BC decremented once"
+    );
     assert_eq!(f & 0x08, 0, "X (F bit 3) clear on overwrite truncation");
     assert_eq!(f & 0x20, 0, "Y (F bit 5) clear on overwrite truncation");
 }
@@ -104,7 +116,11 @@ fn ldi_single_pass_latches_xy_from_n() {
     let (mut cpu, mut bus, _ed) = run_to_ed(0xA0, 0x0002);
     cpu.step(&mut bus);
     let f = cpu.get_state().f;
-    assert_eq!(((cpu.b() as u16) << 8) | cpu.c() as u16, 0x0001, "BC decremented once");
+    assert_eq!(
+        ((cpu.b() as u16) << 8) | cpu.c() as u16,
+        0x0001,
+        "BC decremented once"
+    );
     assert_eq!(f & 0x08, 0x08, "X = bit 3 of n");
     assert_eq!(f & 0x20, 0x20, "Y = bit 1 of n");
 }

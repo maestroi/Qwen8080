@@ -1,4 +1,4 @@
-//! Dump .continue-entry states for the z80doc.tape run (scratch
+//! Dump .continue-entry states for the z80full.tape run (scratch
 //! diagnostic for the M3b-r2 full-only failures; not a gate).
 use i8080_cli::spectrum::{run_tape_machine_hooked, TapeTuning};
 use std::path::PathBuf;
@@ -6,7 +6,7 @@ use std::path::PathBuf;
 #[test]
 fn dump_continue_entries() {
     let tape = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../fixtures/z80test/z80test-1.2a/z80doc.tap");
+        .join("../fixtures/z80test/z80test-1.2a/z80full.tap");
     if !tape.exists() {
         eprintln!("skip: fixture not fetched");
         return;

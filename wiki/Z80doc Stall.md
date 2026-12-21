@@ -488,3 +488,26 @@ harmless. Neither is the 089 wall's cause; the wall stands as recorded above.
   recorded contradiction (ef3c3c61 vs the deterministic Z=1 livelock) stands
   per DIRECTION's ruling; the 60000-frame 090+/Result gate fails honestly;
   no MILESTONE-MET.
+
+## Addendum (2026-12-21, M3b-r2): the full-only X/Y rules behind 089/090
+
+The fall-through rule above is the whole story for the `doc` CRCs, but
+z80full's `all` CRCs for 089/090 still failed after it. The difference
+is not iteration count (every 089/090 pass is a single iteration — the
+first write overwrites the sub-opcode) but the repeat's X/Y flags:
+**LDIR/LDDR latch X/Y from bits 3/1 of A + the last byte moved only
+when the loop ends with BC == 0; a self-overwrite truncation leaves
+X and Y clear.** Single-pass LDI/LDD always latch from n. Found by
+CRC-linearity analysis over tools/z80full_model.py (per-pass flag-flip
+deltas depend only on pass index; a conditional truth-table search
+over derived-byte bits × conditions gave a unique pair, `n` bits 3/1
+AND BC-post == 0, fitting both 089 and 090 and leaving 087/088
+unchanged). Landed TDD in i8080-core/tests/z80_ldir_xy_bc0.rs.
+
+Two companion full-only rules landed in the same increment: SCF/CCF
+X/Y latch from A only when the previous instruction was flag-modifying
+(the Q latch, now tracked by opcode class in `step()` — a value-change
+test fails, since SCF on F=0x09 changes no flag bit yet arms the
+next CCF), and plain CB BIT b,(HL) X/Y follow the WZ high byte with
+WZ tracked on POP (SST-seeded wz still pins the cb 56 goldens).
+098/099 (INI/IND) were key-press artifacts, not defects.

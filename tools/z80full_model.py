@@ -62,7 +62,7 @@ def run_area(m: Machine, variant: str):
             m.f.cy = True; m.f.ac = False; m.f.n = False
             if variant == "scf_always_a":
                 m.f.x = bool(m.a & 0x20); m.f.y = bool(m.a & 0x08)
-            elif variant == "scf_q":
+            elif variant in ("scf_q", "fixed"):
                 if q:
                     m.f.x = bool(m.a & 0x20); m.f.y = bool(m.a & 0x08)
                 else:
@@ -78,7 +78,7 @@ def run_area(m: Machine, variant: str):
             m.f.ac = old; m.f.cy = not old; m.f.n = False
             if variant == "scf_always_a":
                 m.f.x = bool(m.a & 0x20); m.f.y = bool(m.a & 0x08)
-            elif variant == "scf_q":
+            elif variant in ("scf_q", "fixed"):
                 if q:
                     m.f.x = bool(m.a & 0x20); m.f.y = bool(m.a & 0x08)
                 else:
@@ -100,7 +100,7 @@ def run_area(m: Machine, variant: str):
                 m.f.z = bit == 0; m.f.p = bit == 0
                 m.f.ac = True; m.f.n = False
                 m.f.s = ((sub >> 3) & 7) == 7 and bit != 0
-                if r == 6 and variant == "bit_hl_hi":
+                if r == 6 and variant in ("bit_hl_hi", "fixed"):
                     src = m.hl >> 8
                 elif variant == "bit_operand":
                     src = v
@@ -141,11 +141,16 @@ def run_area(m: Machine, variant: str):
                 # sub-opcode byte (core behaviour). ldir_refetch_* instead
                 # re-fetches ED + the overwritten sub-opcode byte.
                 m.pc = (prefix + 2) & 0xFFFF
-            if sub in (0xB0, 0xB8) and variant.startswith("ldir_"):
+            if sub in (0xB0, 0xB8) and (variant.startswith("ldir_") or variant == "fixed"):
                 # Last byte moved sits at DE-step (DE already stepped).
                 last = m.read((m.de - 1) & 0xFFFF) if sub == 0xB0 else m.read((m.de + 1) & 0xFFFF)
                 n = (m.a + last) & 0xFF
-                if variant.startswith("ldir_refetch_"):
+                if variant == "fixed":
+                    if m.bc == 0:
+                        m.f.y = bool(n & 0x08); m.f.x = bool(n & 0x02)
+                    else:
+                        m.f.y = False; m.f.x = False
+                elif variant.startswith("ldir_refetch_"):
                     suf = variant[len("ldir_refetch_"):]
                     if suf == "core":
                         m.f.y = bool(n & 0x08); m.f.x = bool(n & 0x02)

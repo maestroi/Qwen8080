@@ -901,17 +901,125 @@ impl Cpu {
     /// Every call bumps the instruction/cycle counters.
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8 {
         self.fetch_r(); // the opcode fetch refreshes R (UM0080)
-        // Q latch ("the last-modified opcode modified the flags"): the
-        // SCF/CCF arms read it to decide whether X/Y latch from A or
-        // OR with the old bits. Tracked here, per whole instruction
-        // (the DD/FD recursion re-enters execute, not step), as
-        // whether any flag bit changed across the step.
-        let before = (self.s, self.z, self.x, self.ac, self.y, self.p, self.n, self.cy);
+                        // Q latch ("the last-modified opcode modified the flags"): the
+                        // SCF/CCF arms read it to decide whether X/Y latch from A or
+                        // OR with the old bits. Set per whole instruction (the DD/FD
+                        // recursion re-enters execute, not step) from the opcode's
+                        // class — a flag-modifying instruction sets it even when it
+                        // happens to leave every flag bit unchanged (SCF on F=0x09
+                        // still makes the next CCF latch from A; z80full 007/008).
+        let q_next = u8::from(Self::modifies_flags(bus, self.pc));
         let cyc = self.execute(bus);
-        self.q = u8::from(before != (self.s, self.z, self.x, self.ac, self.y, self.p, self.n, self.cy));
+        self.q = q_next;
         self.instrs += 1;
         self.cycles += u64::from(cyc);
         cyc
+    }
+
+    /// Whether the instruction at `pc` writes flags through flag
+    /// logic (ALU, INC/DEC, DAA, CMA, CCF/SCF, the flag arms of ED
+    /// and CB, and their DD/FD forms). Stack/branch/load instructions
+    /// — including POP AF, which loads F directly — do not set Q.
+    fn modifies_flags<B: Bus>(bus: &mut B, mut pc: u16) -> bool {
+        let op = bus.read(pc);
+        match op {
+            0xED => {
+                let sub = bus.read(pc.wrapping_add(1));
+                matches!(
+                    sub,
+                    0x09 | 0x19
+                        | 0x29
+                        | 0x39
+                        | 0x42
+                        | 0x52
+                        | 0x62
+                        | 0x72
+                        | 0x4A
+                        | 0x5A
+                        | 0x6A
+                        | 0x7A
+                        | 0xA0
+                        | 0xA8
+                        | 0xB0
+                        | 0xB8
+                        | 0xA1
+                        | 0xA9
+                        | 0xB1
+                        | 0xB9
+                        | 0xA2
+                        | 0xAA
+                        | 0xB2
+                        | 0xBA
+                        | 0xA3
+                        | 0xAB
+                        | 0xB3
+                        | 0xBB
+                        | 0x44
+                        | 0x4C
+                        | 0x54
+                        | 0x5C
+                        | 0x64
+                        | 0x6C
+                        | 0x74
+                        | 0x7C
+                        | 0x57
+                        | 0x5F
+                ) || (0x40..=0x78).contains(&sub) && sub != 0x76
+            }
+            0xCB => bus.read(pc.wrapping_add(1)) < 0x80,
+            0xDD | 0xFD => {
+                // Skip any repeated prefixes, then classify the
+                // effective opcode (CB takes a displacement first).
+                pc = pc.wrapping_add(1);
+                while matches!(bus.read(pc), 0xDD | 0xFD) {
+                    pc = pc.wrapping_add(1);
+                }
+                match bus.read(pc) {
+                    0xCB => bus.read(pc.wrapping_add(2)) < 0x80,
+                    sub => Self::modifies_flags_unprefixed(sub),
+                }
+            }
+            _ => Self::modifies_flags_unprefixed(op),
+        }
+    }
+
+    fn modifies_flags_unprefixed(op: u8) -> bool {
+        matches!(
+            op,
+            0x04 | 0x05
+                | 0x0C
+                | 0x0D
+                | 0x14
+                | 0x15
+                | 0x1C
+                | 0x1D
+                | 0x24
+                | 0x25
+                | 0x2C
+                | 0x2D
+                | 0x34
+                | 0x35
+                | 0x3C
+                | 0x3D
+                | 0x27
+                | 0x2F
+                | 0x37
+                | 0x3F
+                | 0x23
+                | 0x2B
+                | 0x09
+                | 0x19
+                | 0x29
+                | 0x39
+                | 0xC6
+                | 0xCE
+                | 0xD6
+                | 0xDE
+                | 0xE6
+                | 0xEE
+                | 0xF6
+                | 0xFE
+        ) || (0x80..=0xBF).contains(&op)
     }
 
     /// The Z80 opcodes the 8080 decode gets wrong or misses (M3–M5): the
