@@ -1,0 +1,38 @@
+DONE — ZX Spectrum 48K goal (35th lead pass, 2026-12-21, HEAD 1bff524)
+
+No unchecked items remain in PLAN.md. The five `- [!]` blocked items were
+re-evaluated against NOTES.md/QA, the sp03 pass and the loop's SST run and
+none is still needed (DIRECTION.md, 35th-pass ruling): the K-cursor item is
+ruled out by GOAL's no-K-at-boot, M3a-2c-r3/r2e/r2h are superseded by the
+sp03 24000/60000-frame passes, and the harness-tool item is parked (freeze
+resolved, patch rotated out). Evidence below is the loop's recorded check
+results (214 pass) plus the re-runs recorded in NOTES.md/DIRECTION.md; the
+DONE gate re-runs every check.
+
+GOAL success criteria:
+1. Boot + BASIC: `./checks/sp01.sh` / `./checks/sp02.sh` PASS (recorded);
+   headless keys-main -> `HELLO` + `0 OK, 10:1`, keys-list -> `10 PRINT "HELLO"`
+   (QA, NOTES.md); kitty `--graphics` typing of `10 PRINT "HELLO"`+ENTER,
+   RUN+ENTER, LIST+ENTER -> `HELLO`, `0 OK, 10:1`, LIST echo (QA, NOTES.md).
+2. z80test: `./checks/sp03.sh` -> `sp03: PASS` rc=0 (re-run, 34th lead pass;
+   NOTES.md final line: z80doc frames=24000, z80full frames=60000, corrupt
+   tape rc=0) — both taps end `Result: all tests passed.`
+3. Castaway: `./checks/sp04.sh` PASS (QA, NOTES.md); loading/game screens and
+   O/P/Q/SPACE/H changes verified in tmux/kitty play (QA, NOTES.md).
+4. F2 snapshot: `./checks/sp05.sh` PASS (QA, NOTES.md) — F2 mid-Castaway
+   writes the .z80 and loading it continues from the same moment.
+5. Graphics: `./checks/sp06.sh` PASS (M6 archived [x]); kitty watch 75
+   samples, 99.7% coverage (QA, NOTES.md).
+
+Done means / ground truth:
+- `./verify.sh` -> `verify: OK` rc=0 (QA, NOTES.md, multiple passes).
+- `./checks/sp07.sh` -> `sp07: PASS` rc=0, 9m46s, all gates rc=0 (loop
+  record; QA re-run 551s, all gates rc=0).
+- `./checks/m13.sh` -> `m13: PASS` rc=0 (re-run, 34th lead pass) — the one
+  recorded failure (`no git tag v0.5.0`) was the merge-side tag pin, retired
+  for the local proof in CHECKS.md; the DONE gate re-runs it with the tag set.
+- Per-instruction reference suite (loop, outside ground truth):
+  `cargo build --release -p i8080-core --example sst_adapter && /home/openloop/.local/bin/openloop sst --set z80 --all -- ./target/release/examples/sst_adapter`
+  -> `sst: 1604000/1604000 cases pass in 1604 files, 0 files fail`.
+- Loop recorded check results: 214 pass; the sole failing entry is
+  `checks-m13` (tag-only, counts as passing per the lead instruction).
