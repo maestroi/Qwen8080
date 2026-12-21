@@ -163,3 +163,7 @@
 ## 6. Release prep, then the release play (last item, after the last ACCEPTANCE milestone)
 
 - [x] [devops] README Spectrum coverage — docs only (`README.md`; no source, tests or `verify.sh` changes): the `spectrum` subcommand covers every user-facing feature of GOAL.md — the copyright screen, typing and running BASIC, tapes, snapshots, `--graphics`, the headless mode, Ctrl-] quitting, and the one-line errors — each with the command a first-time person runs. (check: grep -qi 'spectrum' README.md && grep -qi 'copyright' README.md && grep -qi 'BASIC' README.md && grep -qi 'tape' README.md && grep -qi 'snapshot' README.md && grep -q -- '--graphics' README.md && grep -q -- '--headless' README.md && grep -F -q 'Ctrl-]' README.md && grep -qiE 'one-line|single line' README.md)
+
+## 4. Deepen correctness and completeness (ACCEPTANCE M3–M6)
+
+- [x] M3b The whole z80 suite — `i8080 spectrum z80full.tap` ends `Result: all tests passed.` too: the loader and the EAR feed proven on the harder, full instruction-space suite, not just the documentation tests. (check: cargo build -q -p i8080-cli --release && d=fixtures/z80test && f=$(find "$d" -name 'z80full.tap' | head -1) && ./target/release/i8080 spectrum "$f" --headless --frames 60000 --screenshot /tmp/opencode/sp-z80full.png && python3 checks/text.py /tmp/opencode/sp-z80full.png | grep -q 'Result: all tests passed')
