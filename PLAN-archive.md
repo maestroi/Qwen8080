@@ -183,3 +183,7 @@
 ## 6. Release prep, then the release play (last item, after the last ACCEPTANCE milestone)
 
 - [x] [devops] TRY-IT Spectrum walkthrough — docs only (`TRY-IT.md`; no source, tests or `verify.sh` changes): a runnable Spectrum walkthrough matching the code — the boot screen, typing and running a BASIC program, loading a tape, resuming from a snapshot, and `--graphics` — in numbered steps a first-time person can follow verbatim. (check: grep -qi 'spectrum' TRY-IT.md && grep -q 'i8080 spectrum' TRY-IT.md && grep -qi 'copyright' TRY-IT.md && grep -q 'PRINT' TRY-IT.md && grep -qi 'tape' TRY-IT.md && grep -qi 'snapshot' TRY-IT.md && grep -q -- '--graphics' TRY-IT.md)
+
+## 6. Release prep, then the release play (last item, after the last ACCEPTANCE milestone)
+
+- [x] [devops] ARCHITECTURE.md matches the Spectrum code — docs only (`ARCHITECTURE.md`; no source, tests or `verify.sh` changes): name the `SpectrumBus` and `SpectrumMachine`, the `spectrum` subcommand and its headless/`--graphics` front-ends, the tape loaders (`tape_tap`/`TapReader`, `tape_feed`) and the snapshot loaders (`.sna`/`.z80`, `load_snapshot`), and the new interfaces the Spectrum work added, so a reader can find each piece in `i8080-cli/src/`. (check: grep -q 'SpectrumBus' ARCHITECTURE.md && grep -q 'SpectrumMachine' ARCHITECTURE.md && grep -q 'TapReader' ARCHITECTURE.md && grep -q 'load_snapshot' ARCHITECTURE.md && grep -q -- '--graphics' ARCHITECTURE.md && grep -qi 'snapshot' ARCHITECTURE.md)
