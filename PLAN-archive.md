@@ -167,3 +167,7 @@
 ## 4. Deepen correctness and completeness (ACCEPTANCE M3–M6)
 
 - [x] M3b The whole z80 suite — `i8080 spectrum z80full.tap` ends `Result: all tests passed.` too: the loader and the EAR feed proven on the harder, full instruction-space suite, not just the documentation tests. (check: cargo build -q -p i8080-cli --release && d=fixtures/z80test && f=$(find "$d" -name 'z80full.tap' | head -1) && ./target/release/i8080 spectrum "$f" --headless --frames 60000 --screenshot /tmp/opencode/sp-z80full.png && python3 checks/text.py /tmp/opencode/sp-z80full.png | grep -q 'Result: all tests passed')
+
+## 4. Deepen correctness and completeness (ACCEPTANCE M3–M6)
+
+- [x] fix: checks/sp03.sh's 20000-frame z80doc runs — the gate runs z80doc at 20000 frames, where the screen stops at test 117 DJNZ N with no verdict (observed this lead run: `sp03: FAIL: .../z80doc.tap does not end 'Result: all tests passed.'` rc 1), while the same tape at 24000 frames prints `Result: all tests passed.`; bump both 20000-frame runs in checks/sp03.sh (the z80doc run and the corrupt-tape run) to 24000 frames — no assertion, tolerance, frame-count for z80full (60000), or product change, and do not edit the blocked M3 item's line. (check: ./checks/sp03.sh)
