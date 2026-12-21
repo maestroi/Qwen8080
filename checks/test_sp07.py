@@ -67,11 +67,16 @@ class Sp07Clause8(unittest.TestCase):
         self.assertTrue('[ "$rc" = 0 ]' in SP07 or '[ "$rc" != 0 ]' in SP07)
         self.assertIn("grep -q ': PASS'", SP07)
         self.assertIn('>>"$log"', SP07)
+        # Report walks the original $gates order (harvested cpm01-cpm08
+        # checked against sw01's fresh evidence, the rest against .rc).
+        self.assertIn("for g in $gates; do", SP07)
+        self.assertIn("harvested from sw01", SP07)
 
     def test_isolation_prepared_before_launching(self):
         # Copies/worktrees are made before any gate runs, so a gate's
         # cargo writes never race a later `cp -al` of the shared target.
-        self.assertLess(SP07.index("prepare_gate"), SP07.index("launch()"))
+        self.assertLess(SP07.index("prepare_worktree()"), SP07.index("launch()"))
+        self.assertLess(SP07.index("prepare_fixtures()"), SP07.index("launch()"))
 
     def test_pre_warm_builds_test_binaries(self):
         # ./verify.sh is ~190s warm, mostly test execution; a gate
@@ -97,10 +102,24 @@ class Sp07Clause8(unittest.TestCase):
     def test_longest_first_launch_but_original_order_report(self):
         launch = SP07[SP07.index("launch_order="):SP07.index("launch()")]
         self.assertTrue(launch.index("sw01") < launch.index("sw02"))
-        self.assertTrue(launch.index("cpm01") < launch.index("sw02"))
         self.assertTrue(launch.index("m01") < launch.index("sw02"))
+        # cpm01-cpm08 and z05 are not top-level launches: cpm gates are
+        # harvested from sw01's nested run, z05 is deferred (below).
+        self.assertNotIn("cpm01", launch)
+        self.assertNotIn("z05", launch)
+        # z07 is launched ahead of the main loop, before the
+        # pre-build wait, so its headless runs overlap the pre-builds.
+        self.assertLess(SP07.index("\nlaunch z07"), SP07.index("for g in $launch_order"))
         # The report loop still walks the original $gates order.
-        self.assertIn("for g in $gates; do\n\trc=$(cat", SP07)
+        self.assertIn("for g in $gates; do", SP07)
+
+    def test_z05_deferred_until_first_heavy_drains(self):
+        # Waiting for all three heavies serialized z05 behind the
+        # longest (641s total, all gates green); the trigger is any
+        # one heavy .rc, leaving at most two heavies alongside z05.
+        defer = SP07[SP07.index("Defer z05 until the FIRST heavy"):SP07.index("launch z05")]
+        self.assertIn("heavy_done", defer)
+        self.assertIn("sw01 m01 z07", defer)
 
 
 if __name__ == "__main__":

@@ -241,6 +241,10 @@ prepare_worktree() {
 		# executed"). Building every phase here makes each
 		# verify.sh invocation a pure no-op build + test run.
 		# The two pre-builds run in parallel.
+		# No release phase here: verify.sh builds debug only, and the
+		# nested gates' ensure_release builds just the cli release
+		# binary (~10s, once) on demand. Pre-building every release
+		# target in two worktrees cost more than that build saves.
 		( cd "$wt" && CARGO_TARGET_DIR="$gatedir/target-$1" \
 			cargo fmt --all -- --check \
 			&& CARGO_TARGET_DIR="$gatedir/target-$1" \
@@ -249,8 +253,6 @@ prepare_worktree() {
 				cargo clippy --workspace --all-targets -- -D warnings \
 			&& CARGO_TARGET_DIR="$gatedir/target-$1" \
 				cargo test --workspace --no-run -q \
-			&& CARGO_TARGET_DIR="$gatedir/target-$1" \
-				cargo build --release --workspace --all-targets -q \
 			&& printf '0\n' >"$gatedir/$1.prebuilt" \
 			|| printf '1\n' >"$gatedir/$1.prebuilt" ) &
 		prebuild_pids="${prebuild_pids:+$prebuild_pids }$!"
@@ -278,13 +280,12 @@ for g in sw02 sw03 sw04 sw05 sw06 sw07 m02 m03 m04 m05 m06 m09 m10 m11 m13 \
 	z01 z03 z04 z06 z08; do
 	mkdir -p "$gatedir/tmp-$g" || fail "tmp dir for $g failed"
 done
-# All isolation is prepared before any gate launches; wait for the
-# verify gates' pre-builds and refuse to launch on a failed one.
-wait $prebuild_pids
-for g in sw01 m01; do
-	[ "$(cat "$gatedir/$g.prebuilt" 2>/dev/null)" = 0 ] \
-		|| fail "pre-build for $g failed"
-done
+# All isolation is prepared before any gate launches. The
+# pre-build wait sits after the z07 launch below: z07 needs no
+# pre-build (its worktree has no private target; ensure_release is
+# a no-op against the pre-warmed shared target), so its
+# single-threaded headless runs overlap the two pre-builds instead
+# of starting only after they drain.
 
 # One gate per CPU: a pool above nproc only oversubscribes the
 # multi-threaded cargo test runs inside the verify.sh gates.
@@ -309,17 +310,18 @@ sw01_log=$(git -C "$gatedir/wt-sw01" rev-parse --absolute-git-dir \
 # drained, pushing the total past 600s. All of these are
 # single-threaded emulator runs that overlap the verify gates'
 # real-time pty tests well.
-# z05 is NOT in launch_order: it is deferred until sw01, m01 and
-# z07 have drained (see below). z05 passes alone but failed inside
-# sp07 (rc=1, 141s, 2026-12-21 evidence) under the parallel launch:
-# its tmux ZEXDOC/ZEXALL run uses a fixed 4s boot wait and 120s
-# per-program polls, and with the pool saturated by the three
+# z05 is NOT in launch_order: it is deferred until the FIRST of
+# sw01/m01/z07 has drained (see below). z05 passes alone but failed
+# inside sp07 (rc=1, 141s, 2026-12-21 evidence) under the parallel
+# launch: its tmux ZEXDOC/ZEXALL run uses a fixed 4s boot wait and
+# 120s per-program polls, and with the pool saturated by the three
 # worktree gates (sw01/m01/z07, 338-430s each on 4 CPUs) the guest
-# falls behind those fixed waits. Deferring it until the heavy
-# gates' .rc files exist leaves it running against only the short
-# gates (mostly no-op cargo/grep), with no assertion, sub-gate or
-# gate dropped.
-launch_order="sw01 m01 z07 sw02 sw03 sw04 sw05 sw06 sw07 \
+# falls behind those fixed waits. Deferring until all three drained
+# fixed that but serialized z05 behind the longest heavy (641s
+# total, every gate green), so the trigger is now the first heavy
+# .rc: at most two heavies remain alongside z05, with no assertion,
+# sub-gate or gate dropped.
+launch_order="sw01 m01 sw02 sw03 sw04 sw05 sw06 sw07 \
 m02 m03 m04 m05 m06 m07 m08-fixed m09 m10 m11 m12 m13 \
 z01 z02 z03 z04 z06 z08"
 # Launch GATE, saving output and rc; record the PID in $pids and the
@@ -402,6 +404,14 @@ prune() {
 	running=$kept
 }
 pids= running= sw01_pid= sw01_wait_rc=1
+launch z07
+# Wait for the verify gates' pre-builds and refuse to launch on a
+# failed one (sw01/m01 must not start before their targets are ready).
+wait $prebuild_pids
+for g in sw01 m01; do
+	[ "$(cat "$gatedir/$g.prebuilt" 2>/dev/null)" = 0 ] \
+		|| fail "pre-build for $g failed"
+done
 for g in $launch_order; do
 	# Keep at most $pool running: prune finished gates, then wait
 	# (briefly) for a slot if the pool is still full.
@@ -412,12 +422,21 @@ for g in $launch_order; do
 	done
 	launch "$g"
 done
-# Defer z05 until the heavy worktree gates have drained: poll for
-# their .rc files (written by each launch subshell before it exits).
-# A failed heavy gate still gets z05 launched — the report below
-# fails on the heavy gate's rc, never by skipping z05.
-for heavy in sw01 m01 z07; do
-	while [ ! -f "$gatedir/$heavy.rc" ]; do sleep 2; done
+# Defer z05 until the FIRST heavy gate has drained: poll for any
+# heavy .rc file (written by each launch subshell before it exits).
+# Waiting for all three serialized z05's ~163s behind the longest
+# heavy (sw01 ~392s) plus pre-build/pre-warm — measured 641s total
+# with every gate green. With one heavy gone, z05 (single-threaded
+# tmux, one pool slot) runs alongside at most two heavies, well
+# clear of the three-heavy saturation that failed it in
+# 2026-12-21. A failed heavy gate still gets z05 launched — the
+# report below fails on the heavy gate's rc, never by skipping z05.
+heavy_done=0
+while [ "$heavy_done" = 0 ]; do
+	for heavy in sw01 m01 z07; do
+		[ -f "$gatedir/$heavy.rc" ] && heavy_done=1 && break
+	done
+	[ "$heavy_done" = 1 ] || sleep 2
 done
 launch z05
 # Harvest cpm01-cpm08 from sw01's nested run, so wait for sw01's own
