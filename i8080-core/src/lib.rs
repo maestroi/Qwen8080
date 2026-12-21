@@ -619,6 +619,11 @@ impl Cpu {
     /// Pop one byte: load, then increment SP.
     fn pop<B: Bus>(&mut self, bus: &mut B) -> u8 {
         let v = bus.read(self.sp);
+        // WZ tracks the last memory read (the high byte's address
+        // here); plain CB BIT b,(HL) takes X/Y from WZ's high byte
+        // (the tape's schedule pass leaves WZ in the 0x88xx data
+        // area via its pops — z80_cb_bit_wz.rs).
+        self.wz = self.sp.wrapping_add(1);
         self.sp = self.sp.wrapping_add(1);
         v
     }
@@ -896,7 +901,14 @@ impl Cpu {
     /// Every call bumps the instruction/cycle counters.
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8 {
         self.fetch_r(); // the opcode fetch refreshes R (UM0080)
+        // Q latch ("the last-modified opcode modified the flags"): the
+        // SCF/CCF arms read it to decide whether X/Y latch from A or
+        // OR with the old bits. Tracked here, per whole instruction
+        // (the DD/FD recursion re-enters execute, not step), as
+        // whether any flag bit changed across the step.
+        let before = (self.s, self.z, self.x, self.ac, self.y, self.p, self.n, self.cy);
         let cyc = self.execute(bus);
+        self.q = u8::from(before != (self.s, self.z, self.x, self.ac, self.y, self.p, self.n, self.cy));
         self.instrs += 1;
         self.cycles += u64::from(cyc);
         cyc
@@ -1227,10 +1239,22 @@ impl Cpu {
                         // X/Y = bits 3/1 of n = A + the last byte moved
                         // (Young's §4.2: XF = bit 3 of n, YF = bit 1 of
                         // n; z80_m10's ldi/ldd groups pin it — ZEXDOC's
-                        // C7h mask left bits 3/5 unchecked).
+                        // C7h mask left bits 3/5 unchecked). For the
+                        // repeat arms the latch only happens when the
+                        // loop ends with BC == 0: a self-overwrite
+                        // truncation (z80full 089/090, DE = sub-opcode)
+                        // leaves X and Y clear — the stored `all` CRCs
+                        // CC93B5EC/CD491C09, reproduced by
+                        // tools/z80full_model.py variant `ldir_bc0`.
+                        // Single-pass LDI/LDD always latch from n.
                         let n = self.a.wrapping_add(last);
-                        self.x = n & 0x08 != 0;
-                        self.y = n & 0x02 != 0;
+                        if sub < 0xB0 || self.get_rp(0) == 0 {
+                            self.x = n & 0x08 != 0;
+                            self.y = n & 0x02 != 0;
+                        } else {
+                            self.x = false;
+                            self.y = false;
+                        }
                         self.ac = false;
                         self.p = self.get_rp(0) != 0;
                         self.n = false;
