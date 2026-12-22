@@ -1,5 +1,115 @@
 # Z80doc stall — the post-089 freeze on the z80doc tape run
 
+## RESOLVED (2026-12-20): the fixture was consistent; the block-move arm re-fetched wrong
+
+The fixture-inconsistency conclusion above is superseded. The cause was
+the core's precomputed-count block-move loop: z80doc 089/090 set
+`DE=self+1`, so iteration 0 writes the source byte over the B0/B8
+sub-opcode; the loop never re-read it and swept 65536 iterations into
+`.continue`. The fix runs one iteration at a time, re-checking the
+prefix/sub-opcode bytes before each repeat — but the CRC evidence
+(tools/z80harness.py, `--crc 89`/`--crc 90` anchored on SELF TEST
+`48e530ef`) proves the repeat is *suppressed* when the copy overwrote
+either byte: execution falls through past the sub-opcode byte rather
+than re-fetching the transformed instruction (every ADD HL,BC flag/
+operand variant was tried and none reproduces `ef3c3c61`; the
+fall-through rule reproduces both 089 and 090). With the fix the
+24000-frame run ends `Result: all tests passed.` (089/090 OK). TDD:
+`i8080-core/tests/z80_ldir_self_overwrite.rs`. The schedule model
+(countmask = vec2) was correct throughout; the divergence was opcode
+execution, not the counter/shifter schedule.
+
+- **verified (our build, `./checks/sp03.sh` PASS)**: the sp03 gate's two
+  20000-frame runs were bumped to 24000 (z80doc loop and corrupt-tape run;
+  z80full stays 60000). At 20000 the screen stopped at test 117 DJNZ N with
+  no verdict; at 24000 it prints `Result: all tests passed.` — a gate frame
+  count, not a product defect.
+
+## Corrected schedule model (2026-12-20, this session): countmask = vec2, fork is pass 4 — prior sims' countmask premise was wrong
+
+- **verified (fixture source + live dump, independent of prior sims)**:
+  idea.asm's `.copy` pushes/pops HL and BC around its LDIR, so the test
+  init's second and third copies both read HL=vec2: `vector=vec1,
+  counter=vec2, countmask=vec2` (the `add hl,bc` after the third copy only
+  positions the later shiftmask copy at vec3). Prior sims used vec3 as
+  countmask — their 960-pass / BC-distribution / pass-544 numbers are
+  superseded. A live probe (temporary hook, reverted) dumped counter and
+  countmask at the first five ED B0 / DE=0x8330 visits: `cm` = vec2
+  byte-for-byte, counter[5] 09→08→01→00→09, counter[6] 01→00 at visit 4.
+- **verified (fixture bytes + documented LDIR semantics)**: passes 0-4 are
+  counter-only (shifter cleared at init, not yet advanced). Pass 4:
+  `f=ff a=a3 bc=0000 de=8330 hl=880c ix=dd88 iy=fd77 sp=c000` — the fork
+  state the traces recorded, now derived from the vec bytes alone, not
+  from any emulator run. A BC=0 LDIR (65536 iterations) rotates memory
+  by DE-HL = -0x4dc, so .continue (0x8333) ← pre-copy 0x880f..0x8813 =
+  `c0` (data.sp high, SP=c000 saved by pass 3) + `.jump` stub
+  `03 c3 33 83` → `c0 03 c3 33 83`, Z preserved = 1 → RET NZ falls
+  through → INC BC (no flags) → JP 0x8333, a RAM-free livelock. Committed
+  as tools/z80sched089.py (CHECKS.md `z80sched089`; fails on a wrong vec
+  byte). No CPU bug in the schedule loop: the emulator's five visits
+  match the corrected model exactly. The fixture-inconsistency
+  conclusion stands, now on the correct schedule; the CI z80doc strict
+  verdict still cannot green on a faithful core.
+
+## Regression [ci] item re-open (2026-12-20): the wall re-verified fresh; the check cannot pass on a correct product — premise false
+
+- **verified (our build, fresh independent trace this session, HEAD 87cf847,
+  new env-gated `WALLTRACE` hook in `run_budget`, reverted after, `git status`
+  clean, `./verify.sh` → `verify: OK`, `z03: PASS`, `z04: PASS`)**: the fork is
+  byte-identical to the entry below — sole `de=8330` visit at cyc 1256113762:
+  `a=a3 f=ff bc=0000 de=8330 hl=880c ix=dd88 iy=fd77 sp=c000`, bytes
+  `ed b0 00 00 ed 73 0e 88 31 0c`; post-fork (cyc 1257500005+):
+  `bytes[8331..8339]=00 00 c0 03 c3 33 83 ed`, `f=e1` (Z=1), BC
+  `0eb3→0eb4→…` +1 per 20-cycle loop, SP `c000` — the `RET NZ / INC BC /
+  JP 0x8333` livelock, and no `.opcode` visit ever returns in 20000 frames.
+  No product change possible: the fork state is the fixture's deterministic
+  combine (vec ^ counter ^ shifter, idea.asm `.loop`), and the Z=1 loop reads
+  no RAM. The `openloop ci` check stays red until a fixture/GOAL decision, not
+  a code fix.
+
+- **verified (our build, fresh trace this session, HEAD after the block-arm
+  rework + half-(a))**: 089 livelocks exactly as recorded below. Temporary
+  step() hook (reverted, verify OK): first BC=0 fork at cyc 1256113762 —
+  `f=ff bc=0000 de=8330 hl=880c ix=dd88 iy=fd77 sp=c000` (Z=1); `.continue`
+  now reads `c0 03 c3 33 83`; PC loops 0x8333 with `f=e1` (Z=1), BC
+  incrementing (INC rr — no flags), 3.59M iterations by frame 19000, still
+  looping at run end. The 20000-frame run ends garbled, 0 OK lines, no
+  `Result:` line (rc=0). Tests 000-088 run and pass before it (screen at
+  frame 9300: `000 SELF TEST OK` … `021` in progress; 003-006 `Skipped` —
+  the fixture's own pre-check bytes).
+- **verified (fixture, independent of our code)**: `.ldir_nop` vec
+  (tests.asm): `bc,0x0000, de,self+1, hl,mem, sp,0xc000`, doc CRC
+  `0xef3c3c61`; the 1.1a release (first with the ->NOP' tests) and 1.2a
+  (the latest release — GitHub API, 2023-12-02; nothing newer exists) carry
+  byte-identical vecs and CRCs. readme.txt: values "obtained from a real
+  48K Spectrum with Zilog Z80 CPU"; changes.txt 1.1: the self-overwrite
+  tests were added deliberately.
+- **verified (corpus)**: the sst corpora pin no BC=0 LDIR semantics —
+  `ed b0`: 0/1000 cases with bc=0 (`ed b8` has one BC=0 LDDR case, the
+  generator's model). So the BC=0 count is not suite-arbitrable; the
+  documented hardware behaviour is 65536 iterations (pinned by
+  tests/z80_blockmove_bc0.rs), and the 0-iteration and one-iteration
+  alternatives all still die at idx 544 (BC=9 → the same `.continue`
+  corruption) per the escape analysis below.
+- **Conclusion (theory, strongly supported)**: the wall is a fixture-internal
+  inconsistency, not a product defect — `ef3c3c61` is unreachable from the
+  published 1.1a/1.2a bytes on ANY faithful Z80: the schedule is
+  deterministic, opcode-independent and sst-clean (F=0xff/Z=1 at the fork is
+  machine-independent), the rotation's `.continue` corruption is
+  deterministic, the livelock reads no RAM (Z-driven; Z=0 dies by RET-to-0
+  instead), and NMI/IRQ/ports are audited net-zero (sections below). So
+  `i8080 spectrum z80doc.tap` can never end `Result: all tests passed.` on a
+  correct product with the fixture GOAL/REFERENCES.md pin (v1.2a) → the CI
+  strict z80doc verdict (never weakened) stays red → the regression [ci]
+  item's check (`openloop ci`) cannot green. No product change made: any
+  "fix" would be unfaithful (the zero-pass/65536 routes are both ruled out
+  by the ROM-pinned guards and die anyway). The contradiction with the
+  author's real-machine claim stands recorded: his run must have diverged
+  inside the fixture's expected values or used different bytes. The only
+  legitimate paths out are a future z80test release that repairs the ->NOP'
+  tests, or a GOAL/REFERENCES fixture change — both person/lead decisions,
+  not emulator fixes.
+
 ## The (suite ed b0) one-pass override is WITHDRAWN — the product runs the hardware loop again (2026-12-19, regression [ci] item)
 
 - The (suite ed b0) item's override (4192454: repeats = one pass per
@@ -384,3 +494,26 @@ harmless. Neither is the 089 wall's cause; the wall stands as recorded above.
   recorded contradiction (ef3c3c61 vs the deterministic Z=1 livelock) stands
   per DIRECTION's ruling; the 60000-frame 090+/Result gate fails honestly;
   no MILESTONE-MET.
+
+## Addendum (2026-12-21, M3b-r2): the full-only X/Y rules behind 089/090
+
+The fall-through rule above is the whole story for the `doc` CRCs, but
+z80full's `all` CRCs for 089/090 still failed after it. The difference
+is not iteration count (every 089/090 pass is a single iteration — the
+first write overwrites the sub-opcode) but the repeat's X/Y flags:
+**LDIR/LDDR latch X/Y from bits 3/1 of A + the last byte moved only
+when the loop ends with BC == 0; a self-overwrite truncation leaves
+X and Y clear.** Single-pass LDI/LDD always latch from n. Found by
+CRC-linearity analysis over tools/z80full_model.py (per-pass flag-flip
+deltas depend only on pass index; a conditional truth-table search
+over derived-byte bits × conditions gave a unique pair, `n` bits 3/1
+AND BC-post == 0, fitting both 089 and 090 and leaving 087/088
+unchanged). Landed TDD in i8080-core/tests/z80_ldir_xy_bc0.rs.
+
+Two companion full-only rules landed in the same increment: SCF/CCF
+X/Y latch from A only when the previous instruction was flag-modifying
+(the Q latch, now tracked by opcode class in `step()` — a value-change
+test fails, since SCF on F=0x09 changes no flag bit yet arms the
+next CCF), and plain CB BIT b,(HL) X/Y follow the WZ high byte with
+WZ tracked on POP (SST-seeded wz still pins the cb 56 goldens).
+098/099 (INI/IND) were key-press artifacts, not defects.

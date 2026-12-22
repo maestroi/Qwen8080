@@ -16,12 +16,12 @@ fn the_game_list_carries_the_game_keys_line() {
     let manifest = env!("CARGO_MANIFEST_DIR");
     let driver = format!("{manifest}/../checks/pty_drive.py");
     let bin = env!("CARGO_BIN_EXE_i8080");
-    let capture = "/tmp/opencode/list-help-capture.bin";
+    let capture = format!("/tmp/opencode/list-help-capture.bin-{}", std::process::id());
     // `i8080 games` opens the full-screen list; let it draw, then q quits (rc 0).
     let actions = "sleep 1.0\nsend q\nsleep 0.3\n";
     let mut child = Command::new("python3")
         .arg(&driver)
-        .arg(capture)
+        .arg(&capture)
         .arg("10")
         .arg("--")
         .arg(bin)

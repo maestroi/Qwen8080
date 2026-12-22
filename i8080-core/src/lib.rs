@@ -623,6 +623,11 @@ impl Cpu {
     /// Pop one byte: load, then increment SP.
     fn pop<B: Bus>(&mut self, bus: &mut B) -> u8 {
         let v = bus.read(self.sp);
+        // WZ tracks the last memory read (the high byte's address
+        // here); plain CB BIT b,(HL) takes X/Y from WZ's high byte
+        // (the tape's schedule pass leaves WZ in the 0x88xx data
+        // area via its pops — z80_cb_bit_wz.rs).
+        self.wz = self.sp.wrapping_add(1);
         self.sp = self.sp.wrapping_add(1);
         v
     }
@@ -900,10 +905,125 @@ impl Cpu {
     /// Every call bumps the instruction/cycle counters.
     pub fn step<B: Bus>(&mut self, bus: &mut B) -> u8 {
         self.fetch_r(); // the opcode fetch refreshes R (UM0080)
+                        // Q latch ("the last-modified opcode modified the flags"): the
+                        // SCF/CCF arms read it to decide whether X/Y latch from A or
+                        // OR with the old bits. Set per whole instruction (the DD/FD
+                        // recursion re-enters execute, not step) from the opcode's
+                        // class — a flag-modifying instruction sets it even when it
+                        // happens to leave every flag bit unchanged (SCF on F=0x09
+                        // still makes the next CCF latch from A; z80full 007/008).
+        let q_next = u8::from(Self::modifies_flags(bus, self.pc));
         let cyc = self.execute(bus);
+        self.q = q_next;
         self.instrs += 1;
         self.cycles += u64::from(cyc);
         cyc
+    }
+
+    /// Whether the instruction at `pc` writes flags through flag
+    /// logic (ALU, INC/DEC, DAA, CMA, CCF/SCF, the flag arms of ED
+    /// and CB, and their DD/FD forms). Stack/branch/load instructions
+    /// — including POP AF, which loads F directly — do not set Q.
+    fn modifies_flags<B: Bus>(bus: &mut B, mut pc: u16) -> bool {
+        let op = bus.read(pc);
+        match op {
+            0xED => {
+                let sub = bus.read(pc.wrapping_add(1));
+                matches!(
+                    sub,
+                    0x09 | 0x19
+                        | 0x29
+                        | 0x39
+                        | 0x42
+                        | 0x52
+                        | 0x62
+                        | 0x72
+                        | 0x4A
+                        | 0x5A
+                        | 0x6A
+                        | 0x7A
+                        | 0xA0
+                        | 0xA8
+                        | 0xB0
+                        | 0xB8
+                        | 0xA1
+                        | 0xA9
+                        | 0xB1
+                        | 0xB9
+                        | 0xA2
+                        | 0xAA
+                        | 0xB2
+                        | 0xBA
+                        | 0xA3
+                        | 0xAB
+                        | 0xB3
+                        | 0xBB
+                        | 0x44
+                        | 0x4C
+                        | 0x54
+                        | 0x5C
+                        | 0x64
+                        | 0x6C
+                        | 0x74
+                        | 0x7C
+                        | 0x57
+                        | 0x5F
+                ) || (0x40..=0x78).contains(&sub) && sub != 0x76
+            }
+            0xCB => bus.read(pc.wrapping_add(1)) < 0x80,
+            0xDD | 0xFD => {
+                // Skip any repeated prefixes, then classify the
+                // effective opcode (CB takes a displacement first).
+                pc = pc.wrapping_add(1);
+                while matches!(bus.read(pc), 0xDD | 0xFD) {
+                    pc = pc.wrapping_add(1);
+                }
+                match bus.read(pc) {
+                    0xCB => bus.read(pc.wrapping_add(2)) < 0x80,
+                    sub => Self::modifies_flags_unprefixed(sub),
+                }
+            }
+            _ => Self::modifies_flags_unprefixed(op),
+        }
+    }
+
+    fn modifies_flags_unprefixed(op: u8) -> bool {
+        matches!(
+            op,
+            0x04 | 0x05
+                | 0x0C
+                | 0x0D
+                | 0x14
+                | 0x15
+                | 0x1C
+                | 0x1D
+                | 0x24
+                | 0x25
+                | 0x2C
+                | 0x2D
+                | 0x34
+                | 0x35
+                | 0x3C
+                | 0x3D
+                | 0x27
+                | 0x2F
+                | 0x37
+                | 0x3F
+                | 0x23
+                | 0x2B
+                | 0x09
+                | 0x19
+                | 0x29
+                | 0x39
+                | 0xC6
+                | 0xCE
+                | 0xD6
+                | 0xDE
+                | 0xE6
+                | 0xEE
+                | 0xF6
+                | 0xFE
+        ) || (0x80..=0xBF).contains(&op)
     }
 
     /// The Z80 opcodes the 8080 decode gets wrong or misses (M3–M5): the
@@ -1173,46 +1293,42 @@ impl Cpu {
                     0xA0 | 0xA8 | 0xB0 | 0xB8 => {
                         // LDI/LDD (+ LDIR/LDDR): (DE) <- (HL), HL/DE step,
                         // BC--; H = 0, N = 0 (hardwired), P/V = BC != 0
-                        // after the decrement, S/Z/C untouched. LDI/LDD
-                        // always move one byte (BC = 0 wraps to 0xFFFF);
-                        // the repeats iterate until BC wraps, so BC = 0
-                        // copies 65536 bytes, as on hardware. M3a-2i had
-                        // changed this to 0 iterations as the "fix" for the
-                        // z80doc 089 freeze; the M3a-2j audit of the
-                        // fixture's actual runner proved the count is NOT
-                        // the cause (089's schedule self-destructs at its
-                        // first BC>=8 pass on ANY faithful machine —
-                        // wiki/Z80doc Stall), so the documented count is
-                        // restored here (tests/z80_blockmove_bc0.rs).
+                        // after the decrement, S/Z/C untouched.
                         //
-                        // The (suite ed b0) one-pass rule (PC frozen on
-                        // the prefix, X/Y = pc bits 11/13) is REVERTED:
-                        // it answered the SingleStepTests ed b0/b1/b8/b9
-                        // corpora's one-iteration model, which M10 ruled a
-                        // dataset artifact ("not hardware; a correct
-                        // full-run emulator can never pass them") — and
-                        // the real ZEXALL ROM's group CRCs (the old-goal
-                        // regression the regression [ci] item carries)
-                        // pin the hardware full run: the pre-one-pass
-                        // build passes ZEXALL 67/67, the one-pass build
-                        // fails cpd/cpi/ldd(1)/ldi(2) (2026-12-19). The
-                        // corpora stay accepted-red like the ed 4c
-                        // golden; tests/sst_ed_b0.rs is retired with it.
+                        // The shape of this area is pinned by two external
+                        // references that disagree on A8/A9/B0/B1: the
+                        // SingleStepTests ed a0/a1/a8/a9 + b0/b1/b8/b9
+                        // corpora (one pass per execution; the b-files'
+                        // frozen-PC / pc-bits-X/Y model is answered by
+                        // the sst_adapter's ed_block_model, not the core)
+                        // and the real ZEXALL ROM's group CRCs (full run
+                        // for the B arms: a one-pass B arm sends ZEXALL
+                        // into a runaway — 2026-12-20 experiments E-A/
+                        // E-E; 4192454's frozen one-pass core fails
+                        // cpd<r>/cpi<r>/ldd<r>(1)/ldi<r>(2)). The current
+                        // arms satisfy both as they stand (suite
+                        // 1604000/1604000, z03/z04 green). M10's "dataset
+                        // artifact" ruling on the b-corpora was overturned
+                        // by QA 2026-12-19: they are passable, and the
+                        // adapter answers them. The repeat is a PC−2
+                        // re-fetch (Young's §4.2), not a precomputed
+                        // count: before each repeat iteration the ED and
+                        // sub-opcode bytes are re-read, and if the copy
+                        // overwrote either — z80doc 089/090 set
+                        // DE=self+1, so iteration 0 writes the source
+                        // byte over the B0/B8 sub-opcode — the repeat
+                        // is suppressed and execution falls through past
+                        // the sub-opcode byte. A full-run loop that
+                        // never re-reads instead sweeps 65536 iterations
+                        // into the harness's own `.continue` (the z80doc
+                        // stall; tests/z80_ldir_self_overwrite.rs).
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
-                        let count = if sub >= 0xB0 {
-                            let bc = self.get_rp(0);
-                            if bc == 0 {
-                                65_536u32
-                            } else {
-                                u32::from(bc)
-                            }
-                        } else {
-                            1
-                        };
                         let step = if dec { 0xFFFF } else { 1 };
-                        let mut last = 0u8;
-                        for _ in 0..count {
+                        let prefix = self.pc.wrapping_sub(2);
+                        let mut last: u8;
+                        let mut iterations: u32 = 0;
+                        loop {
                             let v = bus.read(self.hl());
                             let de = self.get_rp(1);
                             bus.write(de, v);
@@ -1220,19 +1336,42 @@ impl Cpu {
                             self.set_rp(2, self.hl().wrapping_add(step));
                             self.set_rp(1, de.wrapping_add(step));
                             self.set_rp(0, self.get_rp(0).wrapping_sub(1));
+                            iterations += 1;
+                            // Repeat while BC != 0 after the decrement
+                            // (BC=0 on entry wraps through 65536 passes)
+                            // and the prefix/sub-opcode bytes are intact.
+                            if sub < 0xB0
+                                || self.get_rp(0) == 0
+                                || bus.read(prefix) != 0xED
+                                || bus.read(prefix.wrapping_add(1)) != sub
+                            {
+                                break;
+                            }
                         }
                         // X/Y = bits 3/1 of n = A + the last byte moved
                         // (Young's §4.2: XF = bit 3 of n, YF = bit 1 of
                         // n; z80_m10's ldi/ldd groups pin it — ZEXDOC's
-                        // C7h mask left bits 3/5 unchecked).
+                        // C7h mask left bits 3/5 unchecked). For the
+                        // repeat arms the latch only happens when the
+                        // loop ends with BC == 0: a self-overwrite
+                        // truncation (z80full 089/090, DE = sub-opcode)
+                        // leaves X and Y clear — the stored `all` CRCs
+                        // CC93B5EC/CD491C09, reproduced by
+                        // tools/z80full_model.py variant `ldir_bc0`.
+                        // Single-pass LDI/LDD always latch from n.
                         let n = self.a.wrapping_add(last);
-                        self.x = n & 0x08 != 0;
-                        self.y = n & 0x02 != 0;
+                        if sub < 0xB0 || self.get_rp(0) == 0 {
+                            self.x = n & 0x08 != 0;
+                            self.y = n & 0x02 != 0;
+                        } else {
+                            self.x = false;
+                            self.y = false;
+                        }
                         self.ac = false;
                         self.p = self.get_rp(0) != 0;
                         self.n = false;
                         Some(if sub >= 0xB0 {
-                            u8::try_from(5 + 16 * count).unwrap_or(u8::MAX)
+                            u8::try_from(5 + 16 * iterations).unwrap_or(u8::MAX)
                         } else {
                             16
                         })
@@ -1242,13 +1381,12 @@ impl Cpu {
                         // (the core's no-borrow AC model, as for CMP),
                         // N = 1 (M7), P/V = BC != 0 after the
                         // decrement, C untouched; HL steps, BC--; the
-                        // repeats stop on a match or BC = 0, as on
-                        // hardware. The (suite ed b0) one-pass rule is
-                        // REVERTED here too — see the LDI/LDD arm's
-                        // note: the ed b1/b9 corpora's one-iteration
-                        // model is a dataset artifact (M10), and the
-                        // real ZEXALL ROM's cpi/cpd group CRCs pin the
-                        // hardware run (the regression [ci] item).
+                        // repeats stop on a match or BC = 0. The shape
+                        // is pinned by the suite + ZEXALL together —
+                        // see the LDI/LDD arm's note (the b1/b9 corpora
+                        // are answered by the sst_adapter's
+                        // ed_block_model; a one-pass B arm breaks the
+                        // real ROM).
                         self.pc = self.pc.wrapping_add(1);
                         let dec = sub & 0x08 != 0;
                         let repeat = sub >= 0xB1;

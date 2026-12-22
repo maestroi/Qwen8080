@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 fn image(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("opencode-t2-terminal");
+    let dir = std::env::temp_dir().join(format!("opencode-t2-terminal-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join(name);
     std::fs::write(&p, i8080_cli::mkdisk::build_image()).unwrap();
@@ -122,7 +122,7 @@ fn backspace_edited_line_executes_once_after_fix() {
 fn trace_flag_logs_key_bytes_hex() {
     // `--trace-keys` logs the incoming keyboard bytes in hex (the ticket's
     // trace flag), without disturbing the console output itself.
-    let dir = std::env::temp_dir().join("opencode-t2-terminal");
+    let dir = std::env::temp_dir().join(format!("opencode-t2-terminal-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let img = dir.join("t2-trace.img");
     std::fs::write(&img, i8080_cli::mkdisk::build_image()).unwrap();

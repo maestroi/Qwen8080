@@ -119,11 +119,11 @@ fn play_at_80x24_never_addresses_a_row_above_the_terminal() {
     }
     let rom = std::path::Path::new("../games/invaders.bin");
     assert!(rom.exists(), "games/invaders.bin must be built (M9)");
-    let cap = "/tmp/opencode/terminal-fit-e2e.txt";
+    let cap = format!("/tmp/opencode/terminal-fit-e2e.txt-{}", std::process::id());
     let mut child = std::process::Command::new("python3")
         .args([
             "../checks/pty_drive.py",
-            cap,
+            &cap,
             "6",
             "--",
             "sh",
@@ -154,7 +154,7 @@ fn play_at_80x24_never_addresses_a_row_above_the_terminal() {
         "pty_drive exited {:?}",
         status.code()
     );
-    let data = std::fs::read(cap).expect("the capture must exist");
+    let data = std::fs::read(&cap).expect("the capture must exist");
     let mut maxrow: u32 = 0;
     let mut rows_seen = 0usize;
     let mut i = 0;

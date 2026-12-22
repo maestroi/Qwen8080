@@ -7,9 +7,9 @@
 #   and publishes a GitHub Release with the matching CHANGELOG section;
 # - README gains a Z80 section (--cpu z80 + where to download
 #   ZEXDOC/ZEXALL — the URLs, not the files);
-# - the version has moved to the next minor (0.4.0 — re-pinned from 0.3.0
-#   when the active goal's Done means moved the version on again; the
-#   tag-match rule is enforced by release.yml itself at tag time).
+# - the version has moved to the next minor (0.5.0 — re-pinned
+#   at the Spectrum goal's release; the tag-match rule is enforced
+#   by release.yml itself at tag time).
 # Red until M14 closes (the 8080-era workflows exist but know nothing of
 # ZEXDOC/ZEXALL/--cpu z80, and the README/version have not moved).
 # Evidence: .git/openloop-evidence/z08.txt.
@@ -50,5 +50,5 @@ grep -qi 'zexall\.com' "$readme" || fail "README does not name the ZEXALL downlo
 ver=$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
 	"$REPO_DIR/Cargo.toml" | head -1)
 printf 'Cargo.toml version: %s\n' "$ver" >>"$log"
-[ "$ver" = 0.4.0 ] || fail "version is $ver, done state requires 0.4.0"
+[ "$ver" = 0.5.0 ] || fail "version is $ver, done state requires 0.5.0"
 pass

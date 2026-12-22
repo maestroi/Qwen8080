@@ -15,7 +15,7 @@ use i8080_cli::boot::{run_headless, BootMachine, Key};
 use std::path::{Path, PathBuf};
 
 fn image(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join("opencode-fix-typed-case");
+    let dir = std::env::temp_dir().join(format!("opencode-fix-typed-case-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join(name);
     std::fs::write(&p, i8080_cli::mkdisk::build_image()).unwrap();
@@ -68,7 +68,7 @@ fn lower_case_i_stores_the_typed_case() {
         "TYPE did not show the typed case:\n{out:?}"
     );
     let got = std::env::temp_dir()
-        .join("opencode-fix-typed-case")
+        .join(format!("opencode-fix-typed-case-{}", std::process::id()))
         .join("got-lower.txt");
     i8080_cli::disk::get_file(&img, std::path::Path::new("C.TXT"), Some(&got))
         .expect("disk get C.TXT");

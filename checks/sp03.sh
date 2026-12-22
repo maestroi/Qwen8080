@@ -43,7 +43,7 @@ printf 'first block: len=%s flag=%s type=%s\n' "$len" "$flag" "$type" >>"$log"
 
 # 2. Both fetched taps end with the suite's own pass verdict on screen.
 for f in "$tap" "$full"; do
-	[ "$f" = "$tap" ] && frames=20000 || frames=60000
+	[ "$f" = "$tap" ] && frames=24000 || frames=60000
 	out=$("$bin" spectrum "$f" --headless --frames "$frames" --screenshot "$SHOT" 2>&1)
 	rc=$?
 	printf 'run %s: rc=%s frames=%s %s\n' "$f" "$rc" "$frames" "$out" >>"$log"
@@ -68,7 +68,7 @@ b = bytearray(open(p, "rb").read())
 b[off] ^= 0xFF
 open(p, "wb").write(bytes(b))
 EOF
-out=$("$bin" spectrum "$bad" --headless --frames 20000 --screenshot "$EVIDENCE/sp03-bad.png" 2>&1)
+out=$("$bin" spectrum "$bad" --headless --frames 24000 --screenshot "$EVIDENCE/sp03-bad.png" 2>&1)
 rc=$?
 printf 'corrupt run: rc=%s %s\n' "$rc" "$out" >>"$log"
 printf '%s\n' "$out" | grep -qi panic && fail "the corrupt tape made the product panic"

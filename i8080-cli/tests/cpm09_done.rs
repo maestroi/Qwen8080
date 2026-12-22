@@ -19,10 +19,10 @@ fn repo_file(rel: &str) -> String {
 }
 
 /// 0.3.0 (the released version) -> next minor, per GOAL "Done means".
-/// Re-pinned at the Z80-software goal's M7: that goal's own "Done means"
-/// moves the version to the next minor again (0.4.0), superseding the
-/// 0.3.0 pin.
-const NEXT_MINOR: &str = "0.4.0";
+/// Re-pinned at the Z80-software goal's M7 (0.4.0), then again at the
+/// Spectrum goal's release: its "Done means" moves the version to the
+/// next minor again (0.5.0), superseding the 0.4.0 pin.
+const NEXT_MINOR: &str = "0.5.0";
 
 #[test]
 fn version_and_changelog_move_to_next_minor() {

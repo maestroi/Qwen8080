@@ -19,14 +19,17 @@ fn games_enter_play_esc_hands_back_a_clean_list_not_the_stale_frame() {
     let manifest = env!("CARGO_MANIFEST_DIR");
     let driver = format!("{manifest}/../checks/pty_drive.py");
     let bin = env!("CARGO_BIN_EXE_i8080");
-    let capture = "/tmp/opencode/m10-list-return-capture.bin";
+    let capture = format!(
+        "/tmp/opencode/m10-list-return-capture.bin-{}",
+        std::process::id()
+    );
     // Open the `games` list, Enter to play, coin + start, let the game draw
     // for two seconds, Esc back to the list, q to quit. \xNN escapes are
     // decoded by pty_drive.py; \x0d is the Enter key in raw mode.
     let actions = "sleep 1.0\nsend \\x0d\nsleep 0.5\nsend C\nsleep 0.3\nsend 1\nsleep 2.5\nsend \\x1b\nsleep 0.8\nsend q\nsleep 0.3\n";
     let mut child = Command::new("python3")
         .arg(&driver)
-        .arg(capture)
+        .arg(&capture)
         .arg("45")
         .arg("--")
         .arg(bin)

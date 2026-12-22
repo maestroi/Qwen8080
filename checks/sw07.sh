@@ -4,14 +4,14 @@
 # cpmtools, downloads the HI-TECH C files from their source URL and runs
 # GOAL outcomes 1–5 headless; a `v*` tag builds the linux x86_64 binary and
 # publishes a GitHub Release with the CHANGELOG section as notes, the tag
-# matching the Cargo.toml version, which moves to the next minor (0.4.0)
+# matching the Cargo.toml version, which moves to the next minor (0.5.0)
 # with its CHANGELOG section; README gains an `i8080 basic` section (with
 # BBC BASIC's licence and credit), a hard-disk section and a HI-TECH C
 # section (where to download the compiler — the URLs, not the files; a
 # first program). Green at M7 closure (2026-12-16) — ci.yml's z80-software
 # job installs cpmtools, downloads the agn453 dist and runs the outcomes
 # headless, the README has the three sections and the version moved to
-# 0.4.0. Evidence:
+# 0.5.0. Evidence:
 # .git/openloop-evidence/sw07.txt.
 set -u
 . "$(dirname "$0")/lib.sh"
@@ -61,7 +61,7 @@ grep -q 'HELLO' "$readme" || fail "README has no first program (HELLO)"
 # Version moved to the next minor with its CHANGELOG section.
 ver=$(sed -n 's/^[[:space:]]*version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
 	"$REPO_DIR/Cargo.toml" | head -1)
-printf 'Cargo.toml version: %s (done state requires 0.4.0)\n' "$ver" >>"$log"
-[ "$ver" = 0.4.0 ] || fail "version is $ver, done state requires 0.4.0"
-grep -q '^## \[0.4.0\]' "$REPO_DIR/CHANGELOG.md" || fail "CHANGELOG has no [0.4.0] section"
+printf 'Cargo.toml version: %s (done state requires 0.5.0)\n' "$ver" >>"$log"
+[ "$ver" = 0.5.0 ] || fail "version is $ver, done state requires 0.5.0"
+grep -q '^## \[0.5.0\]' "$REPO_DIR/CHANGELOG.md" || fail "CHANGELOG has no [0.5.0] section"
 pass

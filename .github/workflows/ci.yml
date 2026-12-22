@@ -123,7 +123,7 @@ jobs:
           [ -n "$f" ] || { echo "no z80doc.tap in the fetched zip" >&2; exit 1; }
           set +e
           out=$(timeout 1800 ./target/release/i8080 spectrum "$f" \
-            --headless --frames 20000 --screenshot /tmp/sp-z80doc.png 2>&1)
+            --headless --frames 24000 --screenshot /tmp/sp-z80doc.png 2>&1)
           rc=$?
           set -e
           if [ "$rc" -ne 0 ]; then

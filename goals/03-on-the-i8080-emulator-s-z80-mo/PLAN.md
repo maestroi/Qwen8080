@@ -72,6 +72,7 @@
 ## 4. Deepen correctness and completeness (ACCEPTANCE M3–M6)
 
 - [x] fix: GOAL.md's "Facts about the target" HI-TECH C file list omits `$EXEC.COM`, which the C309 driver needs — a person following the list verbatim ends at `Can't execute $EXEC` + `HELLO?` with no pointer to the missing file (found by the blind play of M7-1216-0038; the check fails today: `grep -c EXEC.COM GOAL.md` → 0); add `$EXEC.COM` to the enumerated dist files (check: grep -q 'EXEC.COM' GOAL.md)
+  (check: grep -q 'EXEC.COM' goals/03-on-the-i8080-emulator-s-z80-mo/GOAL.md)
 
 ## 4. Deepen correctness and completeness (ACCEPTANCE M3–M6)
 

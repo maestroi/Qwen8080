@@ -107,7 +107,7 @@ fn block_stats(bytes: &[u8]) -> (bool, usize) {
 
 #[test]
 fn spectrum_tty_types_runs_and_lists_hello() {
-    let dir = std::env::temp_dir().join("opencode-spectrum-tty");
+    let dir = std::env::temp_dir().join(format!("opencode-spectrum-tty-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let cap = dir.join("capture.bin");
     // The \\x escapes must stay literal text: pty_drive.py's line.strip()

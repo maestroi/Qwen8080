@@ -13,7 +13,7 @@ use i8080_core::Bus;
 use std::path::{Path, PathBuf};
 
 fn dir() -> PathBuf {
-    let d = std::env::temp_dir().join("i8080-sp-f2-save");
+    let d = std::env::temp_dir().join(format!("i8080-sp-f2-save-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     d
 }

@@ -1,3 +1,4 @@
-printf 'sleep 15\nscreen /tmp/opencode/cafix.txt\nkey C-]\nended\n' | /home/openloop/.local/bin/openloop play --size 100x40 -- ./target/release/i8080 spectrum fixtures/castaway/castaway/castawy.tap && grep -q '[▀▄█]' /tmp/opencode/cafix.txt
-play: 4 steps passed
-CHECK-PASS (grep exit 0; /tmp/opencode/cafix.txt holds the Castaway game's block art at 15 s — re-run at d7168de, the race-then-pace fix; and the game answers keys: tests/sp_tty_cast_keys.rs, 30 s pty session, SPACE/O/P/Q at 25-28 s change the glyphs)
+/home/openloop/.local/bin/openloop ci
+ci: green
+rc=0
+Fresh clone (setsid, no TERM, stdin /dev/null): cargo build --release --locked -p i8080-cli -> rc=101 before Cargo.lock fix, rc=0 after (z80-asm 0.4.0 -> 0.5.0, commit 43efb0f); ./verify.sh -> verify: OK

@@ -28,7 +28,8 @@ fn tty_castaway_shows_blocks_within_12s() {
         eprintln!("skip: fixture missing");
         return;
     };
-    let out = std::env::temp_dir().join("sp-tty-cast-load-grid.txt");
+    let out =
+        std::env::temp_dir().join(format!("sp-tty-cast-load-grid.txt-{}", std::process::id()));
     let st = Command::new("python3")
         .arg(env!("CARGO_MANIFEST_DIR").to_string() + "/../tools/tty_ptycap.py")
         .arg("12")

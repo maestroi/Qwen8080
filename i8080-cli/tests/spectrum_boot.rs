@@ -9,7 +9,10 @@ use std::process::Command;
 
 #[test]
 fn spectrum_headless_writes_a_352x288_rgb_png() {
-    let out = std::env::temp_dir().join("i8080-spectrum-boot-test.png");
+    let out = std::env::temp_dir().join(format!(
+        "i8080-spectrum-boot-test.png-{}",
+        std::process::id()
+    ));
     let _ = std::fs::remove_file(&out);
     let status = Command::new(env!("CARGO_BIN_EXE_i8080"))
         .args(["spectrum", "--headless", "--frames", "100", "--screenshot"])

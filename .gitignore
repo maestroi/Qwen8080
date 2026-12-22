@@ -23,3 +23,6 @@ games/*.bin
 # run artifacts at the repo root are never committed (GOAL constraint)
 /*.img
 /*.txt
+# F2 snapshots saved next to a loaded file outside fixtures/, or as
+# snapshot.z80 in the cwd (GOAL: next to the loaded file or the cwd)
+/*.z80

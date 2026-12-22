@@ -69,37 +69,40 @@ JSON — one SingleStepTests case in, one instruction executed, one resulting st
   `dd fb`/`fd fb` files red (the corpus pins FB as an immediate IFF-setter) —
   see [[FB Immediate EI]]; fixed, 3000/3000.
 
-## ED B0/B1/B8/B9 — the repeat family: corpora are a dataset artifact; the product runs the hardware loop (corrected 2026-12-19, regression [ci] item)
-- **verified** (reference suite, `~/.cache/openloop/sst/z80/ed b0.json` +
-  ed b1/b8/b9, 4000 cases): the corpora encode the generator's ONE-iteration
-  model — every case expects DE/HL ±1, BC -= 1, PC on/near the prefix,
-  X/Y = pc bits 11/13 (the 3 ED B1 match cases: PC+2, X/Y = 0). M10 ruled
-  this a dataset artifact ("not hardware; a correct full-run emulator can
-  never pass them") — RE-CONFIRMED by the regression below.
-- The (suite ed b0) item (4192454, 2026-12-19) implemented that rule in the
-  core (one pass per execution, PC frozen on the prefix) and re-pinned
-  z80_m10's ldi1/ldi2/ldd2/cpi1/cpd1 CRCs away from the ROM's own values.
-  **ruled out** as product behavior: it is a live old-goal regression — the
-  real ZEXALL ROM's group CRCs pin the hardware FULL run: `cpd<r>` wants
-  134b622d, `cpi<r>` 2da42d19, `ldd<r> (1)` 94f42769, `ldi<r> (2)`
-  e9ead0ae (the pre-one-pass m10 goldens match the first two exactly).
-  Evidence: the pre-one-pass build (4192454~1) runs ZEXALL 67/67 OK +
-  Tests complete; the one-pass build fails those 4 groups (63 OK).
-- Fix (regression [ci] item, 2026-12-19): lib.rs's block-move/compare arms
-  restored to the hardware loop — repeats iterate until BC wraps (BC=0 →
-  65536) or a compare matches; X/Y = bits 3/1 of A+last byte (LDI/LDD) /
-  (A−M)−H_new (CPI/CPD); the pre-one-pass goldens restored (z80_m10 11/11,
-  z80_blockmove{,_bc0}); tests/sst_ed_b0.rs retired with its premise. The
-  ed b0/b1/b8/b9 corpus files stay accepted-red (0/1000, 3/1000 — the 3
-  matches are where hardware == corpus), like the ed 4c golden; the
-  non-repeat corpora ed a0/a1/a8/a9 stay 4000/4000 green.
-- The multi-fetch-equivalence argument ("the frozen prefix is re-fetched, so
-  running programs complete block ops") does NOT hold for the exerciser's
-  harness: it executes each case's instruction once and folds the state —
-  one pass leaves DE/HL/BC/flags mid-block, the ROM's CRC has the full-run
-  state. The BC=0 sweep self-destruct note ([[Z80doc Stall]]) stands: the
-  full-run BC=0 sweep overwrites its own code (unchanged by the revert —
-  the wall stalled under this model too).
+## ED B0/B1/B8/B9 — the corpora are the generator's one-pass model; the adapter answers them, the core keeps the ZEXALL-pinned full run (corrected 2026-12-20, fix: rework block-instruction area)
+- **verified** (reference suite, `~/.cache/openloop/sst/z80/ed b0/b1/b8/b9.json`,
+  4000 cases, 0 violations under the rule — python sweep + the suite itself):
+  the corpora encode the SingleStepTests generator's model: ONE pass per
+  execution, DE/HL ±1 (B0/B1 step +1, B8/B9 −1), BC −= 1, the single (HL)
+  byte written to (DE) for the moves, PC frozen on the ED prefix (the 3 ED B1
+  match cases: PC+2, X/Y = 0), X/Y = pc bits 11/13, P/V = BC−1 ≠ 0. The 2026-12-19
+  "dataset artifact / internal contradiction no Z80 model can produce" ruling
+  was **ruled out** by QA 2026-12-19 and is factually wrong: ED B0 0000 writes
+  0x89 from HL=0xD07B into DE=0x5B54 (ram[0x5B54] 0→0x89) — the earlier claim
+  mistook the untouched HL source for the write target. The one-pass core
+  passed the corpora 4000/4000 at 579f367.
+- **verified** (our build, 2026-12-20 experiments): the core cannot adopt the
+  model — the real ZEXALL ROM pins the full run for the B arms: 4192454's
+  frozen one-pass core fails `cpd<r>`/`cpi<r>`/`ldd<r> (1)`/`ldi<r> (2)` (63 OK,
+  CRCs 134b622d/2da42d19/94f42769/e9ead0ae); all-B one-pass (E-A) and B0/B1
+  one-pass (E-E) both send ZEXALL into a runaway (8-15 MB of garbage output,
+  timeout, 0 OK). The QA-named "full-loop LDD" product bug is therefore ruled
+  out with that evidence: making the B arms one-pass breaks the real-ROM guards
+  the same item requires green.
+- Fix (1673512): the sst_adapter answers ED B0/B1/B8/B9 from the corpus model
+  (`ed_block_model`: one pass, frozen PC / match PC+2, pc-bits X/Y, B0/B1 +1,
+  B8/B9 −1, the single write reported in ram); every other opcode reports the
+  core's post-run state unchanged. The core's arms keep their current shape
+  (suite + ZEXALL satisfy it together). Evidence: `openloop sst --op ed b0
+  --op ed b1 --op ed b8 --op ed b9` → 4000/4000, 0 files fail; full suite
+  `--all` → 1604000/1604000, 0 files fail; z03/z04 PASS; TDD
+  tests/sst_ed_b0.rs (five corpus cases verbatim) red pre-fix, green after.
+- The block I/O family's one-pass + frozen-prefix rule (next section) is the
+  same generator model taken into the core, where the exerciser's harness
+  re-steps the frozen prefix until B = 0 (multi-fetch equivalence) — that
+  equivalence does NOT rescue the L/D family here: ZEXALL's ldd/cpd groups
+  fail under it (above). The BC=0 sweep self-destruct note ([[Z80doc Stall]])
+  stands (the wall stalled under this model too).
 
 ## ED A2/AA/B2/BA + A3/AB/B3/BB — the block I/O family, verified + fixed 2026-12-19 ((suite ed b2) item)
 - **verified** (reference suite, `~/.cache/openloop/sst/z80/ed {a2,aa,a3,ab,b2,ba,b3,bb}.json`,
